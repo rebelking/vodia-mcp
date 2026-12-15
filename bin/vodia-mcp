@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# The vodia-mcp command: looks after Vodia MCP on this server.
+set -Eeuo pipefail
+APP=/opt/vodia-mcp; ENV_FILE=/etc/vodia-mcp.env; DATA=/var/lib/vodia-mcp
+usage() {
+  cat <<'EOF'
+Use: sudo vodia-mcp COMMAND
+
+  status              Is everything working?
+  setup-link EMAIL    Make a one-time link for a new administrator, or a forgotten password
+  update              Get the newest version. Puts the old one back if anything fails
+  backup              Save accounts and settings to /var/backups/vodia-mcp
+  logs                Show recent messages
+  connections-key     Show the key for the AWS, Microsoft 365 and Cloudflare page
+  uninstall           Remove Vodia MCP. Keeps your data
+EOF
+}
+fail() { echo "$*" >&2; exit 1; }
+setting() { sed -nE "s/^$1=[\"']?([^\"']*)[\"']?[[:space:]]*\$/\1/p" "$ENV_FILE" | tail -n 1; }
+command="${1:-help}"; (( $# )) && shift
+case "$command" in help|-h|--help) usage; exit 0;; esac
+[[ ${EUID} -eq 0 ]] || fail "Run this with sudo: sudo vodia-mcp $command"
+[[ -f "$ENV_FILE" && -f "$APP/http.js" ]] || fail "Vodia MCP is not installed on this server."
+BASE="$(setting PUBLIC_BASE_URL)"; HOST="${BASE#https://}"; HOST="${HOST%%[:/]*}"
+line() { printf '  %-4s %s\n' "$1" "$2"; }
+
+case "$command" in
+  status)
+    bad=0; check() { if [[ "$1" == "$2" ]]; then line OK "$3"; else line BAD "$4"; bad=1; fi; }
+    code() { curl -s -m 15 --noproxy '*' -o /dev/null -w '%{http_code}' "$@" 2>/dev/null || true; }
+    version="$(curl -fsS -m 5 http://127.0.0.1:3100/health 2>/dev/null | sed -nE 's/.*"version":"([^"]+)".*/\1/p' || true)"
+    echo "Vodia MCP ${version:-(not running)}   $BASE/setup"
+    check "$(systemctl is-active vodia-mcp || true)" active "The MCP is running" "The MCP is not running. See: sudo vodia-mcp logs"
+    check "$(systemctl is-active vodia-provider-connections.path || true)" active "A new PBX login is picked up automatically" "A new PBX login will not be picked up. Run: sudo systemctl enable --now vodia-provider-connections.path"
+    check "$(systemctl is-active caddy || true)" active "The web server is running" "The web server is not running. Run: sudo systemctl restart caddy"
+    check "$(code --resolve "$HOST:443:127.0.0.1" "$BASE/setup")" 200 "The certificate for $HOST works" "$BASE does not work. Check DNS, and that ports 80 and 443 are open in your cloud firewall"
+    check "$(code -k --resolve "$HOST:443:127.0.0.1" -X POST -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$BASE/mcp")" 401 "$BASE/mcp is ready for AI apps" "$BASE/mcp does not answer, so AI apps cannot connect"
+    if [[ -s "$DATA/provider-connections.enc" || -n "$(setting VODIA_PASS)" ]]; then line OK "A PBX login is saved"; else line "--" "No PBX connected yet. Connect one at $BASE/setup"; fi
+    exit "$bad";;
+  setup-link)
+    email="${1:-}"; [[ "$email" == *@*.* ]] || fail "Add the person's email: sudo vodia-mcp setup-link name@example.com"
+    link="$(setpriv --reuid=vodiamcp --regid=vodiamcp --init-groups env -i PATH="$PATH" DB_PATH="$(setting DB_PATH)" PUBLIC_BASE_URL="$BASE" SESSION_SECRET="$(setting SESSION_SECRET)" \
+      node --disable-warning=ExperimentalWarning "$APP/auth-cli.js" setup-link --email "$email")"
+    if [[ "${2:-}" == --only-link ]]; then echo "$link"; else printf '\n    %s\n\nIt works once, for 24 hours. Send it privately: whoever opens it gets this account.\n\n' "$link"; fi;;
+  update)
+    file="$(mktemp)"; trap 'rm -f "$file"' EXIT
+    ref=main; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --ref ]] && { j=$((i + 1)); ref="${!j:-main}"; }; done
+    case " $* " in *" --source "*) cp "$APP/install.sh" "$file";; *) curl -fsSL -m 60 -o "$file" "https://raw.githubusercontent.com/rebelking/vodia-mcp/$ref/install.sh" || fail "The update could not be downloaded.";; esac
+    bash "$file" --yes "$@";;
+  backup)
+    to="/var/backups/vodia-mcp/$(date -u +%Y%m%d-%H%M%S)"; install -d -m 0700 /var/backups/vodia-mcp "$to"
+    cp -a "$ENV_FILE" "$to/"
+    node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(process.argv[1]);d.prepare("VACUUM INTO ?").run(process.argv[2]);d.close()' "$(setting DB_PATH)" "$to/auth.db"
+    find "$DATA" -maxdepth 1 -type f \( -name '*.enc' -o -name '*.key' -o -name '*.json' \) -exec cp -a {} "$to/" \;
+    chmod -R go= "$to"; echo "Saved to $to. It holds passwords and keys, so keep it private.";;
+  logs) journalctl -u vodia-mcp -u vodia-admin-connections -n "${1:-60}" --no-pager;;
+  connections-key) cat "$DATA/admin-connections.key"; echo "Use it at $BASE/admin-connections/" >&2;;
+  uninstall)
+    if [[ "${1:-}" != --yes ]]; then read -r -p "Remove Vodia MCP from this server? AI apps will stop working. [y/N] " reply </dev/tty; [[ "$reply" =~ ^[Yy] ]] || exit 0; fi
+    systemctl disable --now vodia-provider-connections.path vodia-admin-connections vodia-mcp >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/vodia-mcp.service /etc/systemd/system/vodia-admin-connections.service /etc/systemd/system/vodia-provider-connections.path /etc/systemd/system/vodia-provider-connections-reload.service
+    systemctl daemon-reload
+    if grep -qs "Vodia MCP installer" /etc/caddy/conf.d/vodia-mcp.caddy; then rm -f /etc/caddy/conf.d/vodia-mcp.caddy; systemctl reload caddy || true; fi
+    rm -rf "$APP"; rm -f /usr/local/bin/vodia-mcp-auth /usr/local/bin/vodia-mcp
+    echo "Removed. Your data is still in $DATA, $ENV_FILE and /var/backups/vodia-mcp.";;
+  *) usage >&2; exit 2;;
+esac

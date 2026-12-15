@@ -1,0 +1,246 @@
+// Vodia MCP setup page: one login for the PBX connection, the AI apps and people.
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
+import { installSignIn } from "./signin-v1.js";
+import { aiApp } from "./auth.js";
+
+const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
+const LINK_DAYS = 7;
+const now = () => Math.floor(Date.now() / 1000);
+const sha = (value) => createHash("sha256").update(String(value)).digest("hex");
+class Problem extends Error { constructor(status, message) { super(message); this.status = status; } }
+
+// Signs in to the PBX once. Never logs or returns the password.
+export async function checkPbx({ address, username, password }) {
+  let reply;
+  try {
+    reply = await fetch(`${address}/rest/system/status`, {
+      headers: { authorization: "Basic " + Buffer.from(`${username}:${password}`, "utf8").toString("base64") },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    });
+    await reply.body?.cancel();
+  } catch {
+    return { ok: false, reason: "unreachable", message: "We could not reach the PBX at this address. Check the address." };
+  }
+  if (reply.status === 200) return { ok: true, message: "The PBX accepted the login." };
+  if (reply.status === 401 || reply.status === 403) return { ok: false, reason: "refused", message: "We found the PBX, but it refused this login." };
+  return { ok: false, reason: "other", message: `The PBX gave an unexpected answer (HTTP ${reply.status}). Check the address.` };
+}
+
+const createLinks = (db) => db.exec(`CREATE TABLE IF NOT EXISTS setup_links (
+    id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, email TEXT NOT NULL, role TEXT,
+    user_id TEXT, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)`);
+
+// A one-time link made on the server itself: the first administrator, or a lost password.
+export function serverSetupLink(auth, address) {
+  const db = auth.db, email = String(address || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error("Enter a valid email address.");
+  createLinks(db);
+  const user = auth.listUsers().find((item) => item.email === email);
+  if (user && user.status !== "active") throw new Error("That account is turned off. Turn it on at /setup first.");
+  const token = randomBytes(32).toString("base64url");
+  db.prepare("DELETE FROM setup_links WHERE email=? AND used_at IS NULL").run(email);
+  db.prepare("INSERT INTO setup_links (id,token_hash,kind,email,role,user_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(randomUUID(), sha(token), user ? "password" : "invite", email, user ? null : "admin", user?.id ?? null, "server", now(), now() + 86400);
+  return `${auth.config.publicBase}/join#${token}`;
+}
+
+export function installSetup(app, { auth, audit, express }) {
+  const base = auth.config.publicBase;
+  const db = auth.db;
+  createLinks(db);
+
+  const attempts = new Map();
+  function limit(req, name, max) {
+    const key = `${name}:${req.ip}`, time = now();
+    if (attempts.size > 5000) attempts.clear();
+    const recent = (attempts.get(key) || []).filter((at) => at > time - 900);
+    if (recent.length >= max) throw new Problem(429, "Too many tries. Wait 15 minutes, then try again.");
+    attempts.set(key, [...recent, time]);
+  }
+  const active = () => ({
+    address: String(process.env.VODIA_URL || "").replace(/\/+$/, ""),
+    username: process.env.VODIA_USER || "",
+    password: process.env.VODIA_PASS || "",
+  });
+  let lastCheck = null;
+  async function pbxState() {
+    const login = active();
+    const none = !login.address || !login.username || !login.password;
+    const saved = loadProviderConnections().providers?.pbx || {};
+    const restarting = Boolean(saved.credentialsVerifiedAt) &&
+      (saved.baseUrl !== login.address || saved.apiUsername !== login.username || saved.apiPassword !== login.password);
+    if (restarting) return { restarting, ok: false, address: saved.baseUrl, username: saved.apiUsername };
+    if (none) return { restarting: false, ok: false, reason: null, message: "", address: login.address, username: login.username };
+    // Cached for a minute so reloading the page cannot look like password guessing.
+    if (!lastCheck || lastCheck.at < Date.now() - 60000) lastCheck = { at: Date.now(), ...(await checkPbx(login)) };
+    const { at, ...result } = lastCheck;
+    return { restarting, ...result, address: login.address, username: login.username };
+  }
+  function session(req) {
+    const found = auth.getSession(req);
+    const user = found?.user_id ? auth.getUser(found.user_id) : null;
+    return user?.status === "active" ? { user, csrf: found.csrf_token, raw: found } : null;
+  }
+  function signIn(req, res, userId) {
+    const old = auth.getSession(req);
+    if (old) db.prepare("DELETE FROM browser_sessions WHERE session_hash=?").run(old.session_hash);
+    return auth.createSession(res, userId);
+  }
+  const me = (user, csrf) => ({ csrf, email: user.email, name: user.display_name, admin: user.role === "admin", connectorUrl: `${base}/mcp`, apps: appsOf(user.id), signIn: extra.own(user.id) });
+  // Which AI apps this person has connected, worked out from where each one signs in.
+  const appsOf = (id) => {
+    const rows = db.prepare("SELECT DISTINCT c.metadata_json AS data FROM tokens t JOIN oauth_clients c ON c.client_id=t.client_id WHERE t.user_id=? AND t.token_type='refresh' AND t.revoked_at IS NULL AND t.expires_at>?").all(id, now());
+    const found = rows.map((row) => { try { const data = JSON.parse(row.data); return aiApp(data.redirect_uris[0])?.id || (/codex/i.test(data.client_name || "") ? "codex" : /claude/i.test(data.client_name || "") ? "claude" : "other"); } catch { return "other"; } });
+    return [...new Set(found)];
+  };
+
+  const api = express.Router();
+  const route = (method, path, access, work) => api[method](path, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      if (method === "post" && req.get("origin") !== new URL(base).origin) throw new Problem(403, "Open this page from its own address and try again.");
+      const who = session(req);
+      if (access !== "open") {
+        if (!who) throw new Problem(401, "Please sign in.");
+        if (method === "post" && req.get("x-setup-csrf") !== who.csrf) throw new Problem(403, "Refresh the page and try again.");
+        if (access === "admin" && who.user.role !== "admin") throw new Problem(403, "Only an administrator can do this.");
+      }
+      res.json(await work(req, res, who));
+    } catch (error) {
+      if (!(error instanceof Problem)) console.error("[vodia-mcp] setup request failed:", error?.message || error);
+      res.status(error.status || 500).json({ error: error instanceof Problem ? error.message : "Something went wrong. Try again.", ...(error.reason ? { reason: error.reason } : {}) });
+    }
+  });
+  const log = (event, who, details = {}) => audit(event, { actor: `user:${who.user.id}`, ...details });
+
+  function makeLink({ kind, email, role = null, userId = null, who }) {
+    const token = randomBytes(32).toString("base64url");
+    db.prepare("DELETE FROM setup_links WHERE email=? AND used_at IS NULL").run(email);
+    db.prepare("INSERT INTO setup_links (id,token_hash,kind,email,role,user_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(randomUUID(), sha(token), kind, email, role, userId, who.user.id, now(), now() + LINK_DAYS * 86400);
+    // After "#" so the secret never reaches server logs.
+    return { link: `${base}/join#${token}`, email, days: LINK_DAYS };
+  }
+  function openLink(token) {
+    const row = db.prepare("SELECT * FROM setup_links WHERE token_hash=? AND used_at IS NULL AND expires_at>?").get(sha(token || ""), now());
+    if (!row) throw new Problem(410, "This link has expired or was already used. Ask for a new one.");
+    return row;
+  }
+  function person(id) {
+    const user = auth.getUser(String(id));
+    if (!user) throw new Problem(404, "That person no longer exists.");
+    return user;
+  }
+
+  // Uses up an invite or password link and returns the account it belongs to.
+  function acceptLink(token, password) {
+    const row = openLink(token);
+    let user;
+    if (row.kind === "password") {
+      if (person(row.user_id).status !== "active") throw new Problem(410, "This account is turned off.");
+      user = auth.resetPassword(row.user_id, password);
+    } else {
+      if (auth.listUsers().some((item) => item.email === row.email)) throw new Problem(409, "This email already has an account. Sign in instead.");
+      user = auth.createUser({ email: row.email, displayName: row.email.split("@")[0], password, role: row.role });
+    }
+    db.prepare("UPDATE setup_links SET used_at=? WHERE id=?").run(now(), row.id);
+    audit("setup_link_used", { actor: `user:${user.id}`, kind: row.kind });
+    return user;
+  }
+  const extra = installSignIn(app, { auth, audit, route, limit, Problem, signIn, session, me, acceptLink, openLink });
+
+  route("get", "/options", "open", () => extra.options());
+  route("get", "/me", "user", (_req, _res, who) => me(who.user, who.csrf));
+  route("post", "/login", "open", (req, res) => {
+    limit(req, "login", 20);
+    const user = auth.authenticate(req.body?.email, req.body?.password);
+    if (!user) throw new Problem(401, "That email or password is not right. After 5 wrong tries, the account locks for 15 minutes.");
+    return me(user, signIn(req, res, user.id).csrf_token);
+  });
+  route("post", "/logout", "user", (_req, _res, who) => {
+    db.prepare("DELETE FROM browser_sessions WHERE session_hash=?").run(who.raw.session_hash);
+    return { ok: true };
+  });
+  route("get", "/state", "admin", async (_req, _res, who) => ({
+    ...me(who.user, who.csrf),
+    pbx: await pbxState(),
+    sso: extra.settings(),
+    people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id })),
+    invites: db.prepare("SELECT id,email,role FROM setup_links WHERE kind='invite' AND used_at IS NULL AND expires_at>? ORDER BY email").all(now()),
+  }));
+  route("post", "/pbx", "admin", async (req, _res, who) => {
+    limit(req, "pbx", 10);
+    let address;
+    try {
+      const url = new URL(String(req.body?.address || "").trim());
+      if (url.protocol !== "https:" || url.username || url.password) throw new Error();
+      address = url.origin;
+    } catch { throw new Problem(422, "The PBX address must start with https://"); }
+    const username = String(req.body?.username || "").trim(), password = String(req.body?.password || "");
+    if (!username || !password) throw new Problem(422, "Enter the username and password.");
+    const result = await checkPbx({ address, username, password });
+    if (!result.ok) throw Object.assign(new Problem(422, `${result.message} Nothing was saved.`), { reason: result.reason });
+    saveProviderConnection("pbx", { baseUrl: address, apiUsername: username, apiPassword: password, credentialsVerifiedAt: new Date().toISOString() });
+    log("setup_pbx_login_saved", who, { pbx: address });
+    return { ok: true };
+  });
+  route("post", "/invites", "admin", (req, _res, who) => {
+    const email = String(req.body?.email || "").trim().toLowerCase(), role = req.body?.role === "admin" ? "admin" : "viewer";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Problem(422, "Enter a valid email address.");
+    if (auth.listUsers().some((user) => user.email === email)) throw new Problem(409, "That person already has an account.");
+    log("setup_invite_created", who, { email, role });
+    return makeLink({ kind: "invite", email, role, who });
+  });
+  route("post", "/invites/:id/cancel", "admin", (req, _res, who) => {
+    db.prepare("DELETE FROM setup_links WHERE id=? AND used_at IS NULL").run(req.params.id);
+    log("setup_invite_cancelled", who, { invite_id: req.params.id });
+    return { ok: true };
+  });
+  route("post", "/people/:id/password-link", "admin", (req, _res, who) => {
+    const user = person(req.params.id);
+    if (user.status !== "active") throw new Problem(409, "Turn this account on first.");
+    log("setup_password_link_created", who, { user_id: user.id });
+    return makeLink({ kind: "password", email: user.email, userId: user.id, who });
+  });
+  route("post", "/people/:id/access", "admin", (req, _res, who) => {
+    const user = person(req.params.id);
+    if (user.id === who.user.id) throw new Problem(409, "You cannot change your own access.");
+    const access = String(req.body?.access || "");
+    if (access === "off") {
+      auth.setUserStatus(user.id, "disabled");
+      db.prepare("DELETE FROM setup_links WHERE user_id=? AND used_at IS NULL").run(user.id);
+    } else if (access === "on") auth.setUserStatus(user.id, "active");
+    else if (access === "viewer" || access === "admin") auth.setUserRole(user.id, access);
+    else throw new Problem(422, "Choose what this person can do.");
+    log("setup_access_changed", who, { user_id: user.id, access });
+    return { ok: true };
+  });
+  route("post", "/join/check", "open", (req) => {
+    limit(req, "join", 30);
+    const row = openLink(req.body?.token);
+    return { kind: row.kind, email: row.email, owner: row.kind === "invite" && row.created_by === "server", from: auth.getUser(row.created_by)?.display_name || "Your administrator" };
+  });
+  route("post", "/join/accept", "open", (req, res) => {
+    limit(req, "join", 30);
+    const password = String(req.body?.password || "");
+    openLink(req.body?.token);
+    if (password.length < 12) throw new Problem(422, "Use at least 12 characters.");
+    const user = acceptLink(req.body?.token, password);
+    return me(user, signIn(req, res, user.id).csrf_token);
+  });
+  api.use((_req, res) => res.status(404).json({ error: "Not found" }));
+
+  app.use(["/setup", "/join", "/setup-assets"], (_req, res, next) => {
+    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Cache-Control", "no-cache");
+    next();
+  });
+  app.use("/setup-api", api);
+  app.get(["/setup", "/setup/", "/join", "/join/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
+  app.use("/setup-assets", express.static(WEB, { index: false, cacheControl: false }));
+}

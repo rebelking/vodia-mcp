@@ -1,0 +1,9 @@
+node_modules/
+.env
+*.db
+*.db-*
+*.enc
+*.key
+*.pem
+*.log
+*.tgz

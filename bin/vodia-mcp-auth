@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ENV_FILE="/etc/vodia-mcp.env"
+APP_DIR="/opt/vodia-mcp"
+
+if [[ ${EUID} -ne 0 ]]; then
+  echo "Run this command with sudo: sudo vodia-mcp-auth $*" >&2
+  exit 1
+fi
+if [[ ! -r "$ENV_FILE" ]]; then
+  echo "Cannot read $ENV_FILE." >&2
+  exit 1
+fi
+if [[ ! -f "$APP_DIR/auth-cli.js" ]]; then
+  echo "Vodia MCP authentication CLI was not found at $APP_DIR/auth-cli.js." >&2
+  exit 1
+fi
+
+# The protected environment file is trusted root-owned configuration. Load it
+# before dropping privileges, then pass only authentication-CLI values onward.
+# shellcheck disable=SC1090
+source "$ENV_FILE"
+: "${DB_PATH:?DB_PATH is not set in $ENV_FILE}"
+
+command_name="${1:-}"
+password="${VODIA_BOOTSTRAP_PASSWORD:-}"
+case "$command_name" in
+  create-admin|create-user|reset-password)
+    if [[ -z "$password" ]]; then
+      IFS= read -r -s -p "Password (12+ characters): " password </dev/tty
+      echo
+    fi
+    if [[ ${#password} -lt 12 ]]; then
+      echo "Password must contain at least 12 characters." >&2
+      exit 1
+    fi
+    ;;
+esac
+
+exec setpriv --reuid=vodiamcp --regid=vodiamcp --init-groups \
+  env DB_PATH="$DB_PATH" VODIA_BOOTSTRAP_PASSWORD="$password" \
+  /usr/bin/node --disable-warning=ExperimentalWarning "$APP_DIR/auth-cli.js" "$@"

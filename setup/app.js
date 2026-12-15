@@ -1,0 +1,214 @@
+const main = document.getElementById("main"), top_ = document.getElementById("top");
+let csrf = "";
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key in el && key !== "list") el[key] = value;
+    else el.setAttribute(key, value);
+  }
+  el.append(...kids.flat().filter((kid) => kid != null && kid !== false));
+  return el;
+}
+async function api(path, body) {
+  let reply;
+  try {
+    reply = await fetch("/setup-api" + path, body === undefined ? { headers: { accept: "application/json" } }
+      : { method: "POST", headers: { "content-type": "application/json", "x-setup-csrf": csrf }, body: JSON.stringify(body) });
+  } catch { throw Object.assign(new Error("The server did not answer. Wait a few seconds, then try again."), { status: 0 }); }
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw Object.assign(new Error(data.error || "The server is restarting. Wait a few seconds, then try again."), { status: reply.status, reason: data.reason });
+  if (data.csrf) csrf = data.csrf;
+  return data;
+}
+const show = (narrow, ...kids) => { main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
+const title = (text, lead) => [h("h1", {}, text), h("p", { className: "lead" }, lead)];
+const note = (kind, ...kids) => h("div", { className: "msg " + kind, role: kind === "bad" ? "alert" : "status" }, ...kids);
+let ids = 0;
+function field(label, props, hint) {
+  const id = "f" + ++ids, input = h("input", { id, ...props });
+  return { input, box: h("div", { className: "grow" }, h("label", { htmlFor: id }, label), input, hint && h("div", { className: "hint" }, hint)) };
+}
+// Runs an action from a form or button, shows its error in place, and blocks double clicks.
+async function run(button, spot, busy, work) {
+  const before = button.textContent;
+  button.disabled = true; button.textContent = busy; spot.replaceChildren();
+  try { await work(); } catch (error) {
+    if (error.status === 401 && csrf && error.message === "Please sign in.") return start();
+    spot.replaceChildren(note("bad", error.message), ...(error.reason === "refused" ? [apiHelp()] : []));
+  }
+  button.disabled = false; button.textContent = before;
+}
+function form(fields, label, busy, work, extra) {
+  const button = h("button", { className: "main", type: "submit" }, label), spot = h("div", { className: "stack" });
+  return h("form", { onsubmit: (event) => { event.preventDefault(); run(button, spot, busy, work); } }, ...fields, spot, h("div", { className: "row" }, button, extra));
+}
+const apiHelp = () => note("note", h("b", {}, "Check these on the PBX: "), "the username and password, including capital letters. ",
+  h("b", {}, "API access"), " must be Enabled for this administrator, under Settings, Security. If the account only allows listed addresses, add this server's address too.");
+function copyBox(value, label, button) {
+  const input = h("input", { readOnly: true, value, "aria-label": label }), copy = h("button", { type: "button" }, button);
+  copy.addEventListener("click", async () => {
+    input.select();
+    try { await navigator.clipboard.writeText(value); } catch { document.execCommand("copy"); }
+    copy.textContent = "Copied"; setTimeout(() => { copy.textContent = button; }, 2000);
+  });
+  return h("div", { className: "row" }, h("div", { className: "grow" }, input), copy);
+}
+function signedIn(who) {
+  top_.replaceChildren(h("span", { className: "muted" }, who.email), h("button", { className: "link", type: "button", onclick: async () => { try { await api("/logout", {}); } catch {} csrf = ""; start(); } }, "Sign out"));
+}
+function section(badge, kind, name, text, right, ...body) {
+  return h("section", { className: "card" }, h("div", { className: "head" }, h("div", { className: "badge " + kind, "aria-hidden": "true" }, badge),
+    h("div", { className: "text" }, h("h2", {}, name), h("p", { className: "muted" }, text)), right), ...body);
+}
+// How to connect each AI app. Everyone uses the same address; the account they approve with decides what they can do.
+const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"]];
+const appNames = (who) => APPS.filter(([id]) => who.apps.includes(id)).map(([, name]) => name).join(", ") || "an AI app";
+function appSteps(id, who) {
+  const say = (text) => h("p", { className: "muted" }, text), address = () => copyBox(who.connectorUrl, "Connector address", "Copy address");
+  const approve = (first) => ["Approve", say(`${first} If it asks you to sign in, do it the same way as here, as ${who.email}.`)];
+  const steps = {
+    claude: [["Copy this address", address()], ["Paste it in Claude", say("Go to Customize, then Connectors. Add a custom connector and paste the address.")], approve("Click Connect, then approve.")],
+    chatgpt: [["Copy this address", address()], ["Add it in ChatGPT", say("On a computer, open chatgpt.com/plugins. Click Add, then Add custom MCP server. Name it Vodia, paste the address as the Server URL and choose OAuth.")],
+      approve("Click Create as a plugin, install it, then connect and approve.")],
+    codex: [["Add Vodia", h("div", { className: "stack" }, say("Open PowerShell on Windows, or Terminal on a Mac, and run this. Don\u2019t paste it into the Codex chat."), copyBox(`codex mcp add vodia --url ${who.connectorUrl}`, "Command that adds Vodia", "Copy"))],
+      ["Sign in", h("div", { className: "stack" }, say("If your browser didn\u2019t open by itself, run this in the same window. In the Codex app, you can click Authenticate under Settings, MCP servers instead."), copyBox("codex mcp login vodia", "Command that signs in", "Copy"))], approve("Approve in the browser window, then restart Codex.")],
+    grok: [["Copy this address", address()], ["Add it in Grok", say("Open grok.com/connectors. Click New Connector, then Custom, and paste the address. This may need a paid Grok plan.")],
+      approve("Click Connect, then approve.")],
+  }[id];
+  const help = { chatgpt: "On a company ChatGPT account, only an owner or admin may be able to add it. Some personal plans may only look things up.", grok: "On a Grok Business or Enterprise account, a team admin has to add it first." }[id];
+  return h("div", { className: "stack" }, h("ol", { className: "steps" }, steps.map(([name, body], index) => h("li", {}, h("div", { className: "badge", "aria-hidden": "true" }, String(index + 1)), h("div", {}, h("h2", {}, name), body)))), help && note("note", h("b", {}, "Can\u2019t add it? "), help));
+}
+function appPicker(who) {
+  const spot = h("div"), buttons = APPS.map(([id, name]) => h("button", { type: "button", onclick: () => pick(id) }, name, who.apps.includes(id) && h("span", { className: "on" }, "Connected")));
+  const pick = (id) => { buttons.forEach((button, index) => button.setAttribute("aria-pressed", String(APPS[index][0] === id))); spot.replaceChildren(appSteps(id, who)); };
+  pick((APPS.find(([id]) => who.apps.includes(id)) || APPS[0])[0]);
+  return h("div", { className: "stack" }, h("div", { className: "apps", role: "group", "aria-label": "Choose your AI app" }, buttons), spot);
+}
+
+// Passkey, Google and Microsoft buttons under a sign-in or join form.
+function otherWays(options, more, passkey) {
+  const spot = h("div", { className: "stack" });
+  const way = (label, work) => { const button = h("button", { type: "button", className: "wide" }, label); button.addEventListener("click", () => run(button, spot, label, work)); return button; };
+  const ways = [passkey && VodiaSignIn.supported && way("Sign in with a passkey", async () => { csrf = (await VodiaSignIn.passkey()).csrf; await start(); }),
+    options.google && way("Continue with Google", () => VodiaSignIn.go("google", more)), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", more))].filter(Boolean);
+  return ways.length ? h("div", { className: "stack" }, h("div", { className: "or" }, "or"), spot, ...ways) : null;
+}
+async function signInPage() {
+  top_.replaceChildren();
+  const options = await api("/options").catch(() => ({}));
+  const email = field("Email", { type: "email", autocomplete: "username", required: true }), password = field("Password", { type: "password", autocomplete: "current-password", required: true });
+  show(true, title("Sign in", "Use your Vodia MCP email and password."), h("div", { className: "card" },
+    form([email.box, password.box], "Sign in", "Signing in\u2026", async () => { await api("/login", { email: email.input.value, password: password.input.value }); await start(); }), otherWays(options, {}, true)),
+    h("p", { className: "muted" }, "Forgot your password? Ask the person who invited you for a new password link."));
+  email.input.focus();
+}
+function personPage(who) {
+  signedIn(who);
+  show(false, title(who.apps.length ? "You\u2019re connected" : "Add Vodia to your AI app", who.apps.length ? `Open a new chat in ${appNames(who)} and ask about your phone system.` : "Choose the one you use. You only do this once."),
+    h("div", { className: "card" }, appPicker(who)),
+    h("div", { className: "card stack" }, h("h2", {}, "Then try asking"), ...["Which phones are offline right now?", "List my extensions.", "Show me today\u2019s missed calls."].map((line) => h("p", {}, line)),
+      h("p", { className: "muted" }, "Your account can look things up. To make changes, ask your administrator.")), mySignIn(who));
+}
+// Each person's own passkeys and connected accounts.
+function mySignIn(who) {
+  const { passkeys, accounts, options } = who.signIn, spot = h("div", { className: "stack" });
+  const act = (label, work, kind = "link") => { const button = h("button", { type: "button", className: kind }, label); button.addEventListener("click", () => run(button, spot, label, work)); return button; };
+  const row = (name, state, button) => h("li", {}, h("span", { className: "who" }, name), h("span", { className: "role" }, state), button);
+  const agent = navigator.userAgent, device = /iPhone|iPad/.test(agent) ? "iPhone or iPad" : /Android/.test(agent) ? "Android" : /Windows/.test(agent) ? "Windows" : /Mac/.test(agent) ? "Mac" : "This device";
+  const list = [...passkeys.map((key) => row(key.name, "Passkey", act("Remove", async () => { await api("/passkeys/remove", { id: key.id }); await start(); }))),
+    ...[["google", "Google"], ["microsoft", "Microsoft"]].filter(([id]) => options[id] || accounts[id]).map(([id, name]) => row(accounts[id] || name, accounts[id] ? name : "Not connected",
+      accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true }))))];
+  return section(passkeys.length ? "\u2713" : "+", passkeys.length ? "ok" : "", "Your sign-in", "A passkey lets you sign in with your fingerprint, face or PIN. Windows Hello and Touch ID work too.",
+    VodiaSignIn.supported ? act("Add a passkey", async () => { await VodiaSignIn.addPasskey(device, csrf); await start(); }, "") : null,
+    h("div", { className: "stack" }, spot, list.length ? h("ul", { className: "people" }, list) : null));
+}
+// Administrators turn on Google and Microsoft for everyone here.
+function teamSignIn(sso) {
+  const provider = (id, name, steps) => {
+    const now = sso[id], clientId = field("Client ID", { value: now.clientId, autocomplete: "off", required: true }), secret = field("Client secret", { type: "password", autocomplete: "new-password", required: !now.on, placeholder: now.on ? "Leave blank to keep the current one" : "" });
+    const tenant = id === "microsoft" && field("Directory (tenant) ID", { value: now.tenantId, autocomplete: "off", required: true });
+    const save = async () => { await api("/sso/settings", { provider: id, clientId: clientId.input.value, clientSecret: secret.input.value, tenantId: tenant ? tenant.input.value : "" }); await start(); };
+    const off = now.on && h("button", { type: "button", onclick: async () => { await api("/sso/settings", { provider: id, off: true }); await start(); } }, "Turn off");
+    return h("details", {}, h("summary", {}, name, now.on && h("span", { className: "on" }, "On")), h("div", { className: "stack" }, h("ol", {}, steps.map((step) => h("li", {}, step))),
+      copyBox(now.callback, `${name} redirect address`, "Copy address"), form([tenant && tenant.box, clientId.box, secret.box].filter(Boolean), now.on ? "Save" : `Turn on ${name}`, "Saving\u2026", save, off)));
+  };
+  return section("+", "", "Google and Microsoft sign-in", "Optional. Only people you have invited can use them.", null, h("div", {},
+    provider("google", "Google", ["In Google Cloud Console, open Google Auth Platform, then Clients, and click Create client.", "Choose Web application. Under Authorized redirect URIs, add the address below.", "Create it, then copy the client ID and client secret here."]),
+    provider("microsoft", "Microsoft", ["In the Microsoft Entra admin center, open App registrations and click New registration.", "Choose your own organization only (single tenant). For the redirect URI, choose Web and paste the address below.", "On Overview, copy the tenant ID and client ID here.", "Under Certificates & secrets, add a client secret and copy its Value, not its ID."])));
+}
+function pbxForm(pbx, cancel) {
+  const address = field("PBX address", { type: "url", value: pbx.address || "", placeholder: "https://pbx.example.com", required: true }, "What you type in your browser to open the PBX.");
+  const username = field("Administrator username", { value: pbx.username || "", autocomplete: "off", required: true }), password = field("Password", { type: "password", autocomplete: "new-password", required: true });
+  return form([address.box, h("div", { className: "row" }, username.box, password.box)], "Test and connect", "Testing\u2026", async () => {
+    await api("/pbx", { address: address.input.value, username: username.input.value, password: password.input.value });
+    await waitForPbx();
+  }, cancel);
+}
+// The server restarts itself after a new login is saved.
+async function waitForPbx() {
+  show(false, title("Connecting\u2026", "The PBX accepted the login. The server is restarting, which takes a few seconds."));
+  for (let i = 0; i < 30; i++) {
+    await new Promise((done) => setTimeout(done, 1500));
+    try { const state = await api("/state"); if (!state.pbx.restarting) return setupPage(state); } catch (error) { if (error.status === 401) return start(); }
+  }
+  show(false, title("This is taking too long", "The login was saved, but the server has not restarted. Restart the vodia-mcp service, then refresh this page."));
+}
+function peopleList(state, refresh, showLink) {
+  const spot = h("div", { className: "stack" });
+  const act = (label, path, body, after) => { const button = h("button", { className: "link", type: "button" }, label); button.addEventListener("click", () => run(button, spot, label, async () => { const result = await api(path, body); await (after ? after(result) : refresh()); })); return button; };
+  const rows = state.people.map((person) => {
+    const path = `/people/${person.id}`, off = person.status !== "active";
+    const role = person.you || person.role === "approver" || off ? h("span", { className: "role" }, off ? "Turned off" : person.role === "admin" ? "Make changes" : person.role === "approver" ? "Approver" : "Look things up")
+      : h("select", { "aria-label": `What ${person.email} can do`, onchange: async (event) => { try { await api(`${path}/access`, { access: event.target.value }); await refresh(); } catch (error) { event.target.value = person.role; spot.replaceChildren(note("bad", error.message)); } } },
+        h("option", { value: "viewer", selected: person.role === "viewer" }, "Look things up"), h("option", { value: "admin", selected: person.role === "admin" }, "Make changes"));
+    return h("li", {}, h("span", { className: "who" }, person.email + (person.you ? " (you)" : "")), role,
+      !off && act("New password link", `${path}/password-link`, {}, showLink), !person.you && act(off ? "Turn on" : "Turn off", `${path}/access`, { access: off ? "on" : "off" }));
+  });
+  const invites = state.invites.map((invite) => h("li", {}, h("span", { className: "who" }, invite.email), h("span", { className: "role" }, "Invited"), act("Cancel invite", `/invites/${invite.id}/cancel`, {})));
+  return h("div", { className: "stack" }, spot, h("ul", { className: "people" }, rows, invites));
+}
+function setupPage(state, link) {
+  signedIn(state);
+  const { pbx } = state, ready = pbx.ok, refresh = async () => setupPage(await api("/state"));
+  const showLink = async (result) => setupPage(await api("/state"), result);
+  let pbxCard;
+  if (ready) {
+    const host = pbx.address.replace("https://", "");
+    const change = h("button", { type: "button", onclick: () => pbxCard.replaceWith(pbxCard = section("1", "now", "Your PBX", "We test the new login before saving it.", null, pbxForm(pbx, h("button", { type: "button", onclick: refresh }, "Cancel")))) }, "Change login");
+    pbxCard = section("\u2713", "ok", "Your PBX", `${host} accepted the login.`, change);
+  } else pbxCard = section(pbx.reason ? "!" : "1", pbx.reason ? "bad" : "now", "Your PBX", pbx.message || "Use your system administrator login.", null, pbx.reason === "refused" && h("div", { className: "stack" }, apiHelp()), pbxForm(pbx));
+  const email = field("Email", { type: "email", required: true, placeholder: "name@company.com" }), roleId = "r" + ++ids;
+  const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
+  const people = [note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
+    link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
+    form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await api("/invites", { email: email.input.value, role: role.value }))),
+    peopleList(state, refresh, showLink)];
+  show(false, title(ready ? (state.apps.length ? "Everything is connected" : "Your PBX is connected") : "Set up Vodia MCP", ready ? "Come back here to change the PBX login or add people." : "Three parts, all on this page. Start with your PBX."), pbxCard,
+    ready ? section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))
+      : section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
+    ready ? section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people)) : section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
+    mySignIn(state), teamSignIn(state.sso),
+    h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
+}
+async function joinPage(token) {
+  top_.replaceChildren();
+  let invite;
+  try { invite = await api("/join/check", { token }); } catch (error) { return show(true, title("This link doesn\u2019t work", error.message), h("a", { className: "button", href: "/setup" }, "Go to sign in")); }
+  const options = await api("/options").catch(() => ({}));
+  const join = invite.kind === "invite", password = field(join ? "Choose a password" : "New password", { type: "password", autocomplete: "new-password", minLength: 12, required: true }, "At least 12 characters.");
+  show(true, title(invite.owner ? "Welcome to Vodia MCP" : join ? "Join Vodia MCP" : "Choose a new password", join ? invite.owner ? "Create the first administrator account. Next you connect your PBX." : `${invite.from} invited you to use your phone system through Claude, ChatGPT, Codex or Grok.` : "You will need to reconnect your AI apps afterwards."),
+    h("div", { className: "card" }, form([h("div", {}, h("div", { className: "muted" }, "Your email"), h("div", {}, invite.email)), password.box], join ? "Create my account" : "Save password", "Saving\u2026", async () => {
+      await api("/join/accept", { token, password: password.input.value });
+      history.replaceState(null, "", "/setup"); await start();
+    }), join && otherWays(options, { token }, false)));
+  password.input.focus();
+}
+async function start() {
+  const token = location.pathname.startsWith("/join") ? location.hash.slice(1) : "";
+  if (token) return joinPage(token);
+  try { const who = await api("/me"); if (who.admin) setupPage(await api("/state")); else personPage(who); }
+  catch (error) { if (error.status === 401) signInPage(); else show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again")); }
+}
+start();

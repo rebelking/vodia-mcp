@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vodia MCP dashboard</title>
+  <link rel="stylesheet" href="/admin/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <p class="eyebrow">VODIA PBX · MCP</p>
+        <h1>Vodia MCP dashboard</h1>
+        <p class="subtitle">Connection health, OAuth users, API coverage, and audited MCP activity.</p>
+      </div>
+      <div id="statusPill" class="pill neutral"><span></span>Sign in required</div>
+    </header>
+
+    <section id="loginPanel" class="card login">
+      <div>
+        <h2>Administrator access</h2>
+        <p>Enter the admin token printed by the installer. It stays in this browser tab.</p>
+      </div>
+      <form id="loginForm">
+        <input id="token" type="password" autocomplete="current-password" placeholder="Admin token" required>
+        <button type="submit">Open dashboard</button>
+      </form>
+      <p id="loginError" class="error"></p>
+    </section>
+
+            <section class="card" id="integrationsCard">
+          <div class="card-head"><div><p class="eyebrow">INTEGRATIONS</p><h2>Cloudflare DNS</h2></div><span id="cloudflareBadge" class="badge blocked">Not configured</span></div>
+          <p class="muted">Connect a customer-owned Cloudflare zone without exposing the API token to MCP clients. Phase 1 is read-only after setup.</p>
+          <form id="cloudflareForm" class="form-grid">
+            <input id="cloudflareDomain" placeholder="example.com" autocomplete="off" required>
+            <input id="cloudflareToken" type="password" placeholder="Cloudflare API token" autocomplete="new-password" required>
+            <button id="cloudflareTest" type="button" class="secondary">Test connection</button>
+            <button id="cloudflareSave" type="submit">Save integration</button>
+            <button id="cloudflareCheck" type="button" class="secondary">Check saved connection</button>
+            <button id="cloudflareDisconnect" type="button" class="secondary">Disconnect</button>
+          </form>
+          <p id="cloudflareError" class="error"></p>
+          <dl id="cloudflareDetails" class="kv"></dl>
+        </section>
+
+<section id="dashboard" class="hidden">
+      <div class="toolbar">
+        <button id="refreshButton">Test PBX connection</button>
+        <button id="logoutButton" class="secondary">Lock dashboard</button>
+      </div>
+
+      <div class="metrics">
+        <article class="metric"><span>PBX connection</span><strong id="pbxState">—</strong><small id="pbxLatency">Waiting</small></article>
+        <article class="metric"><span>Callable reads</span><strong id="callableCount">—</strong><small>Strict GET allowlist</small></article>
+        <article class="metric"><span>Blocked reads</span><strong id="blockedCount">—</strong><small>Actions and binary data</small></article>
+        <article class="metric"><span>Connector</span><strong id="connectorVersion">—</strong><small id="apiVersion">Vodia API</small></article>
+      </div>
+
+      <div class="grid">
+        <article class="card">
+          <div class="card-head"><div><p class="eyebrow">CONNECTION</p><h2>PBX details</h2></div></div>
+          <dl id="connectionDetails"></dl>
+          <pre id="pbxPreview">No status response yet.</pre>
+        </article>
+
+        <article class="card">
+          <div class="card-head"><div><p class="eyebrow">MCP CLIENT</p><h2>Connection settings</h2></div></div>
+          <p>Give each approved Codex user the endpoint and MCP token:</p>
+          <div class="copy-row"><code id="mcpUrl"></code><button id="copyUrl" class="small">Copy</button></div>
+          <p class="hint">The MCP token is intentionally never displayed here. Retrieve it on the EC2 server.</p>
+        </article>
+      </div>
+
+      <article class="card wide">
+        <div class="card-head"><div><p class="eyebrow">IDENTITY</p><h2>OAuth users</h2></div></div>
+        <form id="createUserForm" class="form-grid">
+          <input id="newUserEmail" type="email" placeholder="Email" required>
+          <input id="newUserName" placeholder="Display name" required>
+          <input id="newUserPassword" type="password" minlength="12" placeholder="Temporary password (12+ characters)" required>
+          <select id="newUserRole"><option value="viewer">Viewer</option><option value="approver">Approver</option><option value="admin">Administrator</option></select>
+          <button type="submit">Create user</button>
+        </form>
+        <p id="userError" class="error"></p>
+        <div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead><tbody id="userRows"></tbody></table></div>
+        <section id="userAccessPanel" class="subpanel hidden">
+          <div class="card-head"><div><p class="eyebrow">ACCESS</p><h2 id="selectedUserName">Connected apps and PATs</h2></div><button id="closeAccessPanel" class="small secondary">Close</button></div>
+          <div id="connectedApps"></div>
+          <form id="createPatForm" class="form-grid compact">
+            <input id="patName" placeholder="Token name, e.g. Ana's Codex" required>
+            <select id="patScope"><option value="mcp:read">Read only</option><option value="mcp:read,mcp:admin">Administrator MCP</option><option value="mcp:read,mcp:approve">Learning approver</option></select>
+            <button type="submit">Create PAT</button>
+          </form>
+          <pre id="patOutput" class="hidden"></pre>
+        </section>
+      </article>
+
+      <article class="card wide">
+        <div class="card-head">
+          <div><p class="eyebrow">TOOLS</p><h2>Read capability catalog</h2></div>
+          <input id="toolSearch" type="search" placeholder="Search tools, paths, or tags">
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Operation</th><th>Purpose</th><th>Path</th><th>State</th></tr></thead><tbody id="toolRows"></tbody></table></div>
+      </article>
+
+      <article class="card wide">
+        <div class="card-head"><div><p class="eyebrow">AUDIT</p><h2>Recent MCP activity</h2></div></div>
+        <div id="activity" class="activity"><p class="muted">No tool calls recorded since startup.</p></div>
+      </article>
+    </section>
+  </main>
+  <script src="/admin/app.js"></script>
+</body>
+</html>

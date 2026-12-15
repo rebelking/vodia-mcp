@@ -1,2 +1,109 @@
-# vodia-mcp
-Connect Claude, ChatGPT, Codex and Grok to your Vodia PBX. Look up phones, calls and trunks, and make changes with your approval.
+# Vodia MCP
+
+Connect Claude, ChatGPT, Codex and Grok to your Vodia PBX. Ask about phones, calls, queues and trunks in plain words, and make changes with your approval.
+
+> Which phones are offline right now?
+> Why did the last call to 2007 drop?
+> Plan a new extension 2050 for Ana, but don't apply it yet.
+
+You run it on your own small server. Your PBX login stays there, encrypted.
+
+## Before you start
+
+You need:
+
+1. **A server** with Ubuntu 22.04 or newer, or Debian 12 or newer. 1 GB of memory is enough. Use a new one, or one without another web server.
+2. **A web address** for it, such as `mcp.example.com`.
+3. **A Vodia PBX**, version 70 or newer, that the server can reach over HTTPS.
+4. **A PBX administrator login** with **API access** set to **Enabled** (on the PBX: Settings, Security, Administrators). A separate login just for this is best.
+
+## Install
+
+### 1. Create the server
+
+**DigitalOcean:** create a Droplet with Ubuntu 24.04. If you add a Cloud Firewall, allow ports 22, 80 and 443.
+
+**AWS:** launch an EC2 instance with Ubuntu 24.04. In its security group, allow SSH (22) from your own address, and HTTP (80) and HTTPS (443) from anywhere. Give it an Elastic IP so the address does not change.
+
+### 2. Point your web address at it
+
+Where you manage your domain, add an **A record** for `mcp.example.com` with the server's public IP address.
+
+### 3. Run the installer
+
+Sign in to the server and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rebelking/vodia-mcp/main/install.sh | sudo bash
+```
+
+It asks for your web address and your email, checks that everything is ready, and gets a free certificate that renews by itself. It takes about two minutes.
+
+### 4. Open the link it prints
+
+Choose your password, then enter your PBX address and login. Invite your team from the same page.
+
+## Connect an AI app
+
+Open `https://mcp.example.com/setup` and choose your app under **Your AI apps**. The page shows the steps and the address to copy. Everyone uses the same address and signs in as themselves.
+
+| App | Where to add it | Good to know |
+|---|---|---|
+| Claude | Customize, Connectors | |
+| ChatGPT | chatgpt.com/plugins, Add custom MCP server | Some plans can only look things up. On a company account, an owner or admin may have to add it |
+| Codex | Settings, MCP servers | Runs on your computer |
+| Grok | grok.com/connectors, New Connector, Custom | May need a paid plan. On a company account, an admin adds it first |
+
+Then ask: *List the tenants on my PBX.*
+
+## What people can do
+
+| | Look things up | Make changes |
+|---|---|---|
+| **Look things up** | Yes | No |
+| **Make changes** | Yes | Yes, after seeing a plan and confirming it |
+
+Deleting things, and system-wide changes such as licenses, certificates and administrators, are **off**. To allow them, set `VODIA_ENABLE_DESTRUCTIVE` or `VODIA_ENABLE_CRITICAL_WRITES` to `"true"` in `/etc/vodia-mcp.env`, then run `sudo systemctl restart vodia-mcp`.
+
+**Please know:**
+
+- **Everyone you invite can see every tenant on the PBX.** Invite your own team, not customers. To limit the whole server to some tenants, add `VODIA_ALLOWED_DOMAINS="one.example.com,two.example.com"` to `/etc/vodia-mcp.env`.
+- **One server connects to one PBX.**
+- **What an AI app looks up goes to the company that runs that app.** This can include names, phone numbers and call records.
+- AI apps can make mistakes. Read a plan before you confirm it.
+
+## Look after it
+
+```bash
+sudo vodia-mcp status                     # Is everything working?
+sudo vodia-mcp update                     # Get the newest version
+sudo vodia-mcp setup-link ana@example.com # New administrator, or a forgotten password
+sudo vodia-mcp backup                     # Save accounts and settings
+sudo vodia-mcp logs                       # Recent messages
+sudo vodia-mcp uninstall                  # Remove it, but keep your data
+```
+
+An update makes a backup first, and puts the old version back if the new one does not work.
+
+## If something goes wrong
+
+Start with `sudo vodia-mcp status`.
+
+| Problem | What to do |
+|---|---|
+| The certificate does not work | Check that the A record has the server's IP address, and that ports 80 and 443 are open in your cloud firewall. Caddy keeps trying by itself |
+| The PBX refuses the login | Check capital letters in the username, and that **API access** is **Enabled** for that administrator |
+| The PBX cannot be reached | Use the `https://` address you open in your browser. If the PBX only allows listed IP addresses, add this server's address |
+| The setup link has expired | Run `sudo vodia-mcp setup-link` with your email |
+| An AI app cannot connect | If status says `/mcp is ready for AI apps`, remove the connection in the app and add it again |
+
+## More
+
+- Google and Microsoft sign-in, and passkeys, are on the setup page.
+- AWS, Microsoft 365 and Cloudflare settings are at `/admin-connections/`. Get the key with `sudo vodia-mcp connections-key`.
+- [PBX changes that have been checked](docs/write-payloads.md)
+- [Teaching it new PBX actions](docs/teaching-new-actions.md)
+
+## License
+
+[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md). The license does not cover the Vodia name or logo.

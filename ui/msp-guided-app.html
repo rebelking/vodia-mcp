@@ -1,0 +1,3651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vodia Setup</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:light dark}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:auto;min-height:0;background:transparent;color:CanvasText;overflow:visible}
+body{padding:10px}
+body.fullscreen{height:100vh;overflow-y:auto}
+.wrap{width:100%;max-width:760px;margin:auto}
+body.fullscreen .wrap{max-width:860px}
+.card{width:100%;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:12px;padding:15px;background:Canvas}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+h1{font-size:19px;line-height:1.2;margin:0 0 3px}
+.sub{font-size:12px;opacity:.66;margin:0}
+.status{display:flex;align-items:center;gap:6px;font-size:11px;white-space:nowrap;padding:5px 8px;border-radius:999px;background:color-mix(in srgb,CanvasText 7%,transparent)}
+.top-actions{display:flex;align-items:center;gap:7px}
+.expandbtn{width:auto;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);background:transparent;color:CanvasText;padding:5px 8px;border-radius:8px;font-size:11px;font-weight:650;cursor:pointer}
+.dot{width:7px;height:7px;border-radius:50%;background:#999}
+.status.ok .dot{background:#22a06b}.status.bad .dot{background:#d1242f}
+.setup-scroll{max-height:520px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;margin-top:14px}
+body.fullscreen .setup-scroll{max-height:none;overflow:visible}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 14px}
+.step{font-size:11px;text-align:center;padding:7px 5px;border-radius:8px;background:color-mix(in srgb,CanvasText 6%,transparent);opacity:.58}
+.step.active{opacity:1;font-weight:700;background:color-mix(in srgb,CanvasText 11%,transparent)}
+.panel{border:1px solid color-mix(in srgb,CanvasText 10%,transparent);border-radius:12px;padding:13px}
+.field{margin-bottom:12px}.field:last-child{margin-bottom:0}
+.labelrow{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+label{font-size:12px;font-weight:650}.required{opacity:.65}
+.linkbtn{width:auto!important;border:0!important;background:transparent!important;color:CanvasText!important;padding:2px 0!important;margin:0!important;font-size:11px!important;font-weight:650!important;text-decoration:underline;text-underline-offset:2px}
+input,select,button{font:inherit;border-radius:9px}
+input,select{width:100%;padding:9px 10px;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);background:Canvas;color:CanvasText}
+button{border:1px solid color-mix(in srgb,CanvasText 18%,transparent);padding:9px 11px;cursor:pointer;font-weight:650}
+button.primary{background:#111;color:#fff;border-color:#111}
+button.secondary{background:transparent;color:CanvasText}
+button:disabled{opacity:.42;cursor:not-allowed}
+.createbox{margin-top:7px;padding:9px;border-radius:9px;background:color-mix(in srgb,CanvasText 5%,transparent)}
+.createbox .row{display:grid;grid-template-columns:1fr auto;gap:7px}
+.createbox button{margin:0}
+.msg{font-size:11px;min-height:15px;margin-top:5px;opacity:.72}
+.aws{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:11px 12px;border-radius:11px;border:1px solid color-mix(in srgb,CanvasText 10%,transparent)}
+.aws-title{font-size:12px;font-weight:700}.aws-sub{font-size:11px;opacity:.65;margin-top:2px}
+.aws-connect-form{margin-top:8px;padding:12px;border-radius:11px;border:1px solid color-mix(in srgb,CanvasText 10%,transparent);background:color-mix(in srgb,CanvasText 4%,transparent)}
+.aws-connect-form .field{margin-bottom:10px}
+.aws-connect-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.aws-connect-actions button{width:auto}
+.secret-note{font-size:10px;opacity:.62;margin-top:5px}
+.step-panel{margin-top:10px}
+.step-panel h2{font-size:14px;margin:0 0 5px}
+.step-panel p{font-size:11px;opacity:.68;margin:0 0 12px}
+.region-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.region-row button{white-space:nowrap}
+.guided-box{margin-top:9px;padding:12px;border-radius:11px;border:1px solid color-mix(in srgb,CanvasText 10%,transparent);background:color-mix(in srgb,CanvasText 3%,transparent)}
+.guided-title{font-size:12px;font-weight:750;margin-bottom:4px}
+.guided-copy{font-size:11px;opacity:.68;line-height:1.45;margin-bottom:10px}
+.codebox{width:100%;min-height:165px;padding:9px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:9px;background:color-mix(in srgb,CanvasText 5%,transparent);color:CanvasText;font:11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.threecol{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.nav-actions{display:flex;justify-content:space-between;gap:8px;margin-top:12px}
+.nav-actions button{width:auto}
+.summarybox{font-size:11px;line-height:1.5;white-space:pre-wrap;padding:10px;border-radius:9px;background:color-mix(in srgb,CanvasText 5%,transparent);margin-top:8px}
+.marketplace-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.marketplace-actions button{width:auto}
+.checkrow{display:flex;align-items:flex-start;gap:7px;font-size:11px;line-height:1.4;margin-top:8px}
+.checkrow input{width:auto;margin:2px 0 0;flex:0 0 auto}
+.legal-links{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;margin-top:7px}
+.legal-links a{color:CanvasText;text-underline-offset:2px}
+.badge{display:inline-flex;align-items:center;padding:4px 7px;border-radius:999px;font-size:10px;background:color-mix(in srgb,CanvasText 7%,transparent);white-space:nowrap}
+.actions{display:flex;justify-content:flex-end;margin-top:10px}
+.actions button{font-size:11px;padding:7px 9px}
+.label-actions{display:flex;gap:9px;align-items:center}
+.managebox{margin-top:7px;padding:10px;border-radius:9px;border:1px solid color-mix(in srgb,CanvasText 10%,transparent);background:color-mix(in srgb,CanvasText 3%,transparent)}
+.manage-row{display:grid;grid-template-columns:1fr auto;gap:7px;align-items:end}
+.manage-actions{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px}
+.manage-actions button{width:auto;font-size:11px;padding:7px 9px}
+button.danger{background:#b42318;color:#fff;border-color:#b42318}
+.dangerbox{margin-top:9px;padding:10px;border-radius:9px;border:1px solid color-mix(in srgb,#d1242f 38%,transparent);background:color-mix(in srgb,#d1242f 6%,Canvas)}
+.dangerbox .summarybox{margin-top:0}
+.hidden{display:none!important}
+@media(max-width:600px){.top{display:block}.top-actions{margin-top:8px}.status{display:inline-flex}.createbox .row,.twocol,.threecol{grid-template-columns:1fr}.aws{align-items:flex-start;flex-direction:column}.aws button{width:100%}}
+.ec2-config-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ec2-config-grid>.field{margin-bottom:0}
+#vodiaFirewallSettings{margin-top:12px}
+.review-mount .guided-box{margin-top:10px}
+@media(max-width:600px){.ec2-config-grid{grid-template-columns:1fr}}
+
+.debugbtn{width:auto;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);background:transparent;color:CanvasText;padding:5px 8px;border-radius:8px;font-size:11px;font-weight:650;cursor:pointer}
+.debugbtn.live{border-color:#22a06b}
+.debug-drawer{margin-top:10px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:11px;background:color-mix(in srgb,CanvasText 3%,transparent);overflow:hidden}
+.debug-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-bottom:1px solid color-mix(in srgb,CanvasText 10%,transparent)}
+.debug-title{font-size:11px;font-weight:750}.debug-actions{display:flex;gap:6px;flex-wrap:wrap}
+.debug-actions button{width:auto;font-size:10px;padding:5px 7px}
+.debug-console{max-height:230px;overflow:auto;padding:8px 10px;font:10px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.debug-line{padding:3px 0;border-bottom:1px dotted color-mix(in srgb,CanvasText 8%,transparent)}
+.debug-line:last-child{border-bottom:0}
+.debug-ok{opacity:.78}.debug-error{color:#ff6b6b}.debug-call{color:#7db7ff}.debug-info{opacity:.65}
+
+.contextbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:9px 10px;border:1px solid color-mix(in srgb,CanvasText 10%,transparent);border-radius:10px;background:color-mix(in srgb,CanvasText 4%,transparent)}
+.context-main{min-width:0}.context-title{font-size:11px;font-weight:750}.context-copy{font-size:10px;opacity:.68;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:540px}
+.contextbar button{width:auto;font-size:10px;padding:6px 8px}
+
+.deployment-monitor{margin-top:12px;border:1px solid color-mix(in srgb,CanvasText 16%,transparent);border-radius:12px;padding:12px;background:color-mix(in srgb,CanvasText 4%,transparent)}
+.deployment-monitor-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.deployment-monitor-title{font-weight:750}.deployment-monitor-badge{font-size:10px;font-weight:750;border-radius:999px;padding:4px 8px;background:color-mix(in srgb,CanvasText 10%,transparent)}
+.deployment-monitor-select{margin:0 0 9px}.deployment-monitor-select label{display:block;font-size:10px;font-weight:700;margin-bottom:4px}.deployment-monitor-output{white-space:pre-wrap;word-break:break-word;margin:0;padding:10px;border-radius:9px;background:color-mix(in srgb,CanvasText 6%,transparent);font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.deployment-monitor-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}.deployment-monitor-actions button{width:auto}
+.deployment-monitor-note{font-size:10px;opacity:.72;margin-top:8px}
+
+.danger-button{width:auto;background:#b42318;color:#fff;border-color:#b42318}.danger-button:hover{background:#912018}.danger-button:disabled{opacity:.45}
+.termination-box{margin-top:10px;border:1px solid #b42318;border-radius:10px;padding:10px;background:color-mix(in srgb,#b42318 8%,Canvas)}
+.termination-warning{white-space:pre-wrap;word-break:break-word;font:11px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;margin-bottom:9px}
+
+.deploy-method-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.deploy-method-card{display:block;border:1px solid color-mix(in srgb,CanvasText 16%,transparent);border-radius:11px;padding:11px;background:color-mix(in srgb,CanvasText 3%,transparent);cursor:pointer}
+.deploy-method-card:has(input:checked){border-color:#2f80ed;background:color-mix(in srgb,#2f80ed 8%,Canvas)}
+.deploy-method-card input{width:auto;margin-right:7px}
+.deploy-method-title{font-weight:750;font-size:12px}.deploy-method-copy{font-size:10px;opacity:.72;margin-top:4px;line-height:1.4}
+.oneclick-summary{margin-top:10px}
+@media(max-width:720px){.deploy-method-grid{grid-template-columns:1fr}}
+
+/* VODIA_INSTANCE_ACCESS_CARD_V1 */
+.steps{grid-template-columns:repeat(5,minmax(0,1fr))}
+.steps .step{font-size:11px}
+.instance-access-actions-v1{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+.instance-access-actions-v1 a{display:inline-block;text-decoration:none;padding:9px 12px;border-radius:8px}
+.instance-access-help-v1{font-size:12px;opacity:.8}
+@media(max-width:620px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.v86-clickable-cloud-card{cursor:pointer;transition:transform .12s ease,border-color .12s ease,background .12s ease}
+.v86-clickable-cloud-card:hover{transform:translateY(-1px);background:color-mix(in srgb,CanvasText 3%,Canvas)}
+.v86-clickable-cloud-card:focus-visible{outline:2px solid Highlight;outline-offset:3px}
+.v86-auto-note{margin-top:10px;padding:10px 12px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:10px;font-size:11px;line-height:1.45}
+.v86-deployment-card{margin-top:12px;padding:13px;border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:12px}
+.v86-deployment-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.v86-deployment-card-title{font-weight:800;font-size:13px}
+.v86-deployment-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;margin-top:10px;font-size:11px}
+.v86-deployment-grid b{display:block;font-size:9px;opacity:.65;text-transform:uppercase;letter-spacing:.04em;margin-bottom:2px}
+@media(max-width:720px){.v86-deployment-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card" data-deployment-method="v0.14.9.72" data-exact-marketplace-ami="v0.14.9.71" data-product-inventory="v0.14.9.72" data-aws-inventory="v0.14.9.71" data-terminate-release="v0.14.9.70" data-deployment-monitor="v0.14.9.69" data-verified-ec2-result="v0.14.9.68" data-subscription-usage="v0.14.9.67" data-customer-context="v0.14.9.65" data-developer-trace="v0.14.9.64" data-inline-js-repair="v0.14.9.57" data-deployment-safety="v0.14.9.58" data-subscription-picker="v0.14.9.59" data-subscription-first-name="v0.14.9.60" data-consolidated-ui="v0.14.9.61" data-validate-button-fix="v0.14.9.62" data-review-parity="v0.14.9.63" data-marketplace-approval-fix="v0.14.9.56" data-existing-aws-guard="v0.14.9.55">
+    <div class="top">
+      <div>
+        <h1>Vodia Setup</h1>
+        <p class="sub">Choose the customer, Marketplace subscription, EC2 configuration, then review and deploy.</p>
+      </div>
+      <div class="top-actions">
+        <button id="expandBtn" class="expandbtn" type="button" hidden>Expand</button>
+        <button id="debugBtn" class="debugbtn live" type="button">Debug</button>
+        <div id="authStatus" class="status"><span class="dot"></span><span>Connecting…</span></div>
+      </div>
+    </div>
+
+    <div id="debugDrawer" class="debug-drawer hidden">
+      <div class="debug-head">
+        <div>
+          <div class="debug-title">Developer Trace <span id="debugState">LIVE</span></div>
+          <div class="secret-note">Shows browser/card events and MCP tool calls. Sensitive fields are redacted.</div>
+        </div>
+        <div class="debug-actions">
+          <button id="debugCopy" class="secondary" type="button">Copy</button>
+          <button id="debugClear" class="secondary" type="button">Clear</button>
+        </div>
+      </div>
+      <div id="debugConsole" class="debug-console"></div>
+    </div>
+    <div id="setupScroll" class="setup-scroll">
+      <div class="steps" aria-label="Setup steps">
+        <div class="step active">1 · Customer</div>
+        <div class="step">2 · Marketplace</div>
+        <div class="step">3 · Configure EC2</div>
+        <div class="step">4 · Review &amp; Deploy</div>
+        <div class="step">5 · Instance access</div>
+      </div>
+
+      <div id="customerContextBar" class="contextbar hidden">
+        <div class="context-main">
+          <div class="context-title">Current customer</div>
+          <div id="customerContextText" class="context-copy">No customer selected</div>
+        </div>
+        <button id="changeCustomerBtn" class="secondary" type="button">Change customer</button>
+      </div>
+
+      <div id="customerPanel" class="panel">
+        <div class="field">
+          <div class="labelrow">
+            <label for="orgSelect">Organization <span class="required">*</span></label>
+            <div class="label-actions">
+              <button id="toggleOrg" class="linkbtn" type="button">+ New organization</button>
+              <button id="manageOrg" class="linkbtn" type="button" disabled>Manage</button>
+            </div>
+          </div>
+          <select id="orgSelect" required><option value="">Loading…</option></select>
+          <div id="newOrg" class="createbox hidden">
+            <div class="row">
+              <input id="orgName" maxlength="160" placeholder="Organization name" autocomplete="organization">
+              <button id="createOrg" class="primary" type="button">Create</button>
+            </div>
+            <div id="orgMsg" class="msg"></div>
+          </div>
+          <div id="orgManageBox" class="managebox hidden">
+            <div class="manage-row">
+              <div>
+                <label for="orgRenameName">Organization name</label>
+                <input id="orgRenameName" maxlength="160" autocomplete="organization">
+              </div>
+              <button id="renameOrg" class="secondary" type="button">Rename</button>
+            </div>
+            <div class="manage-actions">
+              <button id="deleteOrg" class="danger" type="button">Delete organization</button>
+            </div>
+            <div id="orgManageMsg" class="msg"></div>
+            <div id="orgDeleteBox" class="dangerbox hidden">
+              <div id="orgDeleteSummary" class="summarybox"></div>
+              <div class="field" style="margin-top:9px">
+                <label for="orgDeleteConfirmation">Exact deletion confirmation</label>
+                <input id="orgDeleteConfirmation" autocomplete="off" spellcheck="false">
+              </div>
+              <label id="orgDetachRow" class="checkrow hidden" for="orgDetachAws">
+                <input id="orgDetachAws" type="checkbox">
+                <span>Detach saved AWS connection metadata for customers in this organization. External AWS resources are not deleted.</span>
+              </label>
+              <div class="manage-actions">
+                <button id="cancelOrgDelete" class="secondary" type="button">Cancel</button>
+                <button id="applyOrgDelete" class="danger" type="button" disabled>Delete permanently</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="labelrow">
+            <label for="customerSelect">Customer <span class="required">*</span></label>
+            <div class="label-actions">
+              <button id="toggleCustomer" class="linkbtn" type="button">+ New customer</button>
+              <button id="manageCustomer" class="linkbtn" type="button" disabled>Manage</button>
+            </div>
+          </div>
+          <select id="customerSelect" required disabled><option value="">Select organization first</option></select>
+          <div id="newCustomer" class="createbox hidden">
+            <div class="row">
+              <input id="customerName" maxlength="160" placeholder="Customer name" autocomplete="organization">
+              <button id="createCustomer" class="primary" type="button">Create</button>
+            </div>
+            <div id="customerMsg" class="msg"></div>
+          </div>
+          <div id="customerManageBox" class="managebox hidden">
+            <div class="manage-row">
+              <div>
+                <label for="customerRenameName">Customer name</label>
+                <input id="customerRenameName" maxlength="160" autocomplete="organization">
+              </div>
+              <button id="renameCustomer" class="secondary" type="button">Rename</button>
+            </div>
+            <div class="manage-actions">
+              <button id="deleteCustomer" class="danger" type="button">Delete customer</button>
+            </div>
+            <div id="customerManageMsg" class="msg"></div>
+            <div id="customerDeleteBox" class="dangerbox hidden">
+              <div id="customerDeleteSummary" class="summarybox"></div>
+              <div class="field" style="margin-top:9px">
+                <label for="customerDeleteConfirmation">Exact deletion confirmation</label>
+                <input id="customerDeleteConfirmation" autocomplete="off" spellcheck="false">
+              </div>
+              <label id="customerDetachRow" class="checkrow hidden" for="customerDetachAws">
+                <input id="customerDetachAws" type="checkbox">
+                <span>Detach this customer's saved AWS connection metadata. External AWS resources are not deleted.</span>
+              </label>
+              <div class="manage-actions">
+                <button id="cancelCustomerDelete" class="secondary" type="button">Cancel</button>
+                <button id="applyCustomerDelete" class="danger" type="button" disabled>Delete permanently</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="awsSection">
+        <div class="aws">
+          <div>
+            <div class="aws-title">AWS connection <span class="required">*</span></div>
+            <div id="awsMsg" class="aws-sub">Select a customer to check its connection.</div>
+          </div>
+          <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+            <span id="awsBadge" class="badge">Waiting</span>
+            <button id="connectAws" class="primary" type="button" disabled>Connect AWS</button>
+            <button id="checkAws" class="secondary" type="button" disabled>Check</button>
+          </div>
+        </div>
+
+        <div id="awsHostedSetup" class="guided-box hidden">
+          <div class="guided-title">Connect AWS automatically <span class="badge">Recommended</span></div>
+          <div class="guided-copy">Vodia generates the customer-specific External ID and a ready-to-run AWS CloudShell setup. The customer only returns the 12-digit AWS account ID printed by the command.</div>
+          <button id="prepareHostedAws" class="primary" type="button">Generate AWS setup</button>
+          <div id="awsHostedInstructions" class="hidden" style="margin-top:10px">
+            <label for="awsCloudShellScript">AWS CloudShell command</label>
+            <textarea id="awsCloudShellScript" class="codebox" readonly spellcheck="false"></textarea>
+            <div class="aws-connect-actions">
+              <button id="copyAwsScript" class="secondary" type="button">Copy command</button>
+            </div>
+            <div class="field">
+              <label for="awsAccountId">AWS account ID after running the command <span class="required">*</span></label>
+              <input id="awsAccountId" inputmode="numeric" maxlength="12" placeholder="123456789012" autocomplete="off">
+            </div>
+            <button id="verifyHostedAws" class="primary" type="button">Verify &amp; Connect</button>
+          </div>
+          <div id="awsHostedMsg" class="msg"></div>
+        </div>
+
+        <div id="manualAwsToggleRow" class="actions hidden">
+          <button id="toggleManualAws" class="linkbtn" type="button">Advanced: enter role ARN and External ID manually</button>
+        </div>
+
+        <div id="awsConnectForm" class="aws-connect-form hidden">
+          <div class="aws-title" style="margin-bottom:4px">Connect customer's AWS account</div>
+          <div class="aws-sub" style="margin-bottom:10px">Enter the deployment role ARN and External ID supplied for this customer.</div>
+          <div class="field">
+            <label for="awsRoleArn">Vodia deployment role ARN <span class="required">*</span></label>
+            <input id="awsRoleArn" type="text" autocomplete="off" spellcheck="false"
+              placeholder="arn:aws:iam::123456789012:role/VodiaMCPDeploymentRole">
+          </div>
+          <div class="field">
+            <label for="awsExternalId">External ID <span class="required">*</span></label>
+            <input id="awsExternalId" type="password" autocomplete="new-password" spellcheck="false"
+              placeholder="External ID">
+            <div class="secret-note">Used only to test and save this customer's AWS connection. It is not displayed again after saving.</div>
+          </div>
+          <div id="awsConnectMsg" class="msg"></div>
+          <div class="aws-connect-actions">
+            <button id="cancelAws" class="secondary" type="button">Cancel</button>
+            <button id="saveAws" class="primary" type="button">Test &amp; Connect</button>
+          </div>
+        </div>
+
+        <div id="awsContinueRow" class="actions hidden">
+          <button id="continueAws" class="primary" type="button">Next: Choose AWS Region →</button>
+        </div>
+      </div>
+
+      <div id="marketplaceStepPanel" class="panel step-panel hidden">
+        <h2>2 · Marketplace</h2>
+        <p>Choose an active Vodia AWS Marketplace subscription or start another subscription.</p>
+        <div id="marketplaceMount"></div>
+<div id="ubuntuPocBox" class="guided-box" style="margin-top:16px">
+  <div class="guided-title">Ubuntu EC2 + Vodia installer · proof of concept</div>
+  <p>Uses this customer's saved AWS deployment role. No Vodia Marketplace subscription is used. EC2/EBS charges and a separate Vodia license may apply.</p>
+  <div class="twocol">
+    <div class="field"><label for="ubuntuPocRegion">AWS region</label><input id="ubuntuPocRegion" value="us-east-2" spellcheck="false"></div>
+    <div class="field"><label for="ubuntuPocName">Instance name</label><input id="ubuntuPocName" placeholder="vodia-ubuntu-test" spellcheck="false"></div>
+  </div>
+  <button id="ubuntuPocLoad" class="secondary" type="button">Load customer AWS network</button>
+  <div class="twocol">
+    <div class="field"><label for="ubuntuPocVpc">VPC</label><select id="ubuntuPocVpc"><option value="">Load network first</option></select></div>
+    <div class="field"><label for="ubuntuPocSubnet">Public subnet</label><select id="ubuntuPocSubnet"><option value="">Load network first</option></select></div>
+    <div class="field"><label for="ubuntuPocGroup">Security group with TCP 22, 80, 443</label><select id="ubuntuPocGroup"><option value="">Load network first</option></select></div>
+    <div class="field"><label for="ubuntuPocKey">SSH key pair</label><select id="ubuntuPocKey"><option value="">Load network first</option></select></div>
+  </div>
+  <p>Review the security group's source CIDRs in AWS before approval. This test path uses t3.medium, a 30 GiB encrypted disk, and a public IPv4 address.</p>
+  <button id="ubuntuPocPlan" class="primary" type="button">Validate Ubuntu plan</button>
+  <pre id="ubuntuPocOutput" class="summarybox" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+  <div id="ubuntuPocApproval" class="hidden">
+    <label for="ubuntuPocPhrase">Exact approval</label><input id="ubuntuPocPhrase" autocomplete="off" spellcheck="false">
+    <button id="ubuntuPocLaunch" class="primary" type="button">Launch Ubuntu + install Vodia</button>
+  </div>
+</div>
+
+        <div id="deploymentMethodBox">
+          <div class="guided-title">Launch method</div>
+          <div class="deploy-method-grid">
+            <label class="deploy-method-card" for="deploymentMethodManaged">
+              <div><input id="deploymentMethodManaged" name="deploymentMethod" type="radio" value="MANAGED_EC2" checked><span class="deploy-method-title">Launch from EC2 Console style</span></div>
+              <div class="deploy-method-copy">Scalable method with full control over instance type, VPC, subnet, security group, SSH key and storage.</div>
+            </label>
+            <label class="deploy-method-card" for="deploymentMethodOneClick">
+              <div><input id="deploymentMethodOneClick" name="deploymentMethod" type="radio" value="ONE_CLICK_MARKETPLACE"><span class="deploy-method-title">One-click launch from AWS Marketplace</span></div>
+              <div class="deploy-method-copy">Quick deployment. Vodia MCP resolves the exact Marketplace AMI and automatically chooses vendor/default AWS settings.</div>
+            </label>
+          </div>
+        </div>
+        <div class="nav-actions">
+          <button id="backMarketplaceToCustomer" class="secondary" type="button">Back</button>
+          <button id="continueMarketplace" class="primary" type="button" disabled>Continue to Configure EC2</button>
+        </div>
+      </div>
+
+      <div id="awsStepPanel" class="panel step-panel hidden">
+        <h2>2 · AWS</h2>
+        <p id="awsStepSummary">AWS connection verified. Choose the deployment region.</p>
+        <div class="region-row">
+          <div>
+            <label for="regionSelect">Deployment region <span class="required">*</span></label>
+            <select id="regionSelect" disabled><option value="">Load regions first</option></select>
+          </div>
+          <button id="loadRegions" class="secondary" type="button">Load regions</button>
+        </div>
+        <div id="regionMsg" class="msg"></div>
+        <div class="nav-actions">
+          <button id="backToCustomer" class="secondary" type="button">Back</button>
+          <button id="continueDeploy" class="primary" type="button" disabled>Continue to Deploy</button>
+        </div>
+      </div>
+
+      <div id="deployStepPanel" class="panel step-panel hidden">
+        <h2>3 · Deploy</h2>
+        <p id="deployStepSummary">Choose a Marketplace subscription, name the PBX deployment, configure AWS, and create a no-change deployment plan.</p>
+        <div class="twocol">
+          <div class="field">
+            <label for="pbxName">PBX name <span class="required">*</span></label>
+            <input id="pbxName" maxlength="128" placeholder="Enter a unique PBX deployment name" value="">
+            <div class="secret-note">This names the EC2/PBX deployment. It is separate from the AWS Marketplace subscription you selected.</div>
+          </div>
+          <div class="field">
+            <label for="instanceType">Instance type <span class="required">*</span></label>
+            <select id="instanceType" disabled><option value="">Load AWS network first</option></select>
+            <div class="secret-note">Free-plan labels indicate AWS eligibility, not guaranteed zero cost. Micro sizes are best for trials; t3.medium is recommended for production.</div>
+          </div>
+        </div>
+        <div class="threecol">
+          <div class="field">
+            <label for="vpcSelect">VPC <span class="required">*</span></label>
+            <select id="vpcSelect" disabled><option value="">Load network first</option></select>
+          </div>
+          <div class="field">
+            <label for="subnetSelect">Subnet <span class="required">*</span></label>
+            <select id="subnetSelect" disabled><option value="">Load network first</option></select>
+          </div>
+          <div class="field">
+            <label for="securityGroupSelect">Security group <span class="required">*</span></label>
+            <select id="securityGroupSelect" disabled><option value="">Load network first</option></select>
+          </div>
+        </div>
+        <div class="field" id="vodiaFirewallSettings">
+          <label for="firewallMode">PBX firewall</label>
+          <select id="firewallMode">
+            <option value="VODIA_DEDICATED">Create dedicated Vodia security group for this PBX</option>
+            <option value="EXISTING">Use selected existing security group</option>
+          </select>
+          <div id="firewallPresetBlock">
+            <label for="firewallPreset">Vodia firewall preset</label>
+            <select id="firewallPreset">
+              <option value="PBX_VOICE">AWS Marketplace published recommendations</option>
+            </select>
+            <div class="secret-note">Each deployment gets a dedicated group using published Marketplace rules. The plan shows every port and source network before approval.</div>
+          </div>
+          <div id="voiceCidrBlock" class="hidden">
+            <label for="voiceCidr">Voice source IPv4 CIDR <span class="required">*</span></label>
+            <input id="voiceCidr" type="text" placeholder="e.g. 203.0.113.0/24" autocomplete="off" spellcheck="false">
+            <div class="secret-note">Opens SIP 5060 TCP/UDP, SIP-TLS 5061 TCP and RTP 49152–64512 UDP to this network only. Enter 0.0.0.0/0 only if you intend public voice access.</div>
+          </div>
+        </div>
+        <div class="twocol">
+          <div class="field">
+            <label for="keyPairSelect">SSH key pair</label>
+            <select id="keyPairSelect" disabled><option value="">No key pair</option></select>
+          </div>
+          <div class="field">
+            <label for="storageGiB">Storage (GiB)</label>
+            <input id="storageGiB" type="number" min="8" max="16384" value="20">
+            <div class="secret-note">20 GiB is the testing default. Increase it for production, recordings, or longer retention.</div>
+          </div>
+        </div>
+        <button id="loadNetwork" class="secondary" type="button">Load AWS network</button>
+        <button id="v88ReviewDeploy" class="primary" type="button" disabled style="margin-left:8px">Review &amp; Deploy</button>
+        <div id="marketplaceBox" class="guided-box">
+          <div class="guided-title">Vodia AWS Marketplace <span id="marketplaceBadge" class="badge">Checking…</span></div>
+          <div id="marketplaceMsg" class="guided-copy">Checking this AWS account for an active Vodia subscription…</div>
+          <section id="marketplaceFallbackV76" class="summarybox" style="margin-top:12px">
+            <strong>Purchase or manage in AWS</strong>
+            <p>Review additional licenses or contract options in the connected AWS account. Return here and refresh after purchasing; activation can take up to 10 minutes.</p>
+            <a href="https://console.aws.amazon.com/marketplace/home#/subscriptions" target="_blank" rel="noopener noreferrer">Open AWS Marketplace subscriptions and select Vodia</a>
+            <p><label for="marketplaceUrlV76">If the link does not open, select and copy this address:</label></p>
+            <input id="marketplaceUrlV76" readonly value="https://console.aws.amazon.com/marketplace/home#/subscriptions">
+            <button id="refreshMarketplaceLicensesV76" class="secondary" type="button">Refresh subscriptions and licenses</button>
+            <pre id="marketplaceLicenseEvidenceV76" style="white-space:pre-wrap;overflow-wrap:anywhere">License capacity has not been checked.</pre>
+          </section>
+
+          <div id="marketplaceSubscriptionSummary" class="summarybox hidden"></div>
+          <div id="marketplaceAgreementBox" class="field hidden" style="margin-top:10px">
+            <label for="marketplaceAgreementSelect">Active subscription used for this deployment</label>
+            <select id="marketplaceAgreementSelect"></select>
+            <div class="secret-note">Choose which active AWS Marketplace agreement to bind to the deployment record. You can also start another subscription below.</div>
+          </div>
+          <div class="marketplace-actions">
+            <button id="checkMarketplace" class="secondary" type="button">Check subscription</button>
+              <button id="initializeMarketplaceLicenseManager" class="secondary hidden" type="button" title="One-time AWS License Manager setup">Initialize License Manager</button>
+            <button id="viewMarketplaceOffer" class="primary hidden" type="button">View plans &amp; subscribe</button>
+          </div>
+          <div id="marketplaceOfferBox" class="hidden" style="margin-top:12px">
+            <div id="marketplaceOfferSummary" class="summarybox"></div>
+            <div id="marketplaceOfferField" class="field hidden" style="margin-top:10px">
+              <label for="marketplaceOfferSelect">AWS Marketplace offer</label>
+              <select id="marketplaceOfferSelect"></select>
+            </div>
+            <div class="twocol" style="margin-top:10px">
+              <div class="field">
+                <label for="marketplacePlanSelect">Vodia plan <span class="required">*</span></label>
+                <select id="marketplacePlanSelect"></select>
+              </div>
+              <div class="field">
+                <label for="marketplaceQuantity">License units to purchase or add</label>
+                <input id="marketplaceQuantity" type="number" min="1" step="1" value="1">
+              </div>
+            </div>
+            <div id="marketplacePlanDetails" class="summarybox"></div>
+            <label class="checkrow" for="marketplaceAutoRenew">
+              <input id="marketplaceAutoRenew" type="checkbox">
+              <span>Enable automatic renewal when the selected AWS offer supports it.</span>
+            </label>
+            <div id="marketplaceLegal" class="legal-links"></div>
+            <div class="marketplace-actions">
+              <div id="marketplaceErrorV76" role="alert" class="summarybox hidden" style="white-space:pre-wrap;overflow-wrap:anywhere"></div>
+              <button id="prepareMarketplaceQuote" class="primary" type="button">Prepare AWS quote</button>
+            </div>
+          </div>
+          <div id="marketplaceQuoteBox" class="hidden" style="margin-top:12px">
+            <div id="marketplaceQuoteSummary" class="summarybox"></div>
+            <div class="field" style="margin-top:10px">
+              <label for="marketplaceApproval">Exact subscription approval <span class="required">*</span></label>
+              <input id="marketplaceApproval" autocomplete="off" spellcheck="false">
+              <div class="secret-note">Accepting the quote can create AWS Marketplace charges. Enter the exact approval shown above.</div>
+            </div>
+            <button id="acceptMarketplaceQuote" class="primary" type="button" disabled>Accept subscription</button>
+          </div>
+        </div>
+        <div id="deployMsg" class="msg"></div>
+        <div id="planSummary" class="summarybox hidden"></div>
+        <div id="approvalBox" class="guided-box hidden">
+          <label for="deploymentApproval">Exact deployment approval</label>
+          <input id="deploymentApproval" autocomplete="off" spellcheck="false">
+          <div class="secret-note">Launching EC2 can create AWS charges. Paste the exact approval shown above.</div>
+          <button id="applyDeployment" class="primary" type="button" style="margin-top:9px" disabled>Deploy Vodia PBX</button>
+        </div>
+        <div class="nav-actions">
+          <button id="backToAws" class="secondary" type="button">Back</button>
+          <button id="planDeployment" class="primary" type="button" disabled>Validate &amp; Create Plan</button>
+        </div>
+      </div>
+
+      <div id="reviewStepPanel" class="panel step-panel hidden">
+        <h2>4 · Review &amp; Deploy</h2>
+        <p>Review the validated Marketplace-backed EC2 plan. Deployment occurs only after the exact approval is entered.</p>
+        <div id="reviewMount"></div>
+        <div class="nav-actions">
+          <button id="backToConfigure" class="secondary" type="button">Back to Configure EC2</button>
+        </div>
+      </div>
+
+      <!-- VODIA_INSTANCE_ACCESS_CARD_V1: selected-customer, selected-instance access -->
+      <div id="instanceAccessPanelV1" class="panel step-panel hidden" hidden aria-hidden="true">
+        <h2>5 · Instance access</h2>
+        <p>Choose one deployed Vodia PBX before opening its login or machine access.</p>
+        <div class="field">
+          <label for="instanceAccessSelectV1">Vodia PBX instance</label>
+          <select id="instanceAccessSelectV1" disabled>
+            <option value="">Select a PBX instance</option>
+          </select>
+        </div>
+        <p id="instanceAccessStatusV1" role="status" aria-live="polite">Select a customer with a connected AWS account.</p>
+        <div id="instanceAccessDetailsV1" class="hidden" hidden>
+          <p id="instanceAccessIdentityV1"></p>
+          <div id="postdeployInstancePanel"></div>
+          <div id="pbxAccessInstructions" class="summarybox" style="white-space:pre-wrap"></div>
+          <div class="instance-access-actions-v1">
+            <a id="instanceAccessPbxV1" class="secondary" target="_blank" rel="noopener noreferrer" href="#">Open PBX to change administrator password</a>
+            <a id="instanceAccessMachineV1" class="secondary" target="_blank" rel="noopener noreferrer" href="#">Open machine access in AWS</a>
+          </div>
+          <p class="instance-access-help-v1">EC2 running does not prove the PBX is ready. PBX administrator credentials and Linux machine access are separate. Change the PBX password in its own administrator settings. For vendor access, create a separate administrator account on that PBX. The machine uses your configured Session Manager or SSH access. Confirm the PBX HTTPS certificate before entering credentials.</p>
+          <p class="instance-access-help-v1"><a href="https://doc.vodia.com/docs/login" target="_blank" rel="noopener noreferrer">Vodia administrator login instructions</a> · <a href="https://doc.vodia.com/docs/admin-security-users" target="_blank" rel="noopener noreferrer">Create a separate vendor administrator</a></p>
+        </div>
+        <div class="nav-actions">
+          <button id="instanceAccessBackV1" class="secondary" type="button">Back to customer</button>
+          <button id="instanceAccessRefreshV1" class="secondary" type="button">Refresh instances</button>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="refresh" class="secondary" type="button">Refresh</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const VODIA_MARKETPLACE_PRODUCT_ID="prod-v5qnz6xf6wu5u";
+  const VODIA_PRODUCT_UX_UI_V86 = true;
+  const VODIA_ONE_CLICK_UI_GATE_V88 = true;
+  const VODIA_ONE_CLICK_SHARED_ACTIVE_AGREEMENT_UI_V81 = true;
+  const VODIA_SHARED_MARKETPLACE_AGREEMENT_UI_V78 = true;
+  const VODIA_REQUESTED_REGION_FIX_V74 = true;
+  const VODIA_ONE_CLICK_WIRING_V73 = true;
+  let rpcId = 1;
+  const pending = new Map();
+  let initialized = false;
+  let hostContext = {
+    displayMode: "inline",
+    availableDisplayModes: [],
+    theme: null
+  };
+  let allCustomers = [];
+  let currentAwsConnection = null;
+  let currentStep = 1;
+  let selectedRegion = "";
+  let currentNetwork = null;
+  let deploymentMethod = "MANAGED_EC2";
+  let oneClickRecommendation = null;
+  let currentDeploymentPlan = null;
+  let marketplaceSubscriptionActive = false;
+  let currentMarketplaceSubscription = null;
+  let currentMarketplaceOffer = null;
+  let currentMarketplaceQuote = null;
+  let creatingNewMarketplaceSubscription = false;
+  let currentOrgDeletePlan = null;
+  let currentCustomerDeletePlan = null;
+  let inlineScrollTop = 0;
+  let fullscreenScrollTop = 0;
+  let debugEntries = [];
+  let debugSeq = 0;
+  const DEBUG_MAX = 250;
+
+  const $ = (id) => document.getElementById(id);
+  const orgId = () => $("orgSelect").value;
+  const customerId = () => $("customerSelect").value;
+  const setMsg = (id,text) => { $(id).textContent=text||""; };
+
+  function redactDebug(value,depth=0){
+    if(depth>5) return "[depth-limit]";
+    if(value===null || value===undefined) return value;
+    if(typeof value==="string"){
+      if(value.length>1200) return value.slice(0,1200)+"…";
+      return value;
+    }
+    if(typeof value!=="object") return value;
+    if(Array.isArray(value)) return value.slice(0,30).map(v=>redactDebug(v,depth+1));
+    const out={};
+    const deny=/external.?id|secret|password|authorization|credential|access.?key|token|approval|confirmation|private.?key/i;
+    for(const [k,v] of Object.entries(value)){
+      out[k]=deny.test(k)?"<REDACTED>":redactDebug(v,depth+1);
+    }
+    return out;
+  }
+
+  function debugString(value){
+    if(value===undefined) return "";
+    if(typeof value==="string") return value;
+    try{return JSON.stringify(redactDebug(value))}catch{return String(value)}
+  }
+
+  function renderDebug(){
+    const box=$("debugConsole");
+    if(!box) return;
+    box.innerHTML="";
+    debugEntries.forEach(entry=>{
+      const line=document.createElement("div");
+      line.className="debug-line debug-"+entry.kind;
+      line.textContent=entry.text;
+      box.appendChild(line);
+    });
+    box.scrollTop=box.scrollHeight;
+  }
+
+  function debugLog(kind,label,payload){
+    const stamp=new Date().toISOString().slice(11,23);
+    const body=payload===undefined?"":(" "+debugString(payload));
+    debugEntries.push({kind,text:stamp+" #"+(++debugSeq)+" "+label+body});
+    if(debugEntries.length>DEBUG_MAX) debugEntries=debugEntries.slice(-DEBUG_MAX);
+    renderDebug();
+  }
+
+  function debugSnapshot(){
+    debugLog("info","STATE",{
+      step:currentStep,
+      displayMode:hostContext?.displayMode,
+      customerId:customerId?.(),
+      region:selectedRegion,
+      deploymentMethod:typeof deploymentMethod==="string"?deploymentMethod:"UNKNOWN",
+      loadNetworkDisabled:Boolean($("loadNetwork")?.disabled),
+      marketplaceActive:marketplaceSubscriptionActive,
+      hasNetwork:Boolean(currentNetwork),
+      hasPlan:Boolean(currentDeploymentPlan),
+      pbxName:$("pbxName")?.value||"",
+      instanceType:$("instanceType")?.value||"",
+      subnet:$("subnetSelect")?.value||"",
+      securityGroup:$("securityGroupSelect")?.value||""
+    });
+  }
+
+  function post(msg){ window.parent.postMessage(msg, "*"); }
+
+  let resizeTimer = null;
+  function reportSize(){
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(()=>{
+      const width=Math.ceil(document.body.scrollWidth);
+      const height=Math.ceil(document.body.scrollHeight);
+      post({
+        jsonrpc:"2.0",
+        method:"ui/notifications/size-changed",
+        params:{width,height}
+      });
+    },40);
+  }
+
+  function applyHostContext(update={}){
+    hostContext={...hostContext,...update};
+    const mode=hostContext.displayMode||"inline";
+    const fullscreen=mode==="fullscreen";
+    const canFullscreen=Array.isArray(hostContext.availableDisplayModes)
+      && hostContext.availableDisplayModes.includes("fullscreen");
+
+    document.body.classList.toggle("fullscreen",fullscreen);
+    document.documentElement.dataset.displayMode=mode;
+
+    const btn=$("expandBtn");
+    btn.hidden=!canFullscreen;
+    btn.textContent=fullscreen?"Collapse":"Expand";
+
+    if(hostContext.theme==="light" || hostContext.theme==="dark"){
+      document.documentElement.style.colorScheme=hostContext.theme;
+    }
+
+    requestAnimationFrame(()=>{
+      if(fullscreen){
+        window.scrollTo({top:inlineScrollTop,left:0,behavior:"auto"});
+      }else{
+        $("setupScroll").scrollTop=Math.max(0,fullscreenScrollTop||inlineScrollTop);
+      }
+      reportSize();
+    });
+  }
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const m = event.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+
+    if (m.id && pending.has(m.id)) {
+      const {resolve,reject}=pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) reject(new Error(m.error.message || "Host request failed"));
+      else resolve(m.result);
+      return;
+    }
+
+    if(m.method==="ui/notifications/host-context-changed"){
+      applyHostContext(m.params||{});
+    }
+  });
+
+  function request(method, params={}) {
+    const id=rpcId++;
+    post({jsonrpc:"2.0",id,method,params});
+    return new Promise((resolve,reject)=>{
+      pending.set(id,{resolve,reject});
+      setTimeout(()=>{
+        if(pending.has(id)){pending.delete(id);reject(new Error("Host request timed out"))}
+      },15000);
+    });
+  }
+
+  window.addEventListener("error",event=>{
+    debugLog("error","BROWSER ERROR",{
+      message:event.message,
+      source:event.filename,
+      line:event.lineno,
+      column:event.colno
+    });
+  });
+  window.addEventListener("unhandledrejection",event=>{
+    debugLog("error","UNHANDLED PROMISE",{
+      message:event.reason?.message||String(event.reason),
+      stack:event.reason?.stack||null
+    });
+  });
+
+  async function requestDisplayMode(mode){
+    const current=hostContext.displayMode||"inline";
+    if(mode==="fullscreen"){
+      inlineScrollTop=$("setupScroll").scrollTop;
+    }else if(current==="fullscreen"){
+      fullscreenScrollTop=window.scrollY;
+    }
+
+    try{
+      let result;
+      if(window.openai?.requestDisplayMode){
+        result=await window.openai.requestDisplayMode({mode});
+      }else{
+        result=await request("ui/request-display-mode",{mode});
+      }
+      applyHostContext({displayMode:result?.mode||current});
+      return result?.mode||current;
+    }catch(_e){
+      applyHostContext({displayMode:current});
+      return current;
+    }
+  }
+
+  async function initBridge(){
+    if (window.openai?.callTool) {
+      applyHostContext({
+        displayMode:window.openai.displayMode||"inline",
+        availableDisplayModes:Array.isArray(window.openai.availableDisplayModes)
+          ? window.openai.availableDisplayModes
+          : [],
+        theme:window.openai.theme||null
+      });
+      return;
+    }
+
+    const initResult=await request("ui/initialize",{
+      protocolVersion:"2026-01-26",
+      appInfo:{name:"vodia-setup",version:"1.32.0"},
+      appCapabilities:{availableDisplayModes:["inline","fullscreen"]}
+    });
+    post({jsonrpc:"2.0",method:"ui/notifications/initialized",params:{}});
+    initialized=true;
+    applyHostContext(initResult?.hostContext||{});
+  }
+
+  async function callTool(name,args={}){
+    const started=performance.now();
+    debugLog("call","→ "+name,redactDebug(args));
+    try{
+      let result;
+      if(window.openai?.callTool) result=await window.openai.callTool(name,args);
+      else{
+        if(!initialized) await initBridge();
+        result=await request("tools/call",{name,arguments:args});
+      }
+      const ms=Math.round(performance.now()-started);
+      debugLog(result?.isError?"error":"ok","← "+name+" "+ms+"ms",redactDebug(result));
+      if(marketplaceToolsV76.has(name)) {
+        const failure = marketplaceResultErrorV76(result);
+        if(failure) throw new Error(failure);
+      }
+      return result;
+    }catch(error){
+      const ms=Math.round(performance.now()-started);
+      debugLog("error","✕ "+name+" "+ms+"ms",{
+        message:error?.message||String(error),
+        stack:error?.stack||null
+      });
+      throw error;
+    }
+  }
+
+  function toolErrorText(result){
+    if(!result) return "";
+    const text=(result.content||[]).filter(x=>x?.type==="text"&&x?.text).map(x=>x.text).join("\n").trim();
+    if(text) return text;
+    const sc=result.structuredContent;
+    const candidate=sc?.error?.message||sc?.error||sc?.message||sc?.data?.error||sc?.result?.error;
+    if(candidate) return typeof candidate==="string"?candidate:JSON.stringify(candidate);
+    return "";
+  }
+
+  function dataFrom(result){
+    const sc=result?.structuredContent;
+    if(sc?.data && typeof sc.data==="object") return sc.data;
+    if(sc?.result && typeof sc.result==="object") return sc.result;
+    if(sc && typeof sc==="object") return sc;
+    const text=(result?.content||[]).find(x=>x?.type==="text")?.text;
+    if(text){try{return JSON.parse(text)}catch{}}
+    return result||{};
+  }
+
+  function setStatus(ok,text){
+    $("authStatus").className="status "+(ok?"ok":"bad");
+    $("authStatus").querySelector("span:last-child").textContent=text;
+  }
+
+  function renderCustomers(preselect){
+    const sel=$("customerSelect");
+    const organizationId=orgId();
+    const rows=allCustomers.filter(c=>c.organizationId===organizationId);
+    sel.disabled=!organizationId;
+    sel.innerHTML=organizationId?'<option value="">Select customer…</option>':'<option value="">Select organization first</option>';
+    rows.forEach(c=>{
+      const op=document.createElement("option");
+      op.value=c.id;
+      op.textContent=c.name;
+      sel.appendChild(op);
+    });
+    if(preselect && rows.some(c=>c.id===preselect)) sel.value=preselect;
+    else if(rows.length===1) sel.value=rows[0].id;
+    $("manageCustomer").disabled=!sel.value;
+    onCustomerChanged();
+    reportSize();
+  }
+
+  async function refreshIdentity(){
+    const r=dataFrom(await callTool("msp_get_my_identity",{}));
+    const ident=r.identity||{};
+    setStatus(Boolean(ident.authenticated),ident.authenticated?"OAuth connected":"OAuth required");
+  }
+
+  async function refreshOrganizations(preselect){
+    const r=dataFrom(await callTool("msp_list_organizations",{}));
+    const rows=r.organizations||[];
+    const sel=$("orgSelect");
+    const keep=preselect||sel.value;
+    sel.innerHTML='<option value="">Select organization…</option>';
+    rows.forEach(o=>{
+      const op=document.createElement("option");
+      op.value=o.id; op.textContent=o.name;
+      sel.appendChild(op);
+    });
+    if(keep && rows.some(o=>o.id===keep)) sel.value=keep;
+    else if(rows.length===1) sel.value=rows[0].id;
+    $("manageOrg").disabled=!sel.value;
+  }
+
+  async function refreshCustomers(preselect){
+    const r=dataFrom(await callTool("msp_list_customers",{}));
+    allCustomers=r.customers||[];
+    renderCustomers(preselect);
+  }
+
+  function consolidateGuidedLayout(){
+    const marketMount=$("marketplaceMount");
+    const market=$("marketplaceBox");
+    if(marketMount && market && market.parentElement!==marketMount){
+      marketMount.appendChild(market);
+    }
+
+    const configure=$("awsStepPanel");
+    if(configure){
+      const legacyBack=$("backToCustomer");
+      const legacyContinue=$("continueDeploy");
+      const legacyBackDeploy=$("backToAws");
+      if(legacyBack) legacyBack.classList.add("hidden");
+      if(legacyContinue) legacyContinue.classList.add("hidden");
+      if(legacyBackDeploy) legacyBackDeploy.classList.add("hidden");
+      const h=configure.querySelector("h2");
+      if(h) h.textContent="3 · Configure EC2";
+      if($("awsStepSummary")) $("awsStepSummary").textContent=
+        "Choose the AWS region, then name the PBX and configure its EC2 settings.";
+
+      let grid=$("ec2ConfigGrid");
+      if(!grid){
+        grid=document.createElement("div");
+        grid.id="ec2ConfigGrid";
+        grid.className="ec2-config-grid";
+        const regionMsg=$("regionMsg");
+        regionMsg?.insertAdjacentElement("afterend",grid);
+      }
+      ["pbxName","instanceType","vpcSelect","subnetSelect","securityGroupSelect","keyPairSelect","storageGiB"].forEach(id=>{
+        const el=$(id);
+        const field=el?.closest(".field");
+        if(field && field.parentElement!==grid) grid.appendChild(field);
+      });
+      const load=$("loadNetwork");
+      if(load && load.parentElement!==configure) configure.appendChild(load);
+      // This field starts in the legacy deploy panel, which is hidden after
+      // the four-step layout mounts. Move it into the visible EC2 panel.
+      const firewall=$("vodiaFirewallSettings");
+      if(firewall && firewall.parentElement!==configure){
+        if(load?.parentElement===configure) configure.insertBefore(firewall,load);
+        else configure.appendChild(firewall);
+      }
+      const plan=$("planDeployment");
+      if(plan && plan.parentElement!==configure){
+        const actions=document.createElement("div");
+        actions.className="nav-actions";
+        actions.id="configurePlanActions";
+        const back=document.createElement("button");
+        back.id="configureBackToMarketplace";
+        back.className="secondary";
+        back.type="button";
+        back.textContent="Back to Marketplace";
+        back.addEventListener("click",()=>setStep(2));
+        actions.appendChild(back);
+        actions.appendChild(plan);
+        configure.appendChild(actions);
+      }
+      const oldBack=$("backToCustomer");
+      if(oldBack) oldBack.textContent="Back to Marketplace";
+      const cont=$("continueDeploy");
+      if(cont) cont.textContent="Load EC2 options";
+    }
+
+    const review=$("reviewMount");
+    if(review){
+      review.classList.add("review-mount");
+      ["deployMsg","planSummary","approvalBox"].forEach(id=>{
+        const el=$(id);
+        if(el && el.parentElement!==review) review.appendChild(el);
+      });
+    }
+
+    const old=$("deployStepPanel");
+    if(old){
+      old.hidden=true;
+      old.classList.add("hidden");
+      old.setAttribute("aria-hidden","true");
+    }
+    reportSize();
+  }
+
+  // VODIA_INSTANCE_ACCESS_CARD_V1: no passwords or EC2 commands enter MCP tools.
+  let instanceAccessRowsV1=[];
+  let instanceAccessScopeV1="";
+  let instanceAccessRequestV1=0;
+
+  function clearInstanceAccessV1(message){
+    const select=$("instanceAccessSelectV1");
+    select.replaceChildren(new Option("Select a PBX instance",""));
+    select.disabled=true;
+    const details=$("instanceAccessDetailsV1");
+    details.hidden=true;details.classList.add("hidden");
+    $("instanceAccessPbxV1").removeAttribute("href");
+    $("instanceAccessMachineV1").removeAttribute("href");
+    $("instanceAccessIdentityV1").textContent="";
+    $("instanceAccessStatusV1").textContent=message;
+    instanceAccessRowsV1=[];
+  }
+
+  // MARKETPLACE_FIREWALL_ACCESS_FIX3
+  function pbxAccessInstructions(row){
+    const host=row?.publicIpAddress || row?.publicDnsName;
+    const address=host && /^[a-z0-9.-]+$/i.test(host) ? "http://"+host+"/" : "Public address pending";
+    return ["Accessing the PBX:",address,
+      "Open this HTTP address; the PBX redirects to its secure HTTPS URL (*.vodia-pbx.com).",
+      "Username: vodia",
+      "Initial password: "+(/^i-[0-9a-f]{8,17}$/.test(row?.instanceId||"")?row.instanceId:"Instance ID pending"),
+      "Use these credentials on the redirected HTTPS page. If the password was changed, use the current password.",
+      "SSH is separate: port 22 requires configured machine authentication (for example, the selected EC2 key pair)."].join("\n");
+  }
+  function marketplaceFirewallSummary(fw){
+    return "AWS Marketplace published firewall · dedicated group\n"+
+      (fw.rules||[]).map(r=>"  "+r.IpProtocol.toUpperCase()+" "+r.FromPort+(r.ToPort!==r.FromPort?"-"+r.ToPort:"")+" from "+(r.IpRanges||[]).map(x=>x.CidrIp).join(", ")).join("\n");
+  }
+
+  const POSTDEPLOY_RUNNER_CONTENT="#Requires -Version 7.2\n\u003c# Customer-operated, read-only Direct Routing preflight. No New/Set/Grant cmdlets.\n   Run on the customer's admin workstation. Interactive authentication stays in\n   that process; no Microsoft password or tokens are sent to the MCP card. #>\n[CmdletBinding()]\nparam(\n    [Parameter(Mandatory)][string]$GatewayFqdn,\n    [Parameter(Mandatory)][string]$ExpectedPublicIp,\n    [Parameter(Mandatory)][guid]$TenantId,\n    [switch]$DeviceCode\n)\n$ErrorActionPreference = 'Stop'\nSet-StrictMode -Version Latest\n\nfunction Test-PublicIPv4([string]$Value) {\n    $ip = $null\n    if (-not [Net.IPAddress]::TryParse($Value, [ref]$ip) -or $ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { return $false }\n    $b = $ip.GetAddressBytes()\n    return -not ($b[0] -in @(0,10,127) -or $b[0] -ge 224 -or\n        ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127) -or\n        ($b[0] -eq 169 -and $b[1] -eq 254) -or\n        ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or\n        ($b[0] -eq 192 -and ($b[1] -in @(0,168) -or ($b[1] -eq 88 -and $b[2] -eq 99))) -or\n        ($b[0] -eq 198 -and ($b[1] -in @(18,19) -or ($b[1] -eq 51 -and $b[2] -eq 100))) -or\n        ($b[0] -eq 203 -and $b[1] -eq 0 -and $b[2] -eq 113))\n}\nfunction Test-TenantCertificate([string]$Fqdn, [string]$Ip, [int]$Port) {\n    $client = [Net.Sockets.TcpClient]::new()\n    $ssl = $null\n    try {\n        if (-not $client.ConnectAsync($Ip, $Port).Wait(6000)) { throw \"TCP $Port timeout\" }\n        $ssl = [Net.Security.SslStream]::new($client.GetStream(), $false)\n        # Default certificate validation verifies trust, expiry and hostname.\n        if (-not $ssl.AuthenticateAsClientAsync($Fqdn).Wait(6000)) { throw \"TLS $Port timeout\" }\n        $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($ssl.RemoteCertificate)\n        try {\n            return [pscustomobject]@{ Port=$Port; Valid=$true; Expires=$cert.NotAfter.ToUniversalTime().ToString('o'); Subject=$cert.Subject }\n        } finally { $cert.Dispose() }\n    } finally {\n        if ($null -ne $ssl) { $ssl.Dispose() }\n        $client.Dispose()\n    }\n}\nfunction Get-PropertyValue($Object, [string]$Name) {\n    if ($null -eq $Object) { return $null }\n    $property = $Object.PSObject.Properties[$Name]\n    if ($null -ne $property) { return $property.Value }\n    return $null\n}\n\n$GatewayFqdn = $GatewayFqdn.Trim().TrimEnd('.').ToLowerInvariant()\nif ($GatewayFqdn.Length -gt 253 -or -not $GatewayFqdn.Contains('.') -or\n    @($GatewayFqdn.Split('.') | Where-Object { $_ -notmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$' }).Count -gt 0 -or\n    $GatewayFqdn -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$') { throw 'Enter a hostname only, without a scheme, path or port.' }\nif (-not (Test-PublicIPv4 $ExpectedPublicIp)) { throw 'ExpectedPublicIp must be the selected EC2 public IPv4.' }\nif ($TenantId -eq [guid]::Empty) { throw 'A Microsoft tenant ID is required.' }\n\n$addresses = @([Net.Dns]::GetHostAddresses($GatewayFqdn) | Where-Object { $_.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork } | ForEach-Object { $_.ToString() })\nif ($addresses.Count -eq 0 -or @($addresses | Where-Object { $_ -ne $ExpectedPublicIp }).Count -gt 0) { throw 'DNS does not resolve exclusively to the selected PBX public IPv4.' }\n$certificates = @(443,5061 | ForEach-Object { Test-TenantCertificate $GatewayFqdn $ExpectedPublicIp $_ })\n\nif (-not (Get-Module -ListAvailable MicrosoftTeams)) { throw 'Install MicrosoftTeams on this admin workstation first: Install-Module MicrosoftTeams -Scope CurrentUser' }\nImport-Module MicrosoftTeams\n$connected = $false\ntry {\n    Write-Host 'Sign in to Microsoft using the customer administrator account. No Teams configuration changes will be made.'\n    $connectArgs = @{TenantId=$TenantId.ToString(); ErrorAction='Stop'}\n    if ($DeviceCode) { $connectArgs.UseDeviceAuthentication=$true }\n    $connection = @(Connect-MicrosoftTeams @connectArgs)\n    $connected = $true\n    $reportedIds = @($connection | ForEach-Object { Get-PropertyValue $_ 'TenantId' } | Where-Object { $_ })\n    if ($reportedIds.Count -ne 1 -or [string]$reportedIds[0] -ne $TenantId.ToString()) { throw 'Connected Microsoft tenant identity was not verified. No configuration changes made.' }\n    $tenant = Get-CsTenant -ErrorAction Stop\n    $tenantIdentity = Get-PropertyValue $tenant 'TenantId'\n    if (-not $tenantIdentity) { $tenantIdentity = Get-PropertyValue $tenant 'Identity' }\n    if (-not $tenantIdentity -or [string]$tenantIdentity -ne $TenantId.ToString()) { throw 'Get-CsTenant identity does not match the selected customer tenant.' }\n    $organization = Get-PropertyValue $tenant 'DisplayName'\n    Write-Host \"Connected organization: $organization ($TenantId)\"\n\n    $domains = @((Get-PropertyValue $tenant 'Domains') | ForEach-Object { ([string]$_).TrimEnd('.').ToLowerInvariant() })\n    $parentDomain = $GatewayFqdn.Substring($GatewayFqdn.IndexOf('.')+1)\n    $domainReady = ($GatewayFqdn -notmatch '\\.onmicrosoft\\.com$') -and\n        (($domains -contains $parentDomain) -or ($domains -contains $GatewayFqdn))\n    $blockers = [Collections.Generic.List[string]]::new()\n    if (-not $domainReady) { $blockers.Add('SBC hostname/domain is not enrolled in this Microsoft tenant. Complete domain verification or the supported hosted-provider enrollment first.') }\n\n    # List rather than suppressing a failed Get-Identity call: permission errors\n    # must not be mistaken for an absent object.\n    $gateways = @(Get-CsOnlinePSTNGateway -ErrorAction Stop)\n    $routes = @(Get-CsOnlineVoiceRoute -ErrorAction Stop)\n    $policies = @(Get-CsOnlineVoiceRoutingPolicy -ErrorAction Stop)\n    $usage = Get-CsOnlinePstnUsage -Identity Global -ErrorAction Stop\n    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(\"$TenantId/$GatewayFqdn\"))).Substring(0,12).ToLowerInvariant()\n    $prefix = \"Vodia-$hash\"\n    $gateway = @($gateways | Where-Object { (Get-PropertyValue $_ 'Identity') -eq $GatewayFqdn -or (Get-PropertyValue $_ 'Fqdn') -eq $GatewayFqdn })\n    $route = @($routes | Where-Object { (Get-PropertyValue $_ 'Identity') -eq \"Route-$prefix\" })\n    $policy = @($policies | Where-Object { ([string](Get-PropertyValue $_ 'Identity')).Replace('Tag:','') -eq \"Policy-$prefix\" })\n    $usageExists = @((Get-PropertyValue $usage 'Usage')) -contains \"Usage-$prefix\"\n    if ($gateway.Count -gt 0 -or $route.Count -gt 0 -or $policy.Count -gt 0 -or $usageExists) {\n        $blockers.Add('Existing target objects require configuration comparison before any apply; they have not been overwritten.')\n    }\n    [ordered]@{\n        Batch='postdeploy-teams-test1'; Mode='READ_ONLY_PLAN'; ChangesMade=$false\n        MicrosoftTenantId=$TenantId.ToString(); Organization=$organization\n        GatewayFqdn=$GatewayFqdn; ExpectedPublicIp=$ExpectedPublicIp\n        DnsAddresses=$addresses; Certificates=$certificates; DomainEnrolled=$domainReady\n        Blockers=@($blockers.ToArray())\n        Proposed=@{Gateway=$GatewayFqdn; SipSignalingPort=5061; MediaBypass=$false; Usage=\"Usage-$prefix\"; Route=\"Route-$prefix\"; Policy=\"Policy-$prefix\"; NumberPattern='.* (review before apply)'}\n        Existing=@{GatewayCount=$gateway.Count; RouteCount=$route.Count; PolicyCount=$policy.Count; UsageExists=$usageExists}\n        Remaining=@('Verify PBX API customer binding','Configure Vodia Teams trunk and dial plan','Review and approve write plan','Validate licenses and map users/numbers','Check SIP OPTIONS and test calls')\n    } | ConvertTo-Json -Depth 8\n} finally {\n    if ($connected) { Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue }\n}\n";
+  // VODIA_POSTDEPLOY_TEAMS_TEST1
+  function appendPostdeployPanel(container,row){
+    if(!row?.instanceId || !row?.region) return;
+    const scope=customerId();
+    const panel=document.createElement('section');
+    panel.className='summarybox';
+    const heading=document.createElement('h3');heading.textContent='Cloudflare DNS & Teams · test batch';
+    const help=document.createElement('p');
+    help.textContent='For this proof of concept, an MSP administrator can create a DNS-only A record in the connected Cloudflare zone. Enter a new hostname below. PBX tenant setup remains a separate step; this batch does not log into the PBX or change Teams.';
+    const hostLabel=document.createElement('label');hostLabel.textContent='Vodia tenant / SBC hostname';
+    const host=document.createElement('input');host.type='text';host.placeholder='sbc-test.your-connected-domain.com';host.autocomplete='off';host.spellcheck=false;hostLabel.appendChild(host);
+    const tenantLabel=document.createElement('label');tenantLabel.textContent='Customer Microsoft tenant ID';
+    const tenant=document.createElement('input');tenant.type='text';tenant.placeholder='Microsoft Entra tenant GUID';tenant.autocomplete='off';tenantLabel.appendChild(tenant);
+    const check=document.createElement('button');check.type='button';check.textContent='Check DNS & certificates';
+    const output=document.createElement('pre');output.style.whiteSpace='pre-wrap';output.setAttribute('role','status');
+    const command=document.createElement('pre');command.style.whiteSpace='pre-wrap';command.style.overflowWrap='anywhere';
+    const next=document.createElement('p');
+    const download=document.createElement('button');download.type='button';download.textContent='Download customer sign-in test';download.hidden=true;
+    download.addEventListener('click',()=>{
+      if(!verified?.networkReady || scope!==customerId())return;
+      const url=URL.createObjectURL(new Blob([POSTDEPLOY_RUNNER_CONTENT],{type:'text/plain;charset=utf-8'}));
+      const link=document.createElement('a');link.href=url;link.download='Test-VodiaTeamsReadiness.ps1';
+      panel.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    });
+    let verified=null,revision=0;
+    function showCommand(){
+      command.textContent='';next.textContent='';download.hidden=!verified?.networkReady;
+      if(!verified?.networkReady)return;
+      if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(tenant.value.trim())){
+        next.textContent='Enter the customer Microsoft tenant ID to prepare the sign-in test.';return;
+      }
+      next.textContent='Download the sign-in test and run the command below in PowerShell 7 from that folder on the customer admin workstation. Microsoft prompts the customer to sign in and complete MFA. This creates a read-only plan; it makes no Teams configuration changes. If MicrosoftTeams is missing, install it first with Install-Module MicrosoftTeams -Scope CurrentUser.';
+      command.textContent="pwsh -File ./Test-VodiaTeamsReadiness.ps1 -GatewayFqdn '"+verified.hostname+"' -ExpectedPublicIp '"+verified.expectedIp+"' -TenantId '"+tenant.value.trim()+"'";
+    }
+    host.addEventListener('input',()=>{revision++;verified=null;output.textContent='Hostname changed. Run the checks again.';showCommand();});
+    tenant.addEventListener('input',showCommand);
+    check.addEventListener('click',async()=>{
+      if(scope!==customerId()){output.textContent='Customer changed. Select the PBX again.';return;}
+      const request=++revision;check.disabled=true;verified=null;showCommand();
+      output.textContent='Checking instance ownership, public DNS, HTTPS 443 and SIP TLS 5061…';
+      try {
+        const raw=await callTool('vodia_check_postdeploy_readiness',{customerId:scope,region:row.region,instanceId:row.instanceId,hostname:host.value.trim()});
+        if(raw?.isError)throw new Error(toolErrorText(raw)||'Readiness check failed.');
+        const result=dataFrom(raw);
+        if(request!==revision || scope!==customerId())return;
+        if(result?.customerId!==scope || result?.instanceId!==row.instanceId || result?.region!==row.region)throw new Error('Readiness result does not match the selected PBX.');
+        verified=result;
+        output.textContent=[result.networkReady?'DNS and certificates passed':'Readiness checks blocked',
+          'Instance: '+result.instanceId,'Hostname: '+result.hostname,'Expected public IP: '+result.expectedIp,
+          ...(result.dns||[]).map(r=>'DNS '+r.server+': '+(r.error||(r.addresses||[]).join(', '))),
+          ...(result.certificates||[]).map(c=>'TLS '+c.port+': '+(c.ok?'valid, expires '+c.validTo:c.error)),
+          ...(result.blockers||[]),
+          'PBX API connection: not established by this test',
+          'Microsoft customer sign-in: required on the admin workstation'].join('\n');
+        showCommand();
+      }catch(e){if(request===revision && scope===customerId())output.textContent=e.message;}
+      finally{check.disabled=false;reportSize();}
+    });
+    const dnsPreview=document.createElement('button');dnsPreview.type='button';dnsPreview.textContent='Preview Cloudflare test DNS';
+    const dnsApply=document.createElement('button');dnsApply.type='button';dnsApply.textContent='Create this DNS record';dnsApply.hidden=true;
+    const dnsOutput=document.createElement('pre');dnsOutput.style.whiteSpace='pre-wrap';dnsOutput.setAttribute('role','status');
+    let dnsPlan=null,dnsRevision=0;
+    host.addEventListener('input',()=>{dnsRevision++;dnsPlan=null;dnsApply.hidden=true;dnsOutput.textContent='';});
+    dnsPreview.addEventListener('click',async()=>{
+      if(scope!==customerId()){dnsOutput.textContent='Customer changed. Select the PBX again.';return;}
+      const request=++dnsRevision;dnsPlan=null;dnsApply.hidden=true;dnsPreview.disabled=true;
+      dnsOutput.textContent='Checking the connected Cloudflare zone and selected EC2 instance…';
+      try{
+        const raw=await callTool('vodia_plan_postdeploy_dns',{customerId:scope,region:row.region,instanceId:row.instanceId,hostname:host.value.trim()});
+        if(raw?.isError)throw new Error(toolErrorText(raw)||'DNS preview failed.');
+        const p=dataFrom(raw);
+        if(request!==dnsRevision || scope!==customerId())return;
+        if(p?.customerId!==scope || p?.instanceId!==row.instanceId || p?.region!==row.region || !p?.planId || !p?.confirmation)throw new Error('DNS preview does not match selected PBX.');
+        dnsPlan=p;dnsApply.hidden=false;
+        dnsOutput.textContent=['Cloudflare test zone: '+p.zone,'A record: '+p.hostname+' → '+p.expectedIp,'Proxy: DNS-only | TTL: Auto','Instance: '+p.instanceId,'Expires: '+p.expiresAt,'Creates DNS only. PBX tenant setup is still required.'].join('\n');
+      }catch(e){if(request===dnsRevision && scope===customerId())dnsOutput.textContent=e.message;}
+      finally{dnsPreview.disabled=false;reportSize();}
+    });
+    dnsApply.addEventListener('click',async()=>{
+      if(!dnsPlan || scope!==customerId()){dnsApply.hidden=true;dnsOutput.textContent='Preview DNS again for the selected customer.';return;}
+      const p=dnsPlan,request=++dnsRevision;dnsPlan=null;dnsApply.hidden=true;dnsPreview.disabled=true;
+      dnsOutput.textContent='Creating the reviewed DNS-only record…';
+      try{
+        const raw=await callTool('vodia_apply_postdeploy_dns',{customerId:scope,region:row.region,instanceId:row.instanceId,planId:p.planId,confirmation:p.confirmation});
+        if(raw?.isError)throw new Error(toolErrorText(raw)||'DNS creation failed.');
+        const r=dataFrom(raw);
+        if(request!==dnsRevision || scope!==customerId())return;
+        if(r?.verified!==true || r.customerId!==scope || r.instanceId!==row.instanceId || r.region!==row.region || r.hostname!==p.hostname)throw new Error('DNS result verification failed.');
+        dnsOutput.textContent='Created and verified: '+r.hostname+' → '+r.expectedIp+' (DNS-only).\nNext: configure this exact tenant hostname on the selected PBX, then check DNS & certificates below. This patch has not logged into or modified the PBX.';
+      }catch(e){if(request===dnsRevision && scope===customerId())dnsOutput.textContent=e.message;}
+      finally{dnsPreview.disabled=false;reportSize();}
+    });
+
+    panel.append(heading,help,hostLabel,dnsPreview,dnsApply,dnsOutput,tenantLabel,check,output,next,download,command);container.appendChild(panel);
+  }
+
+  function renderInstanceAccessV1(){
+    const select=$("instanceAccessSelectV1");
+    if(instanceAccessScopeV1!==customerId() || !currentAwsConnection?.configured){
+      clearInstanceAccessV1("Customer or AWS connection changed. Refresh instances before continuing.");
+      return;
+    }
+    const row=instanceAccessRowsV1.find(x=>x.region+"/"+x.instanceId===select.value);
+    const details=$("instanceAccessDetailsV1");
+    details.hidden=!row;details.classList.toggle("hidden",!row);
+    $("instanceAccessPbxV1").removeAttribute("href");
+    $("instanceAccessMachineV1").removeAttribute("href");
+    if(!row) return;
+    $("instanceAccessIdentityV1").textContent=
+      (row.name||"Vodia PBX")+" · "+row.instanceId+" · "+row.region+" · "+row.state;
+    $("postdeployInstancePanel").replaceChildren();
+    appendPostdeployPanel($("postdeployInstancePanel"),row);
+    $("pbxAccessInstructions").textContent=pbxAccessInstructions(row);
+    const host=row.publicIpAddress || row.publicDnsName;
+    if(row.state==="running" && host && /^([a-z0-9.-]+|[0-9.]+)$/i.test(host)){
+      $("instanceAccessPbxV1").href="http://"+host+"/";
+      $("instanceAccessPbxV1").hidden=false;
+    }else{
+      $("instanceAccessPbxV1").hidden=true;
+    }
+    if(/^[-a-z0-9]+$/.test(row.region) && /^i-[0-9a-f]+$/.test(row.instanceId)){
+      $("instanceAccessMachineV1").href="https://console.aws.amazon.com/ec2/home?region="+
+        encodeURIComponent(row.region)+"#InstanceDetails:instanceId="+encodeURIComponent(row.instanceId);
+    }
+    reportSize();
+  }
+
+  async function refreshInstanceAccessV1(){
+    const scope=customerId();
+    const request=++instanceAccessRequestV1;
+    clearInstanceAccessV1("Checking the selected customer and AWS connection…");
+    if(!scope || !currentAwsConnection?.configured){
+      $("instanceAccessStatusV1").textContent="Select a customer and connect its AWS account first.";
+      return;
+    }
+    instanceAccessScopeV1=scope;
+    $("instanceAccessRefreshV1").disabled=true;
+    $("instanceAccessStatusV1").textContent="Loading Vodia Marketplace instances for this customer…";
+    try{
+      const result=await callTool("aws_list_customer_ec2_instances",{
+        customerId:scope,productId:VODIA_MARKETPLACE_PRODUCT_ID
+      });
+      if(result?.isError) throw new Error(toolErrorText(result)||"EC2 inventory unavailable.");
+      if(request!==instanceAccessRequestV1 || scope!==customerId() ||
+         !currentAwsConnection?.configured) return;
+      const data=dataFrom(result);
+      const errors=Array.isArray(data?.regionErrors)?data.regionErrors:[];
+      const rows=Array.isArray(data?.instances)?data.instances:[];
+      instanceAccessRowsV1=rows.filter(row=>
+        row?.managedByVodia===true &&
+        row.vodiaMarketplaceProductId===VODIA_MARKETPLACE_PRODUCT_ID &&
+        row.vodiaMspCustomerId===scope &&
+        row.state!=="terminated" &&
+        /^i-[0-9a-f]+$/.test(row.instanceId||"") &&
+        /^[-a-z0-9]+$/.test(row.region||""));
+      const select=$("instanceAccessSelectV1");
+      for(const row of instanceAccessRowsV1){
+        const label=(row.name||"Vodia PBX")+" · "+row.instanceId+" · "+row.region+" · "+row.state;
+        select.add(new Option(label,row.region+"/"+row.instanceId));
+      }
+      select.disabled=instanceAccessRowsV1.length===0;
+      $("instanceAccessStatusV1").textContent=instanceAccessRowsV1.length+
+        " matching Vodia PBX instance(s)."+
+        (errors.length?" "+errors.length+" region(s) could not be checked; refresh or inspect AWS before relying on this list.":"")+
+        (instanceAccessRowsV1.length?" Choose the exact instance to manage.":
+          " Older or untagged deployments need their ownership verified in AWS before they can appear here.");
+    }catch(error){
+      if(request===instanceAccessRequestV1 && scope===customerId()){
+        clearInstanceAccessV1(error?.message||"EC2 inventory unavailable.");
+      }
+    }finally{
+      if(request===instanceAccessRequestV1){
+        $("instanceAccessRefreshV1").disabled=false;
+        reportSize();
+      }
+    }
+  }
+
+  function installInstanceAccessNavigationV1(){
+    const makeButton=(mount)=>{
+      const button=document.createElement("button");
+      button.className="secondary";button.type="button";
+      button.textContent="Manage an existing PBX instance";
+      button.addEventListener("click",()=>setStep(5));
+      mount?.appendChild(button);
+    };
+    makeButton($("customerPanel"));
+    makeButton($("reviewStepPanel"));
+    $("instanceAccessBackV1").addEventListener("click",()=>setStep(1));
+    $("instanceAccessRefreshV1").addEventListener("click",refreshInstanceAccessV1);
+    $("instanceAccessSelectV1").addEventListener("change",renderInstanceAccessV1);
+  }
+
+  function setStep(step){
+    currentStep=step;
+    if(step===5) queueMicrotask(()=>refreshInstanceAccessV1());
+    if(step!==2){
+      if(marketplaceMonitorTimer){clearTimeout(marketplaceMonitorTimer);marketplaceMonitorTimer=null;}
+    }else if(currentMonitoredDeployment&&!document.hidden){
+      queueMicrotask(()=>refreshMarketplaceDeploymentMonitor(false));
+    }
+    debugLog("info","STEP",{step});
+    document.querySelectorAll(".step").forEach((el,index)=>{
+      el.classList.toggle("active",index===step-1);
+    });
+    const views={
+      customerPanel:step===1,
+      awsSection:step===1,
+      marketplaceStepPanel:step===2,
+      awsStepPanel:step===3,
+      reviewStepPanel:step===4,
+      instanceAccessPanelV1:step===5
+    };
+    Object.entries(views).forEach(([id,visible])=>{
+      const el=$(id);
+      if(!el) throw new Error("Setup view is missing: "+id);
+      el.hidden=!visible;
+      el.classList.toggle("hidden",!visible);
+      el.setAttribute("aria-hidden",visible?"false":"true");
+    });
+    const old=$("deployStepPanel");
+    if(old){old.hidden=true;old.classList.add("hidden");old.setAttribute("aria-hidden","true");}
+    requestAnimationFrame(()=>{
+      const target=step===1?$("customerPanel")
+        :step===2?$("marketplaceStepPanel")
+        :step===3?$("awsStepPanel")
+        :step===4?$("reviewStepPanel")
+        :$("instanceAccessPanelV1");
+      $("setupScroll").scrollTo({top:0,left:0,behavior:"auto"});
+      target?.scrollIntoView({block:"nearest",behavior:"auto"});
+      reportSize();
+    });
+  }
+
+  function setV86OneClickDefaults(){
+    const oneClick=typeof deploymentMethod==="string"
+      ? deploymentMethod==="ONE_CLICK_MARKETPLACE"
+      : document.querySelector('input[name="deploymentMethod"]:checked')?.value==="ONE_CLICK_MARKETPLACE";
+
+    const defaults={
+      firewallMode:"VODIA_DEDICATED",
+      firewallPreset:"PBX_VOICE",
+      voiceCidr:$("voiceCidr")?.value.trim() || "0.0.0.0/0"
+    };
+    for(const [id,value] of Object.entries(defaults)){
+      const el=$(id);
+      if(el && oneClick){
+        el.value=value;
+        // Programmatic defaults must not dispatch recursive change events.
+      }
+    }
+
+    // One-click is deliberately opinionated. Hide raw AWS/Vodia firewall
+    // controls but preserve their values for plan validation.
+    ["securityGroupSelect","firewallMode","firewallPreset","webCidr","voiceCidr"].forEach(id=>{
+      const el=$(id);
+      const field=el?.closest(".field") || el?.closest(".guided-box") || el?.parentElement;
+      if(field) field.classList.toggle("hidden",oneClick || id==="voiceCidr");
+    });
+
+    let note=$("v86AutoNetworkNote");
+    if(!note){
+      note=document.createElement("div");
+      note.id="v86AutoNetworkNote";
+      note.className="v86-auto-note hidden";
+      note.innerHTML="<b>Network & firewall: Automatic</b><br>Dedicated security group from AWS Marketplace published recommendations. SSH 22, HTTP 80 and HTTPS 443 are checked. Review all ports and source networks in the plan.";
+      const mount=$("loadNetwork")?.parentElement || $("awsStepPanel");
+      mount?.insertBefore(note,$("loadNetwork") || null);
+    }
+    note?.classList.toggle("hidden",!oneClick);
+  }
+
+  async function openAwsProductV86(directDeploy=false){
+    if(!customerId()) return;
+    if(!currentAwsConnection?.configured){
+      $("connectAws")?.click();
+      return;
+    }
+    if(typeof advanceToMarketplaceStep==="function"){
+      await advanceToMarketplaceStep();
+    }else{
+      setStep(2);
+    }
+    if(directDeploy && marketplaceSubscriptionActive){
+      setStep(3);
+      if($("regionSelect")?.disabled || !$("regionSelect")?.options?.length || $("regionSelect")?.options?.length<=1){
+        $("loadRegions")?.click();
+      }
+    }
+  }
+
+  function wireV86CloudCard(){
+    const card=document.querySelector("#awsSection .aws");
+    if(!card || card.dataset.v86Wired==="1") return;
+    card.dataset.v86Wired="1";
+    card.classList.add("v86-clickable-cloud-card");
+    card.setAttribute("role","button");
+    card.setAttribute("tabindex","0");
+    card.setAttribute("aria-label","Open AWS connection and deployment");
+
+    const interactive=target=>Boolean(target?.closest?.("button,input,select,textarea,a,label"));
+    card.addEventListener("click",event=>{
+      if(interactive(event.target)) return;
+      openAwsProductV86(false).catch(e=>setMsg("awsMsg",e.message));
+    });
+    card.addEventListener("keydown",event=>{
+      if(event.key!=="Enter" && event.key!==" ") return;
+      event.preventDefault();
+      openAwsProductV86(false).catch(e=>setMsg("awsMsg",e.message));
+    });
+
+    let deploy=$("deployFromAwsCardV86");
+    if(!deploy){
+      deploy=document.createElement("button");
+      deploy.id="deployFromAwsCardV86";
+      deploy.type="button";
+      deploy.className="primary";
+      deploy.textContent="Deploy PBX";
+      deploy.title="Go directly to Vodia PBX deployment";
+      const actions=card.querySelector("div[style*='display:flex']") || card.lastElementChild || card;
+      actions.appendChild(deploy);
+      deploy.addEventListener("click",event=>{
+        event.preventDefault();
+        event.stopPropagation();
+        openAwsProductV86(true).catch(e=>setMsg("awsMsg",e.message));
+      });
+    }
+  }
+
+  function ensureV86DeploymentCard(){
+    let card=$("v86DeploymentIdentityCard");
+    if(card) return card;
+    card=document.createElement("section");
+    card.id="v86DeploymentIdentityCard";
+    card.className="v86-deployment-card hidden";
+    const summary=$("planSummary");
+    summary?.insertAdjacentElement("afterend",card);
+    return card;
+  }
+
+  function renderV86DeploymentIdentity(status){
+    const card=ensureV86DeploymentCard();
+    if(!card) return;
+    const deploymentId=status?.vodiaDeploymentId || status?.deploymentId || currentDeploymentPlan?.deploymentId || null;
+    const instanceId=status?.instanceId || null;
+    if(!deploymentId && !instanceId){
+      card.classList.add("hidden");
+      return;
+    }
+    const connected=Boolean(currentAwsConnection?.configured);
+    card.innerHTML="";
+    const head=document.createElement("div");
+    head.className="v86-deployment-card-head";
+    const title=document.createElement("div");
+    title.className="v86-deployment-card-title";
+    title.textContent=(status?.pbxName || $("pbxName")?.value || "Vodia PBX");
+    const badge=document.createElement("span");
+    badge.className="badge";
+    badge.textContent=connected?"AWS linked":"AWS not linked";
+    head.append(title,badge);
+
+    const grid=document.createElement("div");
+    grid.className="v86-deployment-grid";
+    const rows=[
+      ["Vodia Deployment ID",deploymentId||"pending"],
+      ["EC2 Instance ID",instanceId||"pending"],
+      ["AWS Account",currentAwsConnection?.account||"Unknown"],
+      ["Region",status?.region||selectedRegion||"pending"],
+      ["State",status?.state||"pending"],
+      ["Public IP",status?.publicIpAddress||"pending"]
+    ];
+    for(const [label,value] of rows){
+      const cell=document.createElement("div");
+      const b=document.createElement("b");
+      b.textContent=label;
+      const span=document.createElement("span");
+      span.textContent=String(value);
+      cell.append(b,span);
+      grid.appendChild(cell);
+    }
+
+    const actions=document.createElement("div");
+    actions.className="actions";
+    const aws=document.createElement("button");
+    aws.type="button";
+    aws.className="secondary";
+    aws.textContent=connected?"Manage AWS":"Connect AWS account";
+    aws.addEventListener("click",()=>{
+      setStep(1);
+      if(!currentAwsConnection?.configured) $("connectAws")?.click();
+    });
+    actions.appendChild(aws);
+
+    card.append(head,grid,actions);
+    appendPostdeployPanel(card,{...status,region:status?.region||selectedRegion});
+    card.classList.remove("hidden");
+  }
+
+  function renderAwsConnection(connection){
+    currentAwsConnection=connection||null;
+    const selected=Boolean(customerId());
+    const connected=Boolean(connection?.configured);
+
+    $("checkAws").disabled=!selected;
+    $("connectAws").disabled=!selected;
+    $("awsConnectForm").classList.add("hidden");
+    $("awsHostedSetup").classList.add("hidden");
+    $("manualAwsToggleRow").classList.add("hidden");
+
+    if(connected){
+      $("awsBadge").textContent="Connected";
+      setMsg("awsMsg","AWS account "+(connection.account||"")+" is connected.");
+      $("connectAws").textContent="Reconnect";
+      $("connectAws").classList.remove("hidden");
+      $("checkAws").classList.remove("hidden");
+      $("awsConnectForm").classList.add("hidden");
+      $("awsContinueRow").classList.remove("hidden");
+      updateCustomerContext();
+    }else{
+      $("awsBadge").textContent=selected?"Required":"Waiting";
+      setMsg("awsMsg",selected?"Enter the AWS role ARN and External ID below to connect this customer.":"Select a customer to connect AWS.");
+      $("connectAws").textContent="Connect AWS";
+      $("connectAws").classList.add("hidden");
+      $("checkAws").classList.add("hidden");
+      $("awsContinueRow").classList.add("hidden");
+      if(selected){
+        $("awsRoleArn").value="";
+        $("awsExternalId").value="";
+        setMsg("awsConnectMsg","");
+        $("awsHostedSetup").classList.remove("hidden");
+        $("manualAwsToggleRow").classList.remove("hidden");
+      }else{
+        $("awsHostedSetup").classList.add("hidden");
+        $("manualAwsToggleRow").classList.add("hidden");
+        $("awsConnectForm").classList.add("hidden");
+      }
+      if(currentStep>1) setStep(1);
+      updateCustomerContext();
+    }
+  }
+
+  function resetAws(){
+    currentAwsConnection=null;
+    $("awsRoleArn").value="";
+    $("awsExternalId").value="";
+    setMsg("awsConnectMsg","");
+    $("regionSelect").innerHTML='<option value="">Load regions first</option>';
+    $("regionSelect").disabled=true;
+    $("continueDeploy").disabled=true;
+    selectedRegion="";
+    currentNetwork=null;
+    currentDeploymentPlan=null;
+    marketplaceSubscriptionActive=false;
+    currentMarketplaceOffer=null;
+    currentMarketplaceQuote=null;
+    $("awsHostedInstructions").classList.add("hidden");
+    $("awsCloudShellScript").value="";
+    $("awsAccountId").value="";
+    setMsg("awsHostedMsg","");
+    $("planSummary").classList.add("hidden");
+    $("approvalBox").classList.add("hidden");
+    $("marketplaceBadge").textContent="Checking…";
+    $("viewMarketplaceOffer").classList.add("hidden");
+    $("marketplaceOfferBox").classList.add("hidden");
+    $("marketplaceQuoteBox").classList.add("hidden");
+    $("marketplaceApproval").value="";
+    $("acceptMarketplaceQuote").disabled=true;
+    setMsg("marketplaceMsg","Checking this AWS account for an active Vodia subscription…");
+    setMsg("deployMsg","");
+    setMsg("regionMsg","");
+    updatePlanButton();
+    renderAwsConnection(null);
+  }
+
+  function onCustomerChanged(){ resetAws(); }
+
+  function selectedOrgName(){
+    return $("orgSelect").selectedOptions?.[0]?.textContent||"";
+  }
+
+  function selectedCustomerName(){
+    return $("customerSelect").selectedOptions?.[0]?.textContent||"";
+  }
+  function updateCustomerContext(){
+    const bar=$("customerContextBar");
+    const text=$("customerContextText");
+    if(!bar||!text) return;
+    const org=selectedOrgName();
+    const customer=selectedCustomerName();
+    const account=currentAwsConnection?.account||"AWS not connected";
+    const visible=Boolean(customerId());
+    bar.classList.toggle("hidden",!visible);
+    text.textContent=[org,customer,account].filter(Boolean).join(" · ");
+  }
+
+
+  function closeOrgDelete(){
+    currentOrgDeletePlan=null;
+    $("orgDeleteBox").classList.add("hidden");
+    $("orgDeleteConfirmation").value="";
+    $("orgDetachAws").checked=false;
+    $("applyOrgDelete").disabled=true;
+  }
+
+  function closeCustomerDelete(){
+    currentCustomerDeletePlan=null;
+    $("customerDeleteBox").classList.add("hidden");
+    $("customerDeleteConfirmation").value="";
+    $("customerDetachAws").checked=false;
+    $("applyCustomerDelete").disabled=true;
+  }
+
+  async function refreshAll(){
+    setMsg("orgMsg",""); setMsg("customerMsg","");
+    await refreshIdentity();
+    await refreshOrganizations();
+    await refreshCustomers();
+    const id=customerId();
+    if(id){
+      try{
+        const r=dataFrom(await callTool("msp_get_customer_aws_connection",{customerId:id}));
+        renderAwsConnection(r.connection||null);
+      }catch(e){
+        $("awsBadge").textContent="Error";
+        setMsg("awsMsg",e.message);
+      }
+    }
+  }
+
+  $("toggleOrg").addEventListener("click",()=>{
+    $("newOrg").classList.toggle("hidden");
+    if(!$("newOrg").classList.contains("hidden")) $("orgName").focus();
+    reportSize();
+  });
+
+  $("toggleCustomer").addEventListener("click",()=>{
+    if(!orgId()){ setMsg("customerMsg","Select an organization first."); return; }
+    $("newCustomer").classList.toggle("hidden");
+    if(!$("newCustomer").classList.contains("hidden")) $("customerName").focus();
+    reportSize();
+  });
+
+  $("orgSelect").addEventListener("change",()=>{
+    renderCustomers();
+    $("newCustomer").classList.add("hidden");
+    $("orgManageBox").classList.add("hidden");
+    $("customerManageBox").classList.add("hidden");
+    closeOrgDelete();
+    closeCustomerDelete();
+    $("manageOrg").disabled=!orgId();
+    updateCustomerContext();
+    reportSize();
+  });
+
+  $("customerSelect").addEventListener("change",async()=>{
+    onCustomerChanged();
+    $("customerManageBox").classList.add("hidden");
+    closeCustomerDelete();
+    $("manageCustomer").disabled=!customerId();
+    const id=customerId();
+    if(id){
+      try{
+        $("awsBadge").textContent="Checking…";
+        const r=dataFrom(await callTool("msp_get_customer_aws_connection",{customerId:id}));
+        renderAwsConnection(r.connection||null);
+      }catch(e){
+        $("awsBadge").textContent="Error";
+        setMsg("awsMsg",e.message);
+      }
+    }
+    updateCustomerContext();
+    reportSize();
+  });
+
+  $("createOrg").addEventListener("click",async()=>{
+    const name=$("orgName").value.trim();
+    if(name.length<2){setMsg("orgMsg","Enter an organization name.");return}
+    try{
+      setMsg("orgMsg","Creating…");
+      const r=dataFrom(await callTool("msp_create_organization",{name}));
+      const id=r.organization?.id;
+      $("orgName").value="";
+      $("newOrg").classList.add("hidden");
+      await refreshOrganizations(id);
+      await refreshCustomers();
+      reportSize();
+    }catch(e){setMsg("orgMsg",e.message);reportSize()}
+  });
+
+  $("createCustomer").addEventListener("click",async()=>{
+    const organizationId=orgId();
+    const name=$("customerName").value.trim();
+    if(!organizationId){setMsg("customerMsg","Select an organization first.");return}
+    if(name.length<2){setMsg("customerMsg","Enter a customer name.");return}
+    try{
+      setMsg("customerMsg","Creating…");
+      const r=dataFrom(await callTool("msp_create_customer",{organizationId,name}));
+      const id=r.customer?.id;
+      $("customerName").value="";
+      $("newCustomer").classList.add("hidden");
+      await refreshOrganizations(organizationId);
+      await refreshCustomers(id);
+      reportSize();
+    }catch(e){setMsg("customerMsg",e.message);reportSize()}
+  });
+
+  $("manageOrg").addEventListener("click",()=>{
+    const id=orgId();
+    if(!id) return;
+    const opening=$("orgManageBox").classList.contains("hidden");
+    $("orgManageBox").classList.toggle("hidden",!opening);
+    if(opening){
+      $("orgRenameName").value=selectedOrgName();
+      setMsg("orgManageMsg","");
+      closeOrgDelete();
+      $("orgRenameName").focus();
+    }
+    reportSize();
+  });
+
+  $("renameOrg").addEventListener("click",async()=>{
+    const organizationId=orgId();
+    const name=$("orgRenameName").value.trim();
+    if(!organizationId) return;
+    if(name.length<2){setMsg("orgManageMsg","Enter an organization name.");return}
+    try{
+      $("renameOrg").disabled=true;
+      setMsg("orgManageMsg","Renaming…");
+      await callTool("msp_rename_organization",{organizationId,name});
+      await refreshOrganizations(organizationId);
+      await refreshCustomers(customerId());
+      $("orgRenameName").value=selectedOrgName();
+      setMsg("orgManageMsg","Organization renamed.");
+    }catch(e){setMsg("orgManageMsg",e.message)}
+    finally{$("renameOrg").disabled=false;reportSize()}
+  });
+
+  $("deleteOrg").addEventListener("click",async()=>{
+    const organizationId=orgId();
+    if(!organizationId) return;
+    try{
+      $("deleteOrg").disabled=true;
+      setMsg("orgManageMsg","Checking organization dependencies…");
+      const r=dataFrom(await callTool("msp_plan_delete_organization",{organizationId}));
+      currentOrgDeletePlan=r;
+      const awsCount=Number(r.awsConnectionCount||0);
+      $("orgDeleteSummary").textContent=[
+        "Organization: "+(r.organization?.name||selectedOrgName()),
+        "Customers: "+Number(r.customerCount||0),
+        "Saved AWS connections: "+awsCount,
+        "Commercial audit rows retained: "+Number(r.commercialAuditCount||0),
+        r.lastOrganizationDeleteBlocked?"Deletion blocked: this is the final organization.":null,
+        "",
+        "External AWS resources are NOT deleted.",
+        "Required confirmation: "+r.confirmation
+      ].filter(x=>x!==null).join("\n");
+      $("orgDeleteConfirmation").value="";
+      $("orgDeleteConfirmation").placeholder=r.confirmation||"";
+      $("orgDetachRow").classList.toggle("hidden",awsCount===0);
+      $("orgDetachAws").checked=false;
+      $("applyOrgDelete").disabled=true;
+      $("orgDeleteBox").classList.remove("hidden");
+      setMsg("orgManageMsg",r.lastOrganizationDeleteBlocked?"This organization cannot be deleted until another organization exists.":"Review the impact and enter the exact confirmation.");
+    }catch(e){setMsg("orgManageMsg",e.message)}
+    finally{$("deleteOrg").disabled=false;reportSize()}
+  });
+
+  $("orgDeleteConfirmation").addEventListener("input",()=>{
+    const exact=currentOrgDeletePlan?.confirmation||"";
+    const awsCount=Number(currentOrgDeletePlan?.awsConnectionCount||0);
+    const detachOk=awsCount===0 || $("orgDetachAws").checked;
+    $("applyOrgDelete").disabled=!exact || $("orgDeleteConfirmation").value.trim()!==exact || !detachOk || Boolean(currentOrgDeletePlan?.lastOrganizationDeleteBlocked);
+  });
+  $("orgDetachAws").addEventListener("change",()=>$("orgDeleteConfirmation").dispatchEvent(new Event("input")));
+  $("cancelOrgDelete").addEventListener("click",()=>{closeOrgDelete();reportSize()});
+
+  $("applyOrgDelete").addEventListener("click",async()=>{
+    const organizationId=orgId();
+    const confirmation=$("orgDeleteConfirmation").value.trim();
+    if(!organizationId || !currentOrgDeletePlan || confirmation!==currentOrgDeletePlan.confirmation) return;
+    try{
+      $("applyOrgDelete").disabled=true;
+      setMsg("orgManageMsg","Deleting organization…");
+      await callTool("msp_apply_delete_organization",{
+        organizationId,
+        confirmation,
+        detachAwsConnections:Boolean($("orgDetachAws").checked)
+      });
+      $("orgManageBox").classList.add("hidden");
+      closeOrgDelete();
+      await refreshOrganizations();
+      await refreshCustomers();
+      setMsg("orgMsg","Organization deleted.");
+    }catch(e){setMsg("orgManageMsg",e.message)}
+    finally{$("applyOrgDelete").disabled=false;reportSize()}
+  });
+
+  $("manageCustomer").addEventListener("click",()=>{
+    const id=customerId();
+    if(!id) return;
+    const opening=$("customerManageBox").classList.contains("hidden");
+    $("customerManageBox").classList.toggle("hidden",!opening);
+    if(opening){
+      $("customerRenameName").value=selectedCustomerName();
+      setMsg("customerManageMsg","");
+      closeCustomerDelete();
+      $("customerRenameName").focus();
+    }
+    reportSize();
+  });
+
+  $("renameCustomer").addEventListener("click",async()=>{
+    const id=customerId();
+    const name=$("customerRenameName").value.trim();
+    if(!id) return;
+    if(name.length<2){setMsg("customerManageMsg","Enter a customer name.");return}
+    try{
+      $("renameCustomer").disabled=true;
+      setMsg("customerManageMsg","Renaming…");
+      await callTool("msp_rename_customer",{customerId:id,name});
+      await refreshCustomers(id);
+      $("customerRenameName").value=selectedCustomerName();
+      setMsg("customerManageMsg","Customer renamed.");
+    }catch(e){setMsg("customerManageMsg",e.message)}
+    finally{$("renameCustomer").disabled=false;reportSize()}
+  });
+
+  $("deleteCustomer").addEventListener("click",async()=>{
+    const id=customerId();
+    if(!id) return;
+    try{
+      $("deleteCustomer").disabled=true;
+      setMsg("customerManageMsg","Checking customer dependencies…");
+      const r=dataFrom(await callTool("msp_plan_delete_customer",{customerId:id}));
+      currentCustomerDeletePlan=r;
+      const hasAws=Boolean(r.awsConnection);
+      $("customerDeleteSummary").textContent=[
+        "Customer: "+(r.customer?.name||selectedCustomerName()),
+        "Organization: "+(r.customer?.organizationName||selectedOrgName()),
+        "Saved AWS connection: "+(hasAws?"Yes":"No"),
+        "Commercial audit rows retained: "+Number(r.commercialAuditCount||0),
+        "",
+        "External AWS resources are NOT deleted.",
+        "Required confirmation: "+r.confirmation
+      ].join("\n");
+      $("customerDeleteConfirmation").value="";
+      $("customerDeleteConfirmation").placeholder=r.confirmation||"";
+      $("customerDetachRow").classList.toggle("hidden",!hasAws);
+      $("customerDetachAws").checked=false;
+      $("applyCustomerDelete").disabled=true;
+      $("customerDeleteBox").classList.remove("hidden");
+      setMsg("customerManageMsg","Review the impact and enter the exact confirmation.");
+    }catch(e){setMsg("customerManageMsg",e.message)}
+    finally{$("deleteCustomer").disabled=false;reportSize()}
+  });
+
+  $("customerDeleteConfirmation").addEventListener("input",()=>{
+    const exact=currentCustomerDeletePlan?.confirmation||"";
+    const hasAws=Boolean(currentCustomerDeletePlan?.awsConnection);
+    const detachOk=!hasAws || $("customerDetachAws").checked;
+    $("applyCustomerDelete").disabled=!exact || $("customerDeleteConfirmation").value.trim()!==exact || !detachOk;
+  });
+  $("customerDetachAws").addEventListener("change",()=>$("customerDeleteConfirmation").dispatchEvent(new Event("input")));
+  $("cancelCustomerDelete").addEventListener("click",()=>{closeCustomerDelete();reportSize()});
+
+  $("applyCustomerDelete").addEventListener("click",async()=>{
+    const id=customerId();
+    const confirmation=$("customerDeleteConfirmation").value.trim();
+    if(!id || !currentCustomerDeletePlan || confirmation!==currentCustomerDeletePlan.confirmation) return;
+    try{
+      $("applyCustomerDelete").disabled=true;
+      setMsg("customerManageMsg","Deleting customer…");
+      const organizationId=orgId();
+      await callTool("msp_apply_delete_customer",{
+        customerId:id,
+        confirmation,
+        detachAwsConnection:Boolean($("customerDetachAws").checked)
+      });
+      $("customerManageBox").classList.add("hidden");
+      closeCustomerDelete();
+      await refreshOrganizations(organizationId);
+      await refreshCustomers();
+      setMsg("customerMsg","Customer deleted.");
+    }catch(e){setMsg("customerManageMsg",e.message)}
+    finally{$("applyCustomerDelete").disabled=false;reportSize()}
+  });
+
+  $("checkAws").addEventListener("click",async()=>{
+    const id=customerId();
+    if(!id) return;
+    try{
+      $("awsBadge").textContent="Checking…";
+      setMsg("awsMsg","Checking saved AWS connection…");
+      const r=dataFrom(await callTool("msp_get_customer_aws_connection",{customerId:id}));
+      renderAwsConnection(r.connection||null);
+    }catch(e){
+      $("awsBadge").textContent="Error";
+      setMsg("awsMsg",e.message);
+    }
+    reportSize();
+  });
+
+  $("connectAws").addEventListener("click",()=>{
+    if(!customerId()) return;
+    setMsg("awsConnectMsg","");
+    if(currentAwsConnection?.roleArn){
+      $("awsRoleArn").value=currentAwsConnection.roleArn;
+    }
+    $("awsExternalId").value="";
+    $("awsConnectForm").classList.remove("hidden");
+    $("awsRoleArn").focus();
+    reportSize();
+  });
+
+  $("toggleManualAws").addEventListener("click",()=>{
+    const opening=$("awsConnectForm").classList.contains("hidden");
+    $("awsConnectForm").classList.toggle("hidden",!opening);
+    $("toggleManualAws").textContent=opening
+      ?"Hide manual AWS connection"
+      :"Advanced: enter role ARN and External ID manually";
+    if(opening) $("awsRoleArn").focus();
+    reportSize();
+  });
+
+  $("prepareHostedAws").addEventListener("click",async()=>{
+    const id=customerId();
+    if(!id) return;
+    try{
+      $("prepareHostedAws").disabled=true;
+      $("prepareHostedAws").textContent="Generating…";
+      setMsg("awsHostedMsg","Generating a customer-specific AWS setup…");
+      const r=dataFrom(await callTool("msp_prepare_customer_aws_onboarding",{customerId:id}));
+      const onboarding=r.onboarding||{};
+
+      if(onboarding.alreadyConnected){
+        const verified=dataFrom(await callTool("msp_get_customer_aws_connection",{customerId:id}));
+        if(!verified.connection?.configured) throw new Error("Existing AWS connection did not verify.");
+        $("awsHostedInstructions").classList.add("hidden");
+        $("awsCloudShellScript").value="";
+        renderAwsConnection(verified.connection);
+        setMsg("awsHostedMsg","Existing AWS connection verified. No new External ID or AWS setup is required.");
+        setMsg("awsMsg","AWS account "+(verified.connection.account||"")+" is already connected. Continuing to the Vodia Marketplace subscription.");
+        if(typeof advanceToMarketplaceStep==="function") await advanceToMarketplaceStep();
+        return;
+      }
+
+      if(!onboarding.cloudShellScript) throw new Error("AWS setup command was not returned.");
+      $("awsCloudShellScript").value=onboarding.cloudShellScript;
+      $("awsHostedInstructions").classList.remove("hidden");
+      setMsg("awsHostedMsg","Open AWS CloudShell as an administrator, run the command, then enter the printed 12-digit AWS account ID.");
+    }catch(e){
+      setMsg("awsHostedMsg",e.message);
+    }finally{
+      $("prepareHostedAws").disabled=false;
+      $("prepareHostedAws").textContent="Generate AWS setup";
+      reportSize();
+    }
+  });
+
+  $("copyAwsScript").addEventListener("click",async()=>{
+    const field=$("awsCloudShellScript");
+    const text=field.value;
+    if(!text) return;
+
+    // Clipboard API access is commonly denied inside an embedded MCP frame.
+    // execCommand runs synchronously inside the user's click and is therefore
+    // the most reliable path here despite being the older browser API.
+    field.focus({preventScroll:true});
+    field.select();
+    field.setSelectionRange(0,text.length);
+    let copied=false;
+    try{ copied=document.execCommand("copy"); }catch(_e){}
+    if(copied){
+      setMsg("awsHostedMsg","AWS CloudShell command copied.");
+      return;
+    }
+
+    try{
+      if(!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(text);
+      setMsg("awsHostedMsg","AWS CloudShell command copied.");
+    }catch(_e){
+      field.focus({preventScroll:true});
+      field.select();
+      field.setSelectionRange(0,text.length);
+      setMsg("awsHostedMsg","Command selected. Copy it with Ctrl+C or Command+C.");
+    }
+  });
+
+  $("verifyHostedAws").addEventListener("click",async()=>{
+    const id=customerId();
+    const accountId=$("awsAccountId").value.trim();
+    if(!id) return;
+    if(!/^\d{12}$/.test(accountId)){
+      setMsg("awsHostedMsg","Enter the 12-digit AWS account ID printed by CloudShell.");
+      return;
+    }
+    try{
+      $("verifyHostedAws").disabled=true;
+      $("verifyHostedAws").textContent="Verifying…";
+      setMsg("awsHostedMsg","Testing the generated Vodia deployment role…");
+      const completion=dataFrom(await callTool("msp_complete_customer_aws_onboarding",{customerId:id,accountId}));
+      const verified=dataFrom(await callTool("msp_get_customer_aws_connection",{customerId:id}));
+      if(!verified.connection?.configured) throw new Error("AWS connection did not verify after setup.");
+      renderAwsConnection(verified.connection);
+      $("awsHostedInstructions").classList.add("hidden");
+      $("awsCloudShellScript").value="";
+      setMsg("awsMsg",completion.reusedExisting
+        ?"Existing AWS connection verified. No replacement External ID was used."
+        :"AWS connection verified and saved securely.");
+      if(typeof advanceToMarketplaceStep==="function") await advanceToMarketplaceStep();
+    }catch(e){
+      setMsg("awsHostedMsg",e.message);
+    }finally{
+      $("verifyHostedAws").disabled=false;
+      $("verifyHostedAws").textContent="Verify & Connect";
+      reportSize();
+    }
+  });
+
+  $("cancelAws").addEventListener("click",()=>{
+    $("awsExternalId").value="";
+    setMsg("awsConnectMsg","");
+    if(currentAwsConnection?.configured){
+      $("awsConnectForm").classList.add("hidden");
+    }else{
+      setMsg("awsConnectMsg","AWS connection is required to continue.");
+    }
+    reportSize();
+  });
+
+  $("saveAws").addEventListener("click",async()=>{
+    const id=customerId();
+    const roleArn=$("awsRoleArn").value.trim();
+    const externalId=$("awsExternalId").value.trim();
+
+    if(!id){setMsg("awsConnectMsg","Select a customer first.");return}
+    if(!/^arn:aws:iam::\d{12}:role\/(?:[^/]+\/)*VodiaMCPDeploymentRole$/.test(roleArn)){
+      setMsg("awsConnectMsg","Enter the VodiaMCPDeploymentRole ARN.");
+      return;
+    }
+    if(externalId.length<8){
+      setMsg("awsConnectMsg","Enter the External ID.");
+      return;
+    }
+
+    try{
+      $("saveAws").disabled=true;
+      $("saveAws").textContent="Testing…";
+      setMsg("awsConnectMsg","Testing STS AssumeRole…");
+      await callTool("msp_save_customer_aws_connection",{
+        customerId:id,
+        roleArn,
+        externalId
+      });
+
+      // Do not trust the write response shape for UI state. Re-read the
+      // canonical customer-scoped connection after the save completes.
+      $("awsExternalId").value="";
+      setMsg("awsConnectMsg","Verifying saved AWS connection…");
+      const verified=dataFrom(await callTool("msp_get_customer_aws_connection",{customerId:id}));
+      const connection=verified.connection||null;
+
+      if(!connection?.configured){
+        renderAwsConnection(null);
+        throw new Error("AWS connection did not verify after save. Check the role trust policy and External ID, then try again.");
+      }
+
+      renderAwsConnection(connection);
+      $("awsConnectForm").classList.add("hidden");
+      setMsg("awsMsg","AWS connection verified and saved securely.");
+      setMsg("awsConnectMsg","");
+    }catch(e){
+      $("awsExternalId").value="";
+      $("awsConnectForm").classList.remove("hidden");
+      $("awsBadge").textContent=currentAwsConnection?.configured?"Connected":"Required";
+      setMsg("awsConnectMsg",e.message);
+    }finally{
+      $("saveAws").disabled=false;
+      $("saveAws").textContent="Test & Connect";
+      reportSize();
+    }
+  });
+
+  function promptForPbxDeploymentName(agreementId){
+    setStep(3);
+    loadDeploymentRegions().catch(e=>setMsg("regionMsg",e.message));
+    currentDeploymentPlan=null;
+    try{sessionStorage.removeItem("vodiaDeploymentPlan");}catch(_e){}
+    if($("approvalBox")){
+      $("approvalBox").classList.add("hidden");
+      $("approvalBox").dataset.planId="";
+      $("approvalBox").dataset.confirmation="";
+    }
+    if($("planSummary")) $("planSummary").classList.add("hidden");
+    const input=$("pbxName");
+    input.value="";
+    input.placeholder="Enter a unique PBX deployment name";
+    setMsg("deployMsg",
+      "Marketplace subscription "+(agreementId||"")+" is ready. Name this PBX deployment, then validate the EC2 plan.");
+    requestAnimationFrame(()=>{
+      input.scrollIntoView({behavior:"smooth",block:"center"});
+      input.focus();
+    });
+    reportSize();
+  }
+
+  function marketplaceText(value){
+    if(value===null || value===undefined || value==="") return "Not specified";
+    if(typeof value==="string" || typeof value==="number" || typeof value==="boolean") return String(value);
+    try{return JSON.stringify(value)}catch{return String(value)}
+  }
+
+  function marketplacePrice(plan){
+    if(!plan) return "Price unavailable";
+    const price=marketplaceText(plan.price);
+    const currency=plan.currencyCode||"";
+    return [currency,price].filter(Boolean).join(" ")+(plan.unit?(" / "+plan.unit):"");
+  }
+
+  // VODIA_UBUNTU_POC_CARD_V1
+  let ubuntuPocNetwork=null,ubuntuPocPlan=null;
+  function ubuntuPocOptions(id, rows, key, label) {
+    const sel=$(id); sel.replaceChildren(new Option('Select…',''));
+    for(const row of rows) sel.add(new Option(label(row),row[key]));
+  }
+  function ubuntuPocVpcChanged() {
+    const vpc=$("ubuntuPocVpc").value;
+    ubuntuPocOptions('ubuntuPocSubnet',(ubuntuPocNetwork?.subnets||[]).filter(x=>x.vpcId===vpc && x.state==='available'), 'subnetId',x=>x.subnetId+' · '+x.availabilityZone+(x.mapPublicIpOnLaunch?' · public IP default':''));
+    ubuntuPocOptions('ubuntuPocGroup',(ubuntuPocNetwork?.securityGroups||[]).filter(x=>x.vpcId===vpc),'groupId',x=>x.groupName+' · '+x.groupId);
+    ubuntuPocPlan=null; $("ubuntuPocApproval").classList.add('hidden');
+  }
+  $("ubuntuPocVpc").addEventListener('change',ubuntuPocVpcChanged);
+  $("ubuntuPocLoad").addEventListener('click',async()=>{
+    const btn=$("ubuntuPocLoad"); btn.disabled=true;
+    try {
+      const id=customerId(), region=$("ubuntuPocRegion").value.trim();
+      if(!id) throw new Error('Select a customer and connect their AWS account first.');
+      const raw=await callTool('aws_discover_deployment_network',{customerId:id,region});
+      if(raw?.isError) throw new Error(toolErrorText(raw));
+      const n=dataFrom(raw); ubuntuPocNetwork=n; ubuntuPocPlan=null;
+      ubuntuPocOptions('ubuntuPocVpc',(n.vpcs||[]).filter(x=>x.state==='available'),'vpcId',x=>x.vpcId+(x.isDefault?' · default':''));
+      ubuntuPocOptions('ubuntuPocKey',n.keyPairs||[],'keyName',x=>x.keyName);
+      const vpc=(n.vpcs||[]).find(x=>x.isDefault && x.state==='available') || (n.vpcs||[]).find(x=>x.state==='available');
+      if(vpc) $("ubuntuPocVpc").value=vpc.vpcId;
+      ubuntuPocVpcChanged();
+      $("ubuntuPocOutput").textContent='AWS network loaded through the customer deployment connection. Select a subnet, security group and SSH key.';
+    }catch(e){$("ubuntuPocOutput").textContent=e.message;}finally{btn.disabled=false;reportSize();}
+  });
+  for(const id of ['ubuntuPocRegion','ubuntuPocName','ubuntuPocSubnet','ubuntuPocGroup','ubuntuPocKey']) $(id).addEventListener('change',()=>{ubuntuPocPlan=null;$("ubuntuPocApproval").classList.add('hidden');});
+  $("ubuntuPocPlan").addEventListener('click',async()=>{
+    const btn=$("ubuntuPocPlan"); btn.disabled=true;
+    try {
+      const args={customerId:customerId(),region:$("ubuntuPocRegion").value.trim(),name:$("ubuntuPocName").value.trim(),subnetId:$("ubuntuPocSubnet").value,securityGroupId:$("ubuntuPocGroup").value,keyName:$("ubuntuPocKey").value};
+      const raw=await callTool('aws_ubuntu_poc_plan',args);
+      if(raw?.isError) throw new Error(toolErrorText(raw));
+      const p=dataFrom(raw); if(!p.planId || !p.dryRunVerified) throw new Error('EC2 DryRun was not verified.');
+      ubuntuPocPlan={...p,customerId:args.customerId,region:args.region};
+      $("ubuntuPocOutput").textContent=[`AWS account: ${p.account}`,`Region: ${p.region}`,`Name: ${p.name}`,`Canonical AMI: ${p.imageId} · ${p.imageName}`,`Instance: ${p.instanceType} · ${p.storageGiB} GiB encrypted`, `Subnet: ${p.subnetId}`,`Security group: ${p.securityGroupId}`,`SSH key: ${p.keyName}`,`Vodia installer SHA256: ${p.installerSha256}`,`Marketplace subscription: not required`,'EC2 DryRun: passed',`Expires: ${p.expiresAt}`,`Approval: ${p.confirmation}`].join('\n');
+      $("ubuntuPocPhrase").value='';$("ubuntuPocPhrase").placeholder=p.confirmation;
+      $("ubuntuPocApproval").classList.remove('hidden');
+    }catch(e){ubuntuPocPlan=null;$("ubuntuPocApproval").classList.add('hidden');$("ubuntuPocOutput").textContent=e.message;}finally{btn.disabled=false;reportSize();}
+  });
+  $("ubuntuPocLaunch").addEventListener('click',async()=>{
+    const p=ubuntuPocPlan,btn=$("ubuntuPocLaunch");
+    if(!p || $("ubuntuPocPhrase").value.trim()!==p.confirmation){$("ubuntuPocOutput").textContent='Enter the exact approval from the validated plan.';return;}
+    btn.disabled=true;
+    try {
+      const raw=await callTool('aws_ubuntu_poc_apply',{customerId:p.customerId,region:p.region,planId:p.planId,confirmation:p.confirmation});
+      if(raw?.isError) throw new Error(toolErrorText(raw));
+      const result=dataFrom(raw); ubuntuPocPlan=null;$("ubuntuPocApproval").classList.add('hidden');
+      $("ubuntuPocOutput").textContent=`EC2 launch accepted: ${result.instanceId}\nDeployment: ${result.deploymentId}\n${result.installation}\nSSH user: ${result.sshUser}\nKey: ${result.keyName}\nCheck AWS EC2 for the public IP and instance status. Initial Vodia credentials are in the instance installer log.`;
+    }catch(e){$("ubuntuPocOutput").textContent=e.message+' Check EC2 before trying again if a launch might have occurred.';}finally{btn.disabled=false;reportSize();}
+  });
+
+  function selectedDeploymentMethod(){
+    return document.querySelector('input[name="deploymentMethod"]:checked')?.value || "MANAGED_EC2";
+  }
+
+  function applyDeploymentMethodUi(){
+    deploymentMethod=selectedDeploymentMethod();
+    const oneClick=deploymentMethod==="ONE_CLICK_MARKETPLACE";
+    const managedIds=["instanceType","vpcSelect","subnetSelect","securityGroupSelect","storageGiB"];
+    managedIds.forEach(id=>{
+      const field=$(id)?.closest(".field");
+      if(field) field.classList.toggle("hidden",oneClick && (id!=="securityGroupSelect" || $("firewallMode")?.value!=="EXISTING"));
+    });
+    if($("vodiaFirewallSettings")) $("vodiaFirewallSettings").classList.remove("hidden");
+    if($("loadNetwork")) $("loadNetwork").textContent=oneClick?"Prepare one-click settings":"Load EC2 options";
+    if($("planDeployment")) $("planDeployment").textContent=oneClick?"Validate One-click Plan":"Validate & Create Plan";
+    if($("continueMarketplace")) $("continueMarketplace").textContent=oneClick?"Continue to One-click Setup":"Continue to Configure EC2";
+    setMsg("deployMsg",oneClick
+      ?"One-click mode: choose a Region and PBX name. Vodia MCP will use the exact Vodia Marketplace AMI and choose the Marketplace/vendor/default infrastructure settings."
+      :"Managed EC2 mode: choose and review the EC2 infrastructure settings.");
+    reportSize();
+
+    setV86OneClickDefaults(); // v86 product defaults
+  }
+
+  try{sessionStorage.removeItem("vodiaDeploymentPlan");}catch(_e){}
+  let firewallRevision=0;
+  function invalidateFirewallPlan(){
+    firewallRevision++;
+    currentDeploymentPlan=null;
+    try{sessionStorage.removeItem("vodiaDeploymentPlan");}catch(_e){}
+    $("approvalBox").classList.add("hidden");
+    $("approvalBox").dataset.planId="";
+    $("approvalBox").dataset.confirmation="";
+    $("planSummary").classList.add("hidden");
+    $("deploymentApproval").value="";
+  }
+
+  function updateFirewallPresetUi(){
+    const dedicated=$("firewallMode").value==="VODIA_DEDICATED";
+    const voice=false; // Sources come from Marketplace recommendations.
+    $("firewallPresetBlock").classList.toggle("hidden",!dedicated);
+    $("voiceCidrBlock").classList.toggle("hidden",!voice);
+    if(oneClickRecommendation?.defaults) renderOneClickRecommendation(oneClickRecommendation);
+    updatePlanButton();
+    reportSize();
+  }
+
+  $("firewallMode")?.addEventListener("change",()=>{invalidateFirewallPlan();applyDeploymentMethodUi();updateFirewallPresetUi();});
+  $("firewallPreset")?.addEventListener("change",()=>{invalidateFirewallPlan();updateFirewallPresetUi();});
+  $("voiceCidr")?.addEventListener("input",()=>{invalidateFirewallPlan();updatePlanButton();});
+  updateFirewallPresetUi();
+  function renderOneClickRecommendation(r){
+    let box=$("oneClickSummary");
+    if(!box){
+      box=document.createElement("div");
+      box.id="oneClickSummary";
+      box.className="summarybox oneclick-summary";
+      $("loadNetwork")?.insertAdjacentElement("afterend",box);
+    }
+    const d=r?.defaults||{};
+    const ami=r?.marketplaceAmi||{};
+    box.textContent=[
+      "ONE-CLICK MARKETPLACE SETTINGS",
+      "Marketplace AMI: "+(ami.imageName||"unverified"),
+      "Regional AMI ID: "+(ami.imageId||"unverified"),
+      "AMI verification: "+(ami.verified?"EXACT VODIA MARKETPLACE AMI":"NOT VERIFIED"),
+      "Instance type: "+(d.instanceType||"unknown")+" · "+(d.instanceTypeSource||""),
+      "VPC: "+(d.vpcId||"unknown"),
+      "Subnet: "+(d.subnetId||"unknown")+(d.availabilityZone?(" · "+d.availabilityZone):""),
+      "Firewall: "+($("firewallMode").value==="EXISTING"
+        ? "existing group "+($("securityGroupSelect").value||d.securityGroupId||"unknown")
+        : "AWS Marketplace published recommendations"+
+          " · dedicated group at deployment · existing group "+(d.securityGroupId||"unknown")+" used for launch DryRun"),
+      "Storage: "+(d.rootVolumeSizeGiB?d.rootVolumeSizeGiB+" GiB AMI default":"Marketplace AMI default"),
+      "Public IP: enabled",
+      "SSH key: "+($("keyPairSelect").value||"none selected; configure machine authentication for SSH")
+    ].filter(Boolean).join("\n");
+    box.classList.remove("hidden");
+  }
+
+  function isV88OneClick(){
+    if(typeof deploymentMethod==="string") return deploymentMethod==="ONE_CLICK_MARKETPLACE";
+    const radio=document.querySelector('input[name="deploymentMethod"]:checked');
+    if(radio) return radio.value==="ONE_CLICK_MARKETPLACE";
+    // The current product flow is Marketplace one-click unless the UI has
+    // explicitly selected another deployment method.
+    return true;
+  }
+
+  function v88PlanReady(){
+    const oneClick=isV88OneClick();
+    return Boolean(
+      currentNetwork &&
+      selectedRegion &&
+      $("pbxName")?.value.trim() &&
+      $("instanceType")?.value &&
+      $("subnetSelect")?.value &&
+      (oneClick || $("securityGroupSelect")?.value)
+    );
+  }
+
+  function updateV88ReviewButton(){
+    const button=$("v88ReviewDeploy");
+    if(!button) return;
+    const ready=v88PlanReady();
+    button.disabled=!ready;
+    button.textContent=currentDeploymentPlan?"Review deployment":"Review & Deploy";
+    button.title=ready
+      ? "Create the read-only deployment plan, then review the exact approval before EC2 launch."
+      : "Enter a PBX name and load the one-click AWS defaults first.";
+  }
+
+  function updatePlanButton(){
+    const ready=v88PlanReady();
+    $("planDeployment").disabled=!ready;
+    if(isV88OneClick()){
+      $("planDeployment").textContent="Review & Deploy";
+      $("planDeployment").title=ready
+        ? "Create the deployment plan. No EC2 instance launches until the approval step."
+        : "Enter a PBX name and load one-click AWS defaults.";
+    }
+    updateV88ReviewButton();
+    debugLog("info","PLAN_GATE",{
+      oneClick:isV88OneClick(),
+      ready,
+      hasNetwork:Boolean(currentNetwork),
+      region:selectedRegion||null,
+      pbxName:$("pbxName")?.value||"",
+      instanceType:$("instanceType")?.value||"",
+      subnet:$("subnetSelect")?.value||"",
+      hiddenSecurityGroup:$("securityGroupSelect")?.value||null
+    });
+  }
+
+  let marketplaceMonitorTimer=null;
+  let marketplaceMonitorGeneration=0;
+  let marketplaceMonitorBusy=false;
+  let currentMonitoredDeployment=null;
+  let marketplaceMonitoredDeployments=[];
+  let currentTerminationPlan=null;
+
+  function ensureMarketplaceDeploymentMonitor(){
+    let box=$("marketplaceDeploymentMonitor");
+    if(box) return box;
+    const summary=$("marketplaceSubscriptionSummary");
+    if(!summary) return null;
+    box=document.createElement("section");
+    box.id="marketplaceDeploymentMonitor";
+    box.className="deployment-monitor hidden";
+    box.innerHTML=`<div class="deployment-monitor-head"><span class="deployment-monitor-title">Live deployment monitor</span><span id="marketplaceMonitorBadge" class="deployment-monitor-badge">Waiting</span></div><div class="deployment-monitor-select"><label for="marketplaceMonitorSelect">Deployment to monitor</label><select id="marketplaceMonitorSelect"></select></div><pre id="marketplaceMonitorOutput" class="deployment-monitor-output"></pre><div class="deployment-monitor-actions"><button id="refreshMarketplaceMonitor" class="secondary" type="button">Refresh machine status</button><button id="planMarketplaceTermination" class="danger-button" type="button">Terminate &amp; release</button><span id="marketplaceMonitorActivity" class="muted"></span></div><div id="marketplaceTerminationBox" class="termination-box hidden"><div id="marketplaceTerminationWarning" class="termination-warning"></div><label for="marketplaceTerminationApproval">Exact approval phrase</label><input id="marketplaceTerminationApproval" autocomplete="off" spellcheck="false"><div class="deployment-monitor-actions"><button id="applyMarketplaceTermination" class="danger-button" type="button">Permanently terminate instance</button><button id="cancelMarketplaceTermination" class="secondary" type="button">Cancel</button></div><div id="marketplaceTerminationMsg" class="msg"></div></div><div class="deployment-monitor-note">AWS machine status and Vodia application readiness are separate. EC2 running does not by itself mean that the PBX web service is ready.</div>`;
+    summary.insertAdjacentElement("afterend",box);
+    $("refreshMarketplaceMonitor").addEventListener("click",()=>refreshMarketplaceDeploymentMonitor(true));
+    $("planMarketplaceTermination").addEventListener("click",planMarketplaceTermination);
+    $("applyMarketplaceTermination").addEventListener("click",applyMarketplaceTermination);
+    $("cancelMarketplaceTermination").addEventListener("click",cancelMarketplaceTermination);
+    $("marketplaceMonitorSelect").addEventListener("change",event=>{
+      const selected=marketplaceMonitoredDeployments.find(item=>
+        (item.region+"|"+item.instanceId)===event.target.value
+      );
+      if(selected) startMarketplaceDeploymentMonitor(selected);
+    });
+    return box;
+  }
+
+  function terminationToolError(result,fallback){
+    if(!result?.isError) return "";
+    return (typeof toolErrorText==="function"?toolErrorText(result):"")||fallback;
+  }
+
+  function cancelMarketplaceTermination(){
+    currentTerminationPlan=null;
+    if($("marketplaceTerminationApproval")) $("marketplaceTerminationApproval").value="";
+    $("marketplaceTerminationBox")?.classList.add("hidden");
+    if($("marketplaceTerminationMsg")) setMsg("marketplaceTerminationMsg","");
+    reportSize();
+  }
+
+  async function planMarketplaceTermination(){
+    const deployment=currentMonitoredDeployment;
+    if(!deployment?.instanceId||!deployment?.region) return;
+    try{
+      $("planMarketplaceTermination").disabled=true;
+      $("planMarketplaceTermination").textContent="Checking…";
+      const raw=await callTool("aws_marketplace_plan_terminate_vodia_pbx",{
+        customerId:customerId(),
+        region:deployment.region,
+        instanceId:deployment.instanceId
+      });
+      const error=terminationToolError(raw,"Termination preflight failed.");
+      if(error) throw new Error(error);
+      const plan=dataFrom(raw);
+      if(!plan?.planId||!plan?.confirmation) throw new Error("Termination planner did not return an approval.");
+      currentTerminationPlan=plan;
+      const deleting=Array.isArray(plan.volumesDeletedOnTermination)?plan.volumesDeletedOnTermination:[];
+      const preserved=Array.isArray(plan.volumesPreservedAfterTermination)?plan.volumesPreservedAfterTermination:[];
+      $("marketplaceTerminationWarning").textContent=[
+        "PERMANENT AND IRREVERSIBLE",
+        "PBX: "+(plan.deployment?.name||deployment.pbxName||"Vodia PBX"),
+        "Instance: "+deployment.instanceId,
+        "Region: "+deployment.region,
+        "Current state: "+(plan.deployment?.state||deployment.instanceState||"unknown"),
+        "EBS volumes deleted on termination: "+(deleting.length?deleting.map(v=>v.volumeId||v.deviceName).join(", "):"none reported"),
+        "EBS volumes preserved: "+(preserved.length?preserved.map(v=>v.volumeId||v.deviceName).join(", "):"none reported"),
+        "The deployment slot is released only after AWS confirms TERMINATED.",
+        "",
+        "Required approval: "+plan.confirmation
+      ].join("\n");
+      $("marketplaceTerminationApproval").value="";
+      $("marketplaceTerminationApproval").placeholder=plan.confirmation;
+      $("marketplaceTerminationBox").classList.remove("hidden");
+      setMsg("marketplaceTerminationMsg","Review the permanent data-loss warning, then enter the exact approval phrase.");
+    }catch(e){
+      currentTerminationPlan=null;
+      $("marketplaceTerminationBox")?.classList.remove("hidden");
+      $("marketplaceTerminationWarning").textContent="Termination preflight failed. No AWS resource was changed.";
+      setMsg("marketplaceTerminationMsg",e.message||String(e));
+    }finally{
+      $("planMarketplaceTermination").disabled=false;
+      $("planMarketplaceTermination").textContent="Terminate instance";
+      reportSize();
+    }
+  }
+
+  async function applyMarketplaceTermination(){
+    if(!currentTerminationPlan?.planId) return;
+    const confirmation=$("marketplaceTerminationApproval").value.trim();
+    if(confirmation!==currentTerminationPlan.confirmation){
+      setMsg("marketplaceTerminationMsg","Enter the exact approval phrase shown above.");
+      return;
+    }
+    try{
+      $("applyMarketplaceTermination").disabled=true;
+      $("applyMarketplaceTermination").textContent="Terminating…";
+      const raw=await callTool("aws_marketplace_apply_terminate_vodia_pbx",{
+        planId:currentTerminationPlan.planId,
+        confirmation
+      });
+      const error=terminationToolError(raw,"Termination request failed.");
+      if(error) throw new Error(error);
+      const result=dataFrom(raw);
+      if(result.instanceId!==currentMonitoredDeployment?.instanceId){
+        throw new Error("Termination result returned a different instance ID; refresh status immediately.");
+      }
+      currentMonitoredDeployment={...currentMonitoredDeployment,instanceState:result.state||"shutting-down"};
+      currentTerminationPlan=null;
+      $("marketplaceTerminationBox").classList.add("hidden");
+      setMsg("marketplaceMsg","Termination requested. Monitoring AWS; the deployment slot remains locked until AWS confirms terminated.");
+      renderMarketplaceDeploymentMonitor({...result,pbxName:currentMonitoredDeployment.pbxName});
+      await refreshMarketplaceDeploymentMonitor(true);
+    }catch(e){
+      setMsg("marketplaceTerminationMsg",e.message||String(e));
+    }finally{
+      $("applyMarketplaceTermination").disabled=false;
+      $("applyMarketplaceTermination").textContent="Permanently terminate instance";
+      reportSize();
+    }
+  }
+
+  function stopMarketplaceDeploymentMonitor(clearDeployment=false){
+    marketplaceMonitorGeneration++;
+    if(marketplaceMonitorTimer){clearTimeout(marketplaceMonitorTimer);marketplaceMonitorTimer=null;}
+    marketplaceMonitorBusy=false;
+    if(clearDeployment) currentMonitoredDeployment=null;
+  }
+
+  function renderMarketplaceDeploymentMonitor(status,error=null){
+    const box=ensureMarketplaceDeploymentMonitor();
+    if(!box) return;
+    box.classList.remove("hidden");
+    const deployment=currentMonitoredDeployment||{};
+    const state=String(status?.state||deployment.instanceState||"unknown").toLowerCase();
+    $("marketplaceMonitorBadge").textContent=error?"Error":state;
+    if($("planMarketplaceTermination")){
+      $("planMarketplaceTermination").disabled=Boolean(error||["shutting-down","terminated"].includes(state));
+      $("planMarketplaceTermination").textContent=state==="shutting-down"?"Termination pending":state==="terminated"?"Instance terminated":"Terminate instance";
+    }
+    const events=Array.isArray(status?.scheduledEvents)?status.scheduledEvents:[];
+    const checked=status?.checkedAt?new Date(status.checkedAt).toLocaleString():new Date().toLocaleString();
+    const lines=[
+      "PBX: "+(status?.pbxName||deployment.pbxName||"Unknown"),
+      "Instance ID: "+(status?.instanceId||deployment.instanceId||"Unknown"),
+      "Region: "+(status?.region||deployment.region||"Unknown"),
+      "EC2 state: "+state,
+      "AWS status checks: "+(status?.statusChecksAvailable
+        ?(status.statusCheckSummary+" · system="+(status.systemStatus||"unknown")+" · instance="+(status.instanceStatus||"unknown"))
+        :(status?.statusChecksError?"Unavailable · "+status.statusChecksError:"Waiting for AWS")),
+      "Instance type: "+(status?.instanceType||"Unknown"),
+      "AMI: "+(status?.imageId||"Unknown"),
+      "AMI name: "+(status?.marketplaceAmi?.imageName||"Unknown"),
+      "Marketplace AMI verified: "+(status?.marketplaceAmiVerified?"YES":"NO"),
+      "PBX access URL: "+(status?.pbxAccessUrl||"waiting for public DNS/IP"),
+      "SSH username: "+(status?.sshUsername||"root"),
+      status?.marketplaceUsageInstructions?("Marketplace access instructions: "+status.marketplaceUsageInstructions):null,
+      "Availability Zone: "+(status?.availabilityZone||"Unknown"),
+      "Public IP: "+(status?.publicIpAddress||"Not assigned"),
+      "Public DNS: "+(status?.publicDnsName||"Not assigned"),
+      "Private IP: "+(status?.privateIpAddress||"Unknown"),
+      "VPC / Subnet: "+[status?.vpcId,status?.subnetId].filter(Boolean).join(" / "),
+      "Security groups: "+((status?.securityGroupIds||[]).join(", ")||"Unknown"),
+      "Marketplace agreement: "+(status?.marketplaceAgreementId||deployment.agreementId||"Unknown"),
+      "Vodia PBX readiness: "+(status?.pbxApplicationReadiness||"NOT_CHECKED"),
+      events.length?("Scheduled AWS events: "+events.map(event=>event.code||event.description).filter(Boolean).join(", ")):"Scheduled AWS events: none",
+      "Last checked: "+checked
+    ];
+    if(error) lines.push("Poll error: "+error);
+    $("marketplaceMonitorOutput").textContent=lines.join("\n");
+    $("marketplaceMonitorActivity").textContent=marketplaceMonitorBusy?"Checking AWS…":(error?"Automatic retry scheduled":"Monitoring while this step is open");
+    reportSize();
+  }
+
+  function marketplaceMonitorDelay(state,error=false){
+    if(error) return 30000;
+    return ["pending","stopping","shutting-down"].includes(String(state||"").toLowerCase())?5000:30000;
+  }
+
+  function scheduleMarketplaceDeploymentMonitor(state,error=false){
+    if(marketplaceMonitorTimer){clearTimeout(marketplaceMonitorTimer);marketplaceMonitorTimer=null;}
+    const terminal=["stopped","terminated"].includes(String(state||"").toLowerCase());
+    if(terminal||currentStep!==2||document.hidden||!currentMonitoredDeployment) return;
+    const generation=marketplaceMonitorGeneration;
+    marketplaceMonitorTimer=setTimeout(()=>{
+      if(generation===marketplaceMonitorGeneration) refreshMarketplaceDeploymentMonitor(false);
+    },marketplaceMonitorDelay(state,error));
+  }
+
+  async function refreshMarketplaceDeploymentMonitor(manual=false){
+    const deployment=currentMonitoredDeployment;
+    if(!deployment?.instanceId||!deployment?.region||marketplaceMonitorBusy) return;
+    const generation=marketplaceMonitorGeneration;
+    marketplaceMonitorBusy=true;
+    if($("refreshMarketplaceMonitor")) $("refreshMarketplaceMonitor").disabled=true;
+    if($("marketplaceMonitorActivity")) $("marketplaceMonitorActivity").textContent="Checking AWS…";
+    try{
+      const status=dataFrom(await callTool("aws_get_vodia_pbx_deployment_status",{
+        customerId:customerId(),
+        region:deployment.region,
+        instanceId:deployment.instanceId
+      }));
+      if(generation!==marketplaceMonitorGeneration) return;
+      if(status.instanceId!==deployment.instanceId) throw new Error("AWS returned a different instance ID; status was rejected.");
+      marketplaceMonitorBusy=false;
+      renderMarketplaceDeploymentMonitor({...status,region:deployment.region});
+      if(status.agreementReleased){
+        setMsg("marketplaceMsg","AWS confirmed the instance is terminated. The EC2 instance is terminated. The Marketplace agreement remains active and reusable.");
+        cancelMarketplaceTermination();
+        await checkMarketplaceSubscription();
+        return;
+      }
+      scheduleMarketplaceDeploymentMonitor(status.state,false);
+    }catch(e){
+      if(generation!==marketplaceMonitorGeneration) return;
+      marketplaceMonitorBusy=false;
+      renderMarketplaceDeploymentMonitor(null,e.message||String(e));
+      scheduleMarketplaceDeploymentMonitor(deployment.instanceState,true);
+    }finally{
+      marketplaceMonitorBusy=false;
+      if($("refreshMarketplaceMonitor")) $("refreshMarketplaceMonitor").disabled=false;
+      if(manual) reportSize();
+    }
+  }
+
+  function startMarketplaceDeploymentMonitor(deployment){
+    if(!deployment?.instanceId||!deployment?.region){
+      stopMarketplaceDeploymentMonitor(true);
+      $("marketplaceDeploymentMonitor")?.classList.add("hidden");
+      return;
+    }
+    const same=currentMonitoredDeployment?.instanceId===deployment.instanceId
+      && currentMonitoredDeployment?.region===deployment.region;
+    currentMonitoredDeployment={...deployment};
+    ensureMarketplaceDeploymentMonitor()?.classList.remove("hidden");
+    if(!same){
+      stopMarketplaceDeploymentMonitor(false);
+      renderMarketplaceDeploymentMonitor({
+        ...deployment,
+        state:deployment.instanceState,
+        pbxApplicationReadiness:"NOT_CHECKED"
+      });
+    }
+    if(currentStep===2&&!document.hidden) refreshMarketplaceDeploymentMonitor(false);
+  }
+
+  function configureMarketplaceDeploymentMonitor(deployments){
+    marketplaceMonitoredDeployments=(deployments||[]).filter(item=>item?.instanceId&&item?.region);
+    if(!marketplaceMonitoredDeployments.length){
+      stopMarketplaceDeploymentMonitor(true);
+      $("marketplaceDeploymentMonitor")?.classList.add("hidden");
+      return;
+    }
+    ensureMarketplaceDeploymentMonitor();
+    const select=$("marketplaceMonitorSelect");
+    const previous=currentMonitoredDeployment
+      ?(currentMonitoredDeployment.region+"|"+currentMonitoredDeployment.instanceId):"";
+    select.innerHTML="";
+    marketplaceMonitoredDeployments.forEach(item=>{
+      const option=document.createElement("option");
+      option.value=item.region+"|"+item.instanceId;
+      option.textContent=[item.pbxName||"Vodia PBX",item.instanceId,item.region,item.instanceState||null].filter(Boolean).join(" · ");
+      select.appendChild(option);
+    });
+    const selected=marketplaceMonitoredDeployments.find(item=>(item.region+"|"+item.instanceId)===previous)
+      || marketplaceMonitoredDeployments[0];
+    select.value=selected.region+"|"+selected.instanceId;
+    startMarketplaceDeploymentMonitor(selected);
+  }
+
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){
+      if(marketplaceMonitorTimer){clearTimeout(marketplaceMonitorTimer);marketplaceMonitorTimer=null;}
+    }else if(currentStep===2&&currentMonitoredDeployment){
+      refreshMarketplaceDeploymentMonitor(false);
+    }
+  });
+
+  function renderMarketplaceSubscription(active,message,subscription=null){
+    currentMarketplaceSubscription=subscription||currentMarketplaceSubscription;
+    const agreements=Array.isArray(currentMarketplaceSubscription?.agreements)
+      ? currentMarketplaceSubscription.agreements : [];
+    const inventory=currentMarketplaceSubscription?.inventory||{};
+    const inventoryInstances=Array.isArray(inventory.instances)?inventory.instances:[];
+    const availableAgreements=agreements.filter(a=>String(a?.status||"ACTIVE").toUpperCase()==="ACTIVE");
+    marketplaceSubscriptionActive=Boolean(active && availableAgreements.length>0);
+
+    const usedCount=agreements.length-availableAgreements.length;
+    $("marketplaceBadge").textContent=!active?"Required":(availableAgreements.length?"Available":"In use");
+
+    // Always allow another Marketplace purchase path when current agreements are already assigned.
+    $("viewMarketplaceOffer").classList.remove("hidden");
+    $("viewMarketplaceOffer").textContent=active?"Review additional licenses":"View plans & subscribe";
+
+    const pickerBox=$("marketplaceAgreementBox");
+    const picker=$("marketplaceAgreementSelect");
+    const previous=picker?.value||"";
+
+    if(picker){
+      picker.innerHTML="";
+      agreements.forEach((agreement,index)=>{
+        const op=document.createElement("option");
+        const id=agreement?.agreementId||agreement?.id||"";
+        const usage=agreement?.deploymentUsage||{status:"RECONCILIATION_NEEDED"};
+        const available=String(agreement?.status||"ACTIVE").toUpperCase()==="ACTIVE";
+        op.value=id;
+        op.disabled=!available;
+        const awsStatus=agreement?.status||"ACTIVE";
+        const usageText=usage.status||"UNKNOWN";
+        const attached=[
+          usage.pbxName||null,
+          usage.instanceId||null,
+          usage.region||null,
+          usage.instanceState||null
+        ].filter(Boolean).join(" · ");
+        op.textContent="Subscription "+(index+1)+" · "+id+" · "+awsStatus+" · "+usageText+(attached?(" · "+attached):"");
+        picker.appendChild(op);
+      });
+
+      if(previous && availableAgreements.some(a=>(a?.agreementId||a?.id)===previous)) picker.value=previous;
+      else if(availableAgreements[0]) picker.value=availableAgreements[0].agreementId||availableAgreements[0].id||"";
+      else picker.value="";
+      picker.disabled=availableAgreements.length===0;
+    }
+    if(pickerBox) pickerBox.classList.toggle("hidden",!active||agreements.length===0);
+
+    const summary=$("marketplaceSubscriptionSummary");
+    if(active||inventoryInstances.length){
+      $("marketplaceOfferBox").classList.add("hidden");
+      $("marketplaceQuoteBox").classList.add("hidden");
+      currentMarketplaceQuote=null;
+
+      const selectedId=picker?.value||null;
+      const lines=[
+        "Vodia AWS Marketplace subscriptions",
+        "AWS account: "+(currentAwsConnection?.account||"Unknown"),
+        "Product: Vodia PBX",
+        "Product ID: "+VODIA_MARKETPLACE_PRODUCT_ID,
+        "AWS status: ACTIVE",
+        "Active agreement(s): "+agreements.length,
+        "ACTIVE agreement(s) selectable: "+availableAgreements.length,
+        "Agreement(s) with existing deployments: "+usedCount,
+        selectedId?("Selected ACTIVE agreement: "+selectedId):"Selected agreement: none available",
+        "",
+        "AWS Vodia PBX inventory",
+        "Live instances found: "+inventoryInstances.length,
+        "Running: "+(inventory.runningInstanceCount??inventoryInstances.filter(row=>row.instanceState==="running").length),
+        "Stopped: "+(inventory.stoppedInstanceCount??inventoryInstances.filter(row=>row.instanceState==="stopped").length),
+        "Regions scanned: "+(inventory.regionsScanned??"Unknown"),
+        "Discovery: AWS Marketplace product code "+(inventory.marketplaceProductCode||"not configured")+" plus Vodia tags",
+        "Last inventory check: "+(inventory.checkedAt?new Date(inventory.checkedAt).toLocaleString():"Unknown")
+      ];
+      if((inventory.duplicateAgreementIds||[]).length){
+        lines.push("Shared Marketplace agreement has multiple active EC2 instances.");
+        lines.push("Shared agreement(s): "+inventory.duplicateAgreementIds.join(", "));
+      }
+      for(const machine of inventoryInstances){
+        lines.push("");
+        lines.push((machine.duplicateAgreement?"SHARED AGREEMENT · ":"")+String(machine.instanceState||"unknown").toUpperCase()+": "+(machine.pbxName||"Vodia PBX"));
+        lines.push("Instance: "+(machine.instanceId||"Unknown"));
+        lines.push("Region / AZ: "+[machine.region,machine.availabilityZone].filter(Boolean).join(" / "));
+        lines.push("Type: "+(machine.instanceType||"Unknown"));
+        lines.push("Public IP: "+(machine.publicIpAddress||"Not assigned"));
+        lines.push("Launch time: "+(machine.launchTime?new Date(machine.launchTime).toLocaleString():"Unknown"));
+        lines.push("Agreement: "+(machine.agreementId||"UNBOUND"));
+        lines.push("Verified by: "+(machine.marketplaceProductCodeVerified?"AWS Marketplace product code":"Vodia MCP tags"));
+        if(machine.duplicateAgreement) lines.push("Deployments using this agreement: "+machine.duplicateCount);
+      }
+      for(const agreement of agreements){
+        const usage=agreement?.deploymentUsage||{};
+        if(usage.status==="AVAILABLE") continue;
+        lines.push("");
+        lines.push("IN USE: "+(agreement.agreementId||agreement.id||"agreement"));
+        if(usage.pbxName) lines.push("PBX: "+usage.pbxName);
+        if(usage.instanceId) lines.push("Instance: "+usage.instanceId);
+        if(usage.region) lines.push("Region: "+usage.region);
+        if(usage.instanceState) lines.push("Instance state: "+usage.instanceState);
+      }
+      summary.textContent=lines.join("\n");
+      summary.classList.remove("hidden");
+    }else{
+      summary.classList.add("hidden");
+      if(pickerBox) pickerBox.classList.add("hidden");
+    }
+
+    const monitoredDeployments=inventoryInstances.length?inventoryInstances:agreements.filter(agreement=>{
+      const usage=agreement?.deploymentUsage||{};
+      return usage.instanceId&&usage.region&&usage.status!=="AVAILABLE";
+    }).map(agreement=>({...(agreement.deploymentUsage||{}),agreementId:agreement.agreementId||agreement.id||null}));
+    if(monitoredDeployments.length){
+      configureMarketplaceDeploymentMonitor(monitoredDeployments);
+    }else{
+      configureMarketplaceDeploymentMonitor([]);
+    }
+
+    setMsg("marketplaceMsg",message||(active
+      ?(availableAgreements.length
+        ?"Choose an ACTIVE Marketplace agreement. Existing Vodia EC2 deployments do not lock the agreement."
+        :"All active agreements have recorded deployments. Review license capacity in AWS, then refresh. Reusing an assigned agreement needs verified Vodia license allocation.")
+      :"No active Vodia agreement was found. Review the live AWS offer and subscribe before deployment."));
+
+    if($("continueMarketplace")) $("continueMarketplace").disabled=!marketplaceSubscriptionActive;
+    updatePlanButton();
+    reportSize();
+  }
+
+  const VODIA_LICENSE_MANAGER_INIT_UI_V79_R4 = true;
+
+  async function initializeMarketplaceLicenseManagerV79R4(){
+    const id=customerId();
+    if(!id) return null;
+    const button=$("initializeMarketplaceLicenseManager");
+    const approved=window.confirm(
+      "Initialize AWS License Manager for this customer account?\n\n"+
+      "This creates only AWSServiceRoleForAWSLicenseManagerRole using the connected customer deployment role. "+
+      "It does not purchase anything, launch EC2, or change the Marketplace agreement."
+    );
+    if(!approved) return null;
+    try{
+      if(button){button.disabled=true;button.textContent="Initializing…";}
+      setMsg("marketplaceMsg","Initializing AWS License Manager…");
+      const raw=await callTool("aws_license_manager_initialize",{
+        customerId:id,
+        productId:VODIA_MARKETPLACE_PRODUCT_ID,
+        confirmation:"INITIALIZE AWS LICENSE MANAGER"
+      });
+      if(raw?.isError) throw new Error(toolErrorText(raw)||"License Manager initialization failed.");
+      const data=dataFrom(raw);
+      if(data?.licenseManagerReady){
+        setMsg("marketplaceMsg","AWS License Manager initialized. Refreshing subscription and license evidence…");
+      }else{
+        setMsg("marketplaceMsg","AWS accepted the License Manager initialization. The service-linked role may still be propagating.");
+      }
+      await checkMarketplaceSubscription();
+      return data;
+    }catch(e){
+      setMsg("marketplaceMsg",e?.message||String(e));
+      return null;
+    }finally{
+      if(button){button.disabled=false;button.textContent="Initialize License Manager";}
+      reportSize();
+    }
+  }
+
+  async function checkMarketplaceSubscription(){
+    const id=customerId();
+    if(!id) return false;
+    if($("checkMarketplace").disabled) return false;
+    marketplaceSubscriptionActive=false;
+    currentMarketplaceSubscription=null;
+    currentDeploymentPlan=null;
+    $("applyDeployment").disabled=true;
+    $("deploymentApproval").value="";
+    $("approvalBox").dataset.planId="";
+    $("approvalBox").dataset.confirmation="";
+    $("approvalBox").classList.add("hidden");
+    try{sessionStorage.removeItem("vodiaDeploymentPlan");}catch(_e){}
+    $("continueMarketplace").disabled=true;
+    $("refreshMarketplaceLicensesV76").disabled=true;
+    renderLicenseEvidenceV76(null);
+    updatePlanButton();
+    try{
+      $("checkMarketplace").disabled=true;
+      $("checkMarketplace").textContent="Checking…";
+      $("marketplaceBadge").textContent="Checking…";
+      const r=dataFrom(await callTool("aws_marketplace_check_subscription",{
+        customerId:id,
+        productId:VODIA_MARKETPLACE_PRODUCT_ID
+      }));
+      if(customerId()!==id) return false;
+      renderMarketplaceSubscription(Boolean(r.active),null,r);
+      const lmInitNeeded=Array.isArray(r?.licenseEvidence?.errors)
+        && r.licenseEvidence.errors.some(e=>/service role not found/i.test(String(e)));
+      $("initializeMarketplaceLicenseManager")?.classList.toggle("hidden",!lmInitNeeded);
+      renderLicenseEvidenceV76(r);
+      return Boolean(r.active && (r.agreements?.length??0)>0);
+    }catch(e){
+      marketplaceSubscriptionActive=false;
+      $("marketplaceBadge").textContent="Error";
+      $("viewMarketplaceOffer").classList.remove("hidden");
+      showMarketplaceFailureV76(e.message); setMsg("marketplaceMsg",e.message);
+      updatePlanButton();
+      return false;
+    }finally{
+      $("checkMarketplace").disabled=false;
+      $("refreshMarketplaceLicensesV76").disabled=false;
+      $("checkMarketplace").textContent="Check subscription";
+      reportSize();
+    }
+  }
+
+  function renderMarketplacePlan(){
+    const index=Number($("marketplacePlanSelect").value);
+    const plan=currentMarketplaceOffer?.plans?.[index];
+    if(!plan){ setMsg("marketplacePlanDetails","Select a plan."); return; }
+    $("marketplacePlanDetails").textContent=[
+      "Plan: "+(plan.displayName||plan.dimensionKey),
+      "Price: "+marketplacePrice(plan),
+      plan.selector?.value?("Term: "+plan.selector.value):null,
+      plan.description||null
+    ].filter(Boolean).join("\n");
+  }
+
+  function renderMarketplaceOffer(offer){
+    currentMarketplaceOffer=offer;
+    currentMarketplaceQuote=null;
+    $("marketplaceQuoteBox").classList.add("hidden");
+    const seller=offer?.seller?.displayName||offer?.seller?.sellerProfileId||marketplaceText(offer?.seller);
+    $("marketplaceOfferSummary").textContent=[
+      "Product: Vodia PBX",
+      "Seller: "+seller,
+      "Pricing model: "+marketplaceText(offer?.pricingModel),
+      "AWS Offer ID: "+(offer?.offerId||"Unavailable"),
+      offer?.refundPolicy?("Refund policy: "+marketplaceText(offer.refundPolicy)):null
+    ].filter(Boolean).join("\n");
+
+    const offers=Array.isArray(offer?.availableOffers)?offer.availableOffers:[];
+    const offerField=$("marketplaceOfferField");
+    const offerSelect=$("marketplaceOfferSelect");
+    offerSelect.innerHTML="";
+    offers.forEach(row=>{
+      const op=document.createElement("option");
+      op.value=row.offerId;
+      const badges=(row.badges||[]).map(x=>x.displayName||x.badgeType).filter(Boolean);
+      op.textContent=(row.offerName||row.purchaseOptionName||row.offerId)+(badges.length?(" — "+badges.join(" · ")):"");
+      offerSelect.appendChild(op);
+    });
+    if(offer?.offerId) offerSelect.value=offer.offerId;
+    offerField.classList.toggle("hidden",offers.length<=1);
+
+    const plans=Array.isArray(offer?.plans)?offer.plans:[];
+    const planSelect=$("marketplacePlanSelect");
+    planSelect.innerHTML="";
+    plans.forEach((plan,index)=>{
+      const op=document.createElement("option");
+      op.value=String(index);
+      op.textContent=(plan.displayName||plan.dimensionKey)+" — "+marketplacePrice(plan)+(plan.selector?.value?(" — "+plan.selector.value):"");
+      planSelect.appendChild(op);
+    });
+    planSelect.disabled=plans.length===0;
+    $("prepareMarketplaceQuote").disabled=plans.length===0;
+    $("marketplaceAutoRenew").checked=false;
+    $("marketplaceAutoRenew").disabled=!offer?.autoRenewAvailable;
+    renderMarketplacePlan();
+
+    const legal=$("marketplaceLegal");
+    legal.innerHTML="";
+    (offer?.legalDocuments||[]).forEach((doc,index)=>{
+      if(!doc?.url) return;
+      const a=document.createElement("a");
+      a.href=doc.url;
+      a.target="_blank";
+      a.rel="noopener noreferrer";
+      a.textContent=doc.type||("Legal document "+(index+1));
+      legal.appendChild(a);
+    });
+    $("marketplaceOfferBox").classList.remove("hidden");
+    setMsg("marketplaceMsg",plans.length
+      ?"Live pricing and terms loaded from AWS Marketplace. Select a plan and prepare a quote before accepting anything."
+      :"AWS returned the offer, but no purchasable Vodia plans were found for this account.");
+    reportSize();
+  }
+
+  async function loadMarketplaceOffer(offerId){
+    const id=customerId();
+    if(!id) return;
+    try{
+      $("viewMarketplaceOffer").disabled=true;
+      $("viewMarketplaceOffer").textContent="Loading offer…";
+      setMsg("marketplaceMsg","Loading buyer-specific Vodia pricing and legal terms from AWS Marketplace…");
+      const args={customerId:id,productId:VODIA_MARKETPLACE_PRODUCT_ID};
+      if(offerId) args.offerId=offerId;
+      const r=dataFrom(await callTool("aws_marketplace_present_vodia_offer",args));
+      if(!r.offer?.offerId) throw new Error("AWS Marketplace did not return an available Vodia offer for this account.");
+      renderMarketplaceOffer(r.offer);
+    }catch(e){
+      $("marketplaceOfferBox").classList.add("hidden");
+      showMarketplaceFailureV76(e.message); setMsg("marketplaceMsg",e.message);
+    }finally{
+      $("viewMarketplaceOffer").disabled=false;
+      $("viewMarketplaceOffer").textContent=currentMarketplaceSubscription?.active?"Review additional licenses":"View plans & subscribe";
+      reportSize();
+    }
+  }
+
+  $("marketplaceAgreementSelect").addEventListener("change",()=>{
+    renderMarketplaceSubscription(Boolean(currentMarketplaceSubscription?.active),null,currentMarketplaceSubscription);
+    if(!$("pbxName").value.trim()){
+      setMsg("deployMsg","Subscription selected. Enter a unique PBX deployment name before validating the EC2 plan.");
+    }
+  });
+  // VODIA_MARKETPLACE_FEEDBACK_V76
+  // VODIA_MARKETPLACE_AMEND_UI_V77
+  const marketplaceToolsV76 = new Set([
+    "aws_marketplace_present_vodia_offer", "aws_marketplace_prepare_vodia_purchase",
+    "aws_marketplace_accept_vodia_purchase", "aws_marketplace_check_subscription"
+  ]);
+  function marketplaceResultErrorV76(result) {
+    const candidates = [result, result?.structuredContent];
+    const texts = (result?.content || []).filter(x=>x?.type === "text").map(x=>x.text);
+    for (const text of texts) { try { candidates.push(JSON.parse(text)); } catch {} }
+    for (const item of [...candidates]) {
+      if (item?.data) candidates.push(item.data);
+      if (item?.result) candidates.push(item.result);
+    }
+    const failed = candidates.find(x=>x && (x.isError === true || x.ok === false || x.success === false || x.error || x.status === "error" || x.status === "failed"));
+    if (!failed) return "";
+    for (const item of [failed, ...candidates]) {
+      const msg = item?.error?.message || (typeof item?.error === "string" ? item.error : null) || item?.message;
+      if (msg) return String(msg);
+    }
+    return texts.join("\n") || "AWS Marketplace request failed without error details.";
+  }
+  function clearMarketplaceQuoteV76() {
+    currentMarketplaceQuote = null;
+    $("marketplaceApproval").value = "";
+    $("acceptMarketplaceQuote").disabled = true;
+    $("marketplaceQuoteBox").classList.add("hidden");
+  }
+  function showMarketplaceFailureV76(message) {
+    const node = $("marketplaceErrorV76");
+    node.textContent = String(message || "AWS Marketplace request failed.");
+    node.classList.remove("hidden");
+    // Place feedback beside the quote button, independently of the step-level message.
+    node.scrollIntoView?.({block:"nearest"});
+    reportSize();
+  }
+  function renderLicenseEvidenceV76(subscription) {
+    const evidence = subscription?.licenseEvidence;
+    const lines = ["License check: " + (evidence?.status || "UNKNOWN"),
+      "Checked: " + (evidence?.checkedAt || "Not completed")];
+    for (const license of evidence?.licenses || []) {
+      lines.push("", "License: " + license.licenseArn, "SKU: " + license.productSKU,
+        "Status: " + license.status + " / " + (license.receivedStatus || "unknown"));
+      for (const unit of license.entitlements || []) {
+        const usage = license.usage?.find(x=>x.Name === unit.Name && x.Unit === unit.Unit);
+        lines.push(unit.Name + " (" + unit.Unit + "): purchased " + (unit.MaxCount ?? unit.Value ?? "unknown") +
+          "; consumed " + (usage?.ConsumedValue ?? "unknown"));
+      }
+    }
+    for (const error of evidence?.errors || []) lines.push("Read failed: " + error);
+    lines.push("", evidence?.explanation || "Capacity is unverified. Refresh before deployment.");
+    $("marketplaceLicenseEvidenceV76").textContent = lines.join("\n");
+  }
+  $("refreshMarketplaceLicensesV76").addEventListener("click",()=>checkMarketplaceSubscription());
+  ["marketplacePlanSelect", "marketplaceQuantity", "marketplaceAutoRenew", "marketplaceOfferSelect"].forEach(id=>{
+    $(id).addEventListener("change",clearMarketplaceQuoteV76);
+    $(id).addEventListener("input",clearMarketplaceQuoteV76);
+  });
+
+  $("checkMarketplace").addEventListener("click",checkMarketplaceSubscription);
+  $("initializeMarketplaceLicenseManager").addEventListener("click",initializeMarketplaceLicenseManagerV79R4);
+  $("viewMarketplaceOffer").addEventListener("click",()=>{
+    creatingNewMarketplaceSubscription=Boolean(currentMarketplaceSubscription?.active);
+    loadMarketplaceOffer();
+  });
+  $("marketplaceOfferSelect").addEventListener("change",()=>loadMarketplaceOffer($("marketplaceOfferSelect").value));
+  $("marketplacePlanSelect").addEventListener("change",renderMarketplacePlan);
+
+  $("prepareMarketplaceQuote").addEventListener("click",async()=>{
+    if($("prepareMarketplaceQuote").disabled) return;
+    clearMarketplaceQuoteV76();
+    $("marketplaceErrorV76").classList.add("hidden");
+    const id=customerId();
+    const index=Number($("marketplacePlanSelect").value);
+    const plan=currentMarketplaceOffer?.plans?.[index];
+    const quantity=Number($("marketplaceQuantity").value||1);
+    if(!id||!plan){setMsg("marketplaceMsg","Select a Vodia Marketplace plan first.");return}
+    if(!Number.isInteger(quantity)||quantity<1){setMsg("marketplaceMsg","Quantity must be a whole number of at least 1.");return}
+    const selectionAtRequest=JSON.stringify([currentMarketplaceOffer?.offerId,
+      $("marketplacePlanSelect").value,$("marketplaceQuantity").value,$("marketplaceAutoRenew").checked]);
+    try{
+      $("prepareMarketplaceQuote").disabled=true;
+      $("prepareMarketplaceQuote").textContent="Preparing quote…";
+      setMsg("marketplaceMsg","Asking AWS to calculate the selected agreement charges and estimated taxes…");
+      const r=dataFrom(await callTool("aws_marketplace_prepare_vodia_purchase",{
+        customerId:id,
+        productId:VODIA_MARKETPLACE_PRODUCT_ID,
+        offerId:currentMarketplaceOffer.offerId,
+        sourceAgreementId:(currentMarketplaceSubscription?.agreements?.length===1
+          ? currentMarketplaceSubscription.agreements[0].agreementId : undefined),
+        dimensionKey:plan.dimensionKey,
+        quantity,
+        selectorValue:plan.selector?.value||undefined,
+        autoRenew:Boolean(currentMarketplaceOffer.autoRenewAvailable && $("marketplaceAutoRenew").checked)
+      }));
+      if(!r.agreementRequestId||!r.confirmation) throw new Error("AWS did not return a complete Marketplace quote.");
+      if(customerId()!==id) throw new Error("Customer changed. Prepare a fresh quote for the selected customer.");
+      if(selectionAtRequest!==JSON.stringify([currentMarketplaceOffer?.offerId,
+        $("marketplacePlanSelect").value,$("marketplaceQuantity").value,$("marketplaceAutoRenew").checked])) {
+        throw new Error("Purchase selection changed. Prepare a fresh quote before accepting.");
+      }
+      currentMarketplaceQuote=r;
+      const charge=r.chargeSummary||{};
+      const currency=charge.currencyCode||r.selectedPlan?.currencyCode||"USD";
+      const expected=(charge.expectedCharges||[]).map(x=>
+        "Expected charge ("+(x.timing||"timing unavailable")+"): "+currency+" "+(x.amount??"usage based")
+      );
+      const change=r.quantityChange||{};
+      const itemized=(charge.itemizedCharges||[]).map(x=>
+        "AWS itemized change: "+(x.dimensionKey||"dimension")+" "+(x.oldQuantity??"?")+" → "+(x.newQuantity??"?")+
+        "; incremental charge "+currency+" "+(x.incrementalChargeAmount??"AWS calculated")
+      );
+      $("marketplaceQuoteSummary").textContent=[
+        r.intent==="AMEND"?"AWS amendment quote prepared — not yet accepted":"AWS new-subscription quote prepared — not yet accepted",
+        r.sourceAgreementId?("Agreement being amended: "+r.sourceAgreementId):null,
+        "Plan: "+(r.selectedPlan?.displayName||plan.displayName||plan.dimensionKey),
+        r.intent==="AMEND"?("License units being added: "+(change.additionalQuantity??quantity)):("Quantity: "+quantity),
+        r.intent==="AMEND"?("Selected plan quantity: "+(change.oldQuantity??"?")+" → "+(change.newQuantity??"?")):null,
+        r.intent==="AMEND"?"This adds entitlement; it does not remove or replace another purchased plan.":null,
+        "Agreement value before tax: "+currency+" "+(charge.newAgreementValue??"usage based"),
+        charge.newAgreementValueAfterTax!==undefined?("Agreement value after tax: "+currency+" "+charge.newAgreementValueAfterTax):null,
+        charge.estimatedTaxes?.totalAmount!==undefined?("Estimated taxes: "+currency+" "+charge.estimatedTaxes.totalAmount):null,
+        ...itemized,
+        ...expected,
+        r.intent==="AMEND"?"Auto-renew: unchanged by this amendment":("Auto-renew: "+(r.selectedPlan?.autoRenew?"Enabled":"Disabled")),
+        "Quote expires: "+r.expiresAt,
+        "",
+        "Required approval: "+r.confirmation
+      ].filter(x=>x!==null).join("\n");
+      $("marketplaceApproval").value="";
+      $("marketplaceApproval").placeholder=r.confirmation;
+      $("acceptMarketplaceQuote").disabled=true;
+      $("acceptMarketplaceQuote").textContent=r.intent==="AMEND"?"Accept license amendment":"Accept subscription";
+      $("marketplaceQuoteBox").classList.remove("hidden");
+      setMsg("marketplaceMsg",r.intent==="AMEND"
+        ?"Review the AWS amendment quote. Existing licenses remain purchased; only the selected quantity is added after exact approval."
+        :"Review the AWS-calculated quote. The subscription is created only after the exact approval is entered.");
+    }catch(e){
+      currentMarketplaceQuote=null;
+      $("marketplaceQuoteBox").classList.add("hidden");
+      clearMarketplaceQuoteV76();
+      showMarketplaceFailureV76(e.message); setMsg("marketplaceMsg",e.message);
+    }finally{
+      $("prepareMarketplaceQuote").disabled=false;
+      $("prepareMarketplaceQuote").textContent="Prepare AWS quote";
+      reportSize();
+    }
+  });
+
+  $("marketplaceApproval").addEventListener("input",()=>{
+    $("acceptMarketplaceQuote").disabled=$("marketplaceApproval").value.trim()!==currentMarketplaceQuote?.confirmation;
+  });
+
+  $("acceptMarketplaceQuote").addEventListener("click",async()=>{
+    const confirmation=$("marketplaceApproval").value.trim();
+    if(!currentMarketplaceQuote?.agreementRequestId || confirmation!==currentMarketplaceQuote.confirmation){
+      setMsg("marketplaceMsg","Enter the exact approval shown in the AWS quote.");
+      return;
+    }
+    try{
+      $("acceptMarketplaceQuote").disabled=true;
+      $("acceptMarketplaceQuote").textContent="Accepting…";
+      setMsg("marketplaceMsg","Accepting the explicitly approved AWS Marketplace agreement…");
+      const r=dataFrom(await callTool("aws_marketplace_accept_vodia_purchase",{
+        agreementRequestId:currentMarketplaceQuote.agreementRequestId,
+        confirmation
+      }));
+      if(!r.agreementId) throw new Error("AWS did not confirm the Marketplace agreement acceptance.");
+      currentMarketplaceQuote=null;
+      $("marketplaceApproval").value="";
+      const active=r.subscriptionActive || await checkMarketplaceSubscription();
+      if(active){
+        await checkMarketplaceSubscription();
+        if($("marketplaceAgreementSelect") && r.agreementId){
+          const exists=[...$("marketplaceAgreementSelect").options].some(o=>o.value===r.agreementId);
+          if(exists) $("marketplaceAgreementSelect").value=r.agreementId;
+        }
+        if(r.intent==="AMEND"){
+          setMsg("marketplaceMsg","AWS accepted the license amendment for "+r.agreementId+". Refresh licenses after propagation. Deployment remains locked until entitlement allocation is verified.");
+        }else{
+          renderMarketplaceSubscription(true,
+            "New Vodia Marketplace subscription is active. Now name the PBX deployment.",
+            currentMarketplaceSubscription);
+          promptForPbxDeploymentName(r.agreementId);
+        }
+        creatingNewMarketplaceSubscription=false;
+      }else{
+        $("marketplaceBadge").textContent="Activating";
+        setMsg("marketplaceMsg","AWS accepted agreement "+r.agreementId+". Activation is still propagating; press Check subscription in a moment.");
+      }
+    }catch(e){
+      showMarketplaceFailureV76(e.message); setMsg("marketplaceMsg",e.message);
+    }finally{
+      $("acceptMarketplaceQuote").textContent="Accept AWS quote";
+      $("acceptMarketplaceQuote").disabled=true;
+      reportSize();
+    }
+  });
+
+  async function advanceToAwsStep(){
+    if(!currentAwsConnection?.configured) return;
+    setStep(2);
+    await checkMarketplaceSubscription();
+  }
+
+  async function loadDeploymentRegions(){
+    const id=customerId();
+    if(!id || !currentAwsConnection?.configured) return;
+    try{
+      $("loadRegions").disabled=true;
+      $("loadRegions").textContent="Loading…";
+      setMsg("regionMsg","Loading available EC2 regions…");
+      const r=dataFrom(await callTool("aws_list_deployment_regions",{customerId:id}));
+      const regions=Array.isArray(r.regions)?r.regions:[];
+      const sel=$("regionSelect");
+      sel.innerHTML='<option value="">Select region…</option>';
+      regions
+        .filter(x=>x?.regionName)
+        .sort((a,b)=>String(a.regionName).localeCompare(String(b.regionName)))
+        .forEach(x=>{
+          const op=document.createElement("option");
+          op.value=x.regionName;
+          op.textContent=x.regionName;
+          sel.appendChild(op);
+        });
+      sel.disabled=regions.length===0;
+      if(regions.length===1){
+        sel.value=regions[0].regionName;
+        selectedRegion=regions[0].regionName;
+        $("continueDeploy").disabled=false;
+      }
+      setMsg("regionMsg",regions.length?("Found "+regions.length+" available region(s)."):"No deployment regions were returned.");
+    }catch(e){
+      setMsg("regionMsg",e.message);
+    }finally{
+      $("loadRegions").disabled=false;
+      $("loadRegions").textContent="Load regions";
+      reportSize();
+    }
+  }
+
+  $("continueAws").addEventListener("click",advanceToAwsStep);
+  $("backMarketplaceToCustomer").addEventListener("click",()=>setStep(1));
+  ["deploymentMethodManaged","deploymentMethodOneClick"].forEach(id=>{
+    $(id)?.addEventListener("change",()=>{
+      deploymentMethod=selectedDeploymentMethod();
+      oneClickRecommendation=null;
+      currentNetwork=null;
+      currentDeploymentPlan=null;
+      $("oneClickSummary")?.classList.add("hidden");
+      applyDeploymentMethodUi();
+      updatePlanButton();
+    });
+  });
+
+  $("continueMarketplace").addEventListener("click",async()=>{
+    if(!marketplaceSubscriptionActive) return;
+    deploymentMethod=selectedDeploymentMethod();
+    setStep(3);
+    applyDeploymentMethodUi();
+    await loadDeploymentRegions();
+  });
+  $("backToConfigure").addEventListener("click",()=>setStep(3));
+
+  $("loadRegions").addEventListener("click",loadDeploymentRegions);
+
+  $("regionSelect").addEventListener("change",()=>{
+    selectedRegion=$("regionSelect").value;
+    $("continueDeploy").disabled=!selectedRegion;
+    currentNetwork=null;
+    currentDeploymentPlan=null;
+    updatePlanButton();
+    reportSize();
+  });
+
+  $("backToCustomer").addEventListener("click",()=>setStep(2));
+
+  $("continueDeploy").addEventListener("click",()=>{
+    selectedRegion=$("regionSelect").value;
+    if(!selectedRegion) return;
+    setStep(3);
+    $("loadNetwork").click();
+  });
+
+  $("backToAws").addEventListener("click",()=>setStep(2));
+  $("v88ReviewDeploy")?.addEventListener("click",()=>{
+    debugLog("info","V88_REVIEW_CLICK",{
+      ready:v88PlanReady(),
+      hasNetwork:Boolean(currentNetwork),
+      region:selectedRegion||null,
+      pbxName:$("pbxName")?.value||""
+    });
+    updatePlanButton();
+    if(!$("planDeployment").disabled) $("planDeployment").click();
+  });
+
+
+  function fillSelect(id,rows,valueKey,labelFn,emptyLabel){
+    const sel=$(id);
+    sel.innerHTML='<option value="">'+emptyLabel+'</option>';
+    rows.forEach(row=>{
+      const op=document.createElement("option");
+      op.value=row[valueKey]||"";
+      op.textContent=labelFn(row);
+      sel.appendChild(op);
+    });
+    sel.disabled=rows.length===0;
+  }
+
+  function filterNetworkForVpc(){
+    if(!currentNetwork) return;
+    const vpcId=$("vpcSelect").value;
+    const subnets=(currentNetwork.subnets||[]).filter(x=>!vpcId||x.vpcId===vpcId);
+    const groups=(currentNetwork.securityGroups||[]).filter(x=>!vpcId||x.vpcId===vpcId);
+    fillSelect("subnetSelect",subnets,"subnetId",x=>x.subnetId+" · "+(x.availabilityZone||"")+" · "+(x.cidrBlock||""),"Select subnet…");
+    fillSelect("securityGroupSelect",groups,"groupId",x=>x.groupName+" · "+x.groupId,"Select security group…");
+    const publicSubnet=subnets.find(x=>x.mapPublicIpOnLaunch) || subnets[0];
+    if(publicSubnet) $("subnetSelect").value=publicSubnet.subnetId;
+    const defaultGroup=groups.find(x=>x.groupName==="default") || groups[0];
+    if(defaultGroup) $("securityGroupSelect").value=defaultGroup.groupId;
+    updatePlanButton();
+  }
+
+  $("vpcSelect").addEventListener("change",filterNetworkForVpc);
+
+  ["pbxName","instanceType","subnetSelect","securityGroupSelect","regionSelect"].forEach(id=>{
+    $(id)?.addEventListener("input",updatePlanButton);
+    $(id)?.addEventListener("change",updatePlanButton);
+  });
+
+
+  async function handleLoadNetworkClickV74(ev){
+    const id=customerId();
+    const btn=ev?.currentTarget||$("loadNetwork");
+    const requestedRegion=String($("regionSelect")?.value||selectedRegion||"").trim();
+    if(requestedRegion) selectedRegion=requestedRegion;
+    if(!id || !requestedRegion){
+      debugLog("error","LOAD_NETWORK_BLOCKED",{customerId:id||null,region:requestedRegion||null});
+      setMsg("deployMsg","Select a customer and deployment region first.");
+      return;
+    }
+    if(btn?.disabled){
+      debugLog("info","LOAD_NETWORK_DUPLICATE_IGNORED",{region:requestedRegion});
+      return;
+    }
+    debugLog("info","LOAD_NETWORK_CLICK",{
+      deploymentMethod:typeof deploymentMethod==="string"?deploymentMethod:"UNKNOWN",
+      customerId:id||null,
+      region:requestedRegion||null,
+      buttonDisabled:Boolean($("loadNetwork")?.disabled)
+    });
+    try{
+      $("loadNetwork").disabled=true;
+      $("loadNetwork").textContent="Loading…";
+      setMsg("deployMsg","Loading VPCs, subnets, security groups, and key pairs…");
+      const oneClick=deploymentMethod==="ONE_CLICK_MARKETPLACE";
+      let r;
+      if(oneClick){
+        setMsg("deployMsg","Resolving exact Vodia Marketplace AMI and preparing one-click AWS settings…");
+        const raw=await callTool("aws_marketplace_prepare_vodia_one_click",{
+          customerId:id,
+          productId:VODIA_MARKETPLACE_PRODUCT_ID,
+          agreementId:$("marketplaceAgreementSelect")?.value||undefined,
+          region:requestedRegion
+        });
+        if(raw?.isError) throw new Error(toolErrorText(raw)||"One-click preparation failed.");
+        oneClickRecommendation=dataFrom(raw);
+        r=oneClickRecommendation.network||{};
+      }else{
+      r=dataFrom(await callTool("aws_discover_deployment_network",{customerId:id,region:selectedRegion})); 
+      }
+      currentNetwork=r;
+      updatePlanButton();
+      const vpcs=Array.isArray(r.vpcs)?r.vpcs:[];
+      fillSelect("vpcSelect",vpcs,"vpcId",x=>x.vpcId+" · "+(x.cidrBlock||"")+(x.isDefault?" · default":""),"Select VPC…");
+      const preferred=vpcs.find(x=>x.isDefault)||vpcs[0];
+      if(preferred) $("vpcSelect").value=preferred.vpcId;
+      filterNetworkForVpc();
+      const keys=Array.isArray(r.keyPairs)?r.keyPairs:[];
+      fillSelect("keyPairSelect",keys,"keyName",x=>x.keyName,"No key pair");
+      $("keyPairSelect").disabled=false;
+      let types=Array.isArray(r.instanceTypes)?r.instanceTypes:[];
+      if(!types.length){
+        types=[
+          {instanceType:"t3.micro",vcpus:2,memoryMiB:1024,freePlanEligible:true},
+          {instanceType:"t3.small",vcpus:2,memoryMiB:2048,freePlanEligible:true},
+          {instanceType:"t3.medium",vcpus:2,memoryMiB:4096,recommended:true},
+          {instanceType:"t3.large",vcpus:2,memoryMiB:8192}
+        ];
+      }
+      fillSelect("instanceType",types,"instanceType",x=>{
+        const flags=[];
+        if(x.freePlanEligible) flags.push("Free-plan eligible");
+        if(x.recommended) flags.push("Recommended");
+        const memory=x.memoryMiB?((x.memoryMiB/1024).toLocaleString()+" GiB RAM"):"";
+        const specs=[x.vcpus?(x.vcpus+" vCPU"):"",memory].filter(Boolean).join(" · ");
+        return x.instanceType+(flags.length?(" — "+flags.join(" · ")):"")+(specs?(" — "+specs):"");
+      },"Select instance type…");
+      const defaultType=types.find(x=>x.recommended)||types.find(x=>x.instanceType==="t3.medium")||types[0];
+      if(defaultType) $("instanceType").value=defaultType.instanceType;
+            const warning=r.instanceTypesWarning?" Instance types could not be verified for this region; the deployment DryRun will validate your choice.":"";
+      if(deploymentMethod==="ONE_CLICK_MARKETPLACE" && oneClickRecommendation?.defaults){
+        const d=oneClickRecommendation.defaults;
+        if(d.vpcId) $("vpcSelect").value=d.vpcId;
+        filterNetworkForVpc();
+        if(d.subnetId) $("subnetSelect").value=d.subnetId;
+        if(d.securityGroupId) $("securityGroupSelect").value=d.securityGroupId;
+        if(d.instanceType){
+          if(!Array.from($("instanceType").options).some(op=>op.value===d.instanceType)){
+            const op=document.createElement("option");
+            op.value=d.instanceType;
+            op.textContent=d.instanceType+" — Vendor recommended";
+            $("instanceType").appendChild(op);
+          }
+          $("instanceType").value=d.instanceType;
+        }
+        $("keyPairSelect").value="";
+        if(d.rootVolumeSizeGiB) $("storageGiB").value=String(d.rootVolumeSizeGiB);
+        renderOneClickRecommendation(oneClickRecommendation);
+        setMsg("deployMsg","One-click settings prepared from the exact Vodia Marketplace AMI, Marketplace recommendation, and customer AWS defaults. Review the summary, then validate the plan.");
+      }else{
+        setMsg("deployMsg","AWS network and instance types loaded. Review the selections before creating the deployment plan."+warning);
+      }
+      applyDeploymentMethodUi();
+      updatePlanButton();
+    }catch(e){
+      debugLog("error","LOAD_NETWORK_ERROR",{message:e?.message||String(e),stack:e?.stack||null,deploymentMethod:typeof deploymentMethod==="string"?deploymentMethod:"UNKNOWN",region:requestedRegion||null});
+      currentNetwork=null;
+      updatePlanButton();
+      setMsg("deployMsg",e.message);
+    }finally{
+      $("loadNetwork").disabled=false;
+      $("loadNetwork").textContent=(typeof deploymentMethod==="string" && deploymentMethod==="ONE_CLICK_MARKETPLACE")
+        ?(currentNetwork?"Re-prepare one-click settings":"Prepare one-click settings")
+        :(currentNetwork?"Reload EC2 options":"Load EC2 options");
+      reportSize();
+    }
+  
+  }
+
+  $("loadNetwork").onclick=handleLoadNetworkClickV74;
+
+  $("planDeployment").addEventListener("click",async()=>{
+    setV86OneClickDefaults();
+    const message=$("deployMsg");
+    $("planDeployment")?.parentElement?.insertAdjacentElement("beforebegin",message);
+    debugLog("info","PLAN_CLICK_LAUNCH_FIX2",{oneClick:isV88OneClick()});
+    const id=customerId();
+    const name=$("pbxName").value.trim();
+    const instanceType=$("instanceType").value.trim();
+    const subnetId=$("subnetSelect").value;
+    const securityGroupId=$("securityGroupSelect").value;
+    const oneClickV88=isV88OneClick();
+    const keyName=$("keyPairSelect").value;
+    const oneClick=deploymentMethod==="ONE_CLICK_MARKETPLACE";
+    const storageGiB=oneClick?null:Number($("storageGiB").value||20);
+    if(!name){
+      setMsg("deployMsg","Enter a unique PBX deployment name. The Marketplace subscription and PBX name are separate.");
+      $("pbxName").focus();
+      return;
+    }
+    if(!id||!selectedRegion||!instanceType||!subnetId||!securityGroupId){
+      setMsg("deployMsg",oneClickV88
+        ?"Enter a PBX name and load the one-click AWS defaults."
+        :"Complete the region, instance type, subnet, and security-group fields.");
+      updatePlanButton();
+      return;
+    }
+    const requestedFirewallRevision=firewallRevision;
+    debugLog("info","PLAN_CLICK_V88",{
+      oneClick:oneClickV88,
+      customerId:id,
+      region:selectedRegion,
+      pbxName:name,
+      instanceType,
+      subnetId
+    });
+    try{
+      $("planDeployment").disabled=true;
+      $("planDeployment").textContent="Validating…";
+      setMsg("deployMsg","Checking Vodia Marketplace subscription and running an EC2 DryRun…");
+      const subscription=dataFrom(await callTool("aws_marketplace_check_subscription",{
+        customerId:id,
+        productId:VODIA_MARKETPLACE_PRODUCT_ID
+      }));
+      if(!subscription.active){
+        renderMarketplaceSubscription(false);
+        $("viewMarketplaceOffer").focus();
+        throw new Error("Choose View plans & subscribe above to activate the required Vodia AWS Marketplace agreement.");
+      }
+      renderMarketplaceSubscription(true);
+      const rawPlanResult=await callTool("aws_marketplace_plan_vodia_pbx_deployment",{
+        customerId:id,
+        productId:VODIA_MARKETPLACE_PRODUCT_ID,
+        agreementId:$("marketplaceAgreementSelect")?.value||undefined,
+        region:selectedRegion,
+        subnetId,
+        securityGroupIds:[securityGroupId], // Existing group for DryRun only; backend attaches dedicated group at apply.
+        firewallMode:$("firewallMode").value,
+        firewallPreset:$("firewallMode").value==="VODIA_DEDICATED"?$("firewallPreset").value:undefined,
+        webCidr:$("firewallMode").value==="VODIA_DEDICATED"?"0.0.0.0/0":undefined,
+        voiceCidr:$("firewallMode").value==="VODIA_DEDICATED" && $("firewallPreset").value==="PBX_VOICE"?($("voiceCidr").value.trim()||undefined):undefined,
+        instanceType,
+        iamInstanceProfileName:"VodiaPBXMarketplaceEntitlementRole",
+        keyName:keyName||undefined,
+        storageGiB:oneClick?undefined:storageGiB,
+        associatePublicIp:true,
+        deploymentMethod:oneClickV88?"ONE_CLICK_MARKETPLACE":"MANAGED_EC2",
+        deploymentMethod,
+        name
+      });
+      if(rawPlanResult?.isError){
+        throw new Error(toolErrorText(rawPlanResult)||"Deployment planner failed.");
+      }
+      const plan=dataFrom(rawPlanResult);
+      if(firewallRevision!==requestedFirewallRevision) throw new Error("Firewall settings changed during validation. Validate the plan again.");
+      if(!plan.planId||!plan.confirmation){
+        const reason=
+          plan?.error?.message||
+          plan?.error||
+          plan?.message||
+          plan?.details?.message||
+          plan?.details?.error||
+          plan?.data?.error||
+          "The deployment planner did not return an approval.";
+        throw new Error(typeof reason==="string"?reason:JSON.stringify(reason));
+      }
+      currentDeploymentPlan=plan;
+      const persistedPlan={
+        planId:plan.planId,
+        confirmation:plan.confirmation,
+        deploymentId:plan.deploymentId||null,
+        customerId:customerId(),
+        savedAt:Date.now()
+      };
+      try{sessionStorage.setItem("vodiaDeploymentPlan",JSON.stringify(persistedPlan));}catch(_e){}
+      $("approvalBox").dataset.planId=plan.planId||"";
+      $("approvalBox").dataset.confirmation=plan.confirmation||"";
+      const selectedAgreementId=
+        plan.selectedAgreement?.agreementId||
+        $("marketplaceAgreementSelect")?.value||
+        currentMarketplaceSubscription?.agreements?.[0]?.agreementId||
+        "verified";
+      $("planSummary").textContent=[
+        "Plan validated — no instance launched",
+        "Vodia Deployment ID: "+(plan.deploymentId||"pending"),
+        "Marketplace agreement: "+selectedAgreementId,
+        "Deployment method: "+(deploymentMethod==="ONE_CLICK_MARKETPLACE"?"ONE-CLICK MARKETPLACE":"MANAGED EC2"),
+        "Marketplace: Vodia PBX — ACTIVE",
+        "AWS account: "+(currentAwsConnection?.account||"Unknown"),
+        "Product ID: "+VODIA_MARKETPLACE_PRODUCT_ID,
+        "Agreement: "+(plan.selectedAgreement?.agreementId||$("marketplaceAgreementSelect")?.value||"Active agreement"),
+        "PBX: "+name,
+        "Region: "+selectedRegion,
+        "Marketplace AMI: "+(plan.deployment?.marketplaceAmi?.imageName||plan.deployment?.imageName||"unverified"),
+        "AMI ID (this region): "+(plan.deployment?.marketplaceAmi?.imageId||plan.deployment?.imageId||"unverified"),
+        "AMI verification: "+(plan.deployment?.marketplaceAmi?.verified?"EXACT VODIA MARKETPLACE AMI":"NOT VERIFIED"),
+        "AMI created: "+(plan.deployment?.marketplaceAmi?.creationDate||"unknown"),
+        "Boot mode: "+(plan.deployment?.marketplaceAmi?.bootMode||"unknown"),
+        "Instance: "+instanceType,
+        "Subnet: "+subnetId,
+        "Firewall: "+(plan.deployment?.firewall
+          ? marketplaceFirewallSummary(plan.deployment.firewall)
+          : "existing group "+securityGroupId),
+        "SSH key: "+(keyName||"none selected"),
+        "Storage: "+(oneClick?"Marketplace AMI default":storageGiB+" GiB"),
+        "",
+        "Required approval: "+plan.confirmation
+      ].join("\n");
+      $("planSummary").classList.remove("hidden");
+      $("approvalBox").classList.remove("hidden");
+      $("deploymentApproval").value="";
+      $("deploymentApproval").placeholder=plan.confirmation;
+      setMsg("deployMsg","DryRun passed. No EC2 instance has been launched. Enter the exact approval below to deploy.");
+      $("deploymentApproval").focus();
+      setStep(4);
+    }catch(e){
+      currentDeploymentPlan=null;
+      $("planSummary").classList.add("hidden");
+      $("approvalBox").classList.add("hidden");
+      setMsg("deployMsg",e.message);
+    }finally{
+      updatePlanButton();
+      $("planDeployment").textContent="Validate & Create Plan";
+      reportSize();
+    }
+  });
+
+  function resolvedDeploymentPlan(){
+    if(currentDeploymentPlan?.planId) return currentDeploymentPlan;
+    const box=$("approvalBox");
+    if(box?.dataset?.planId && box?.dataset?.confirmation){
+      return {planId:box.dataset.planId,confirmation:box.dataset.confirmation};
+    }
+    try{
+      const saved=JSON.parse(sessionStorage.getItem("vodiaDeploymentPlan")||"null");
+      if(saved?.planId && saved?.confirmation && Date.now()-Number(saved.savedAt||0)<15*60*1000){
+        return saved;
+      }
+    }catch(_e){}
+    return null;
+  }
+
+  $("deploymentApproval").addEventListener("input",()=>{
+    const plan=resolvedDeploymentPlan();
+    const entered=$("deploymentApproval").value.trim();
+    const matches=Boolean(plan?.confirmation && entered===plan.confirmation);
+    $("applyDeployment").disabled=!matches;
+    setMsg("deployMsg",entered
+      ? (matches?"Approval matches. Ready to deploy.":"Approval does not exactly match the validated plan.")
+      : "Paste the exact approval from the validated plan.");
+  });
+
+  
+  const deploymentPollDelay=(ms)=>new Promise(resolve=>setTimeout(resolve,ms));
+
+  function renderDeploymentStatus(status){
+    const state=status?.state||"pending";
+    $("planSummary").textContent=[
+      state==="running" ? "Vodia PBX is running" : "Deployment status",
+      "Vodia Deployment ID: "+(status?.vodiaDeploymentId||status?.deploymentId||currentDeploymentPlan?.deploymentId||"pending"),
+      "Instance ID: "+(status?.instanceId||"pending"),
+      "State: "+state,
+      "Region: "+(status?.region||selectedRegion||""),
+      "Marketplace agreement: "+(
+        status?.agreementId||
+        $("marketplaceAgreementSelect")?.value||
+        "verified"
+      ),
+      "Public IP: "+(status?.publicIpAddress||"pending"),
+      "Public DNS: "+(status?.publicDnsName||"pending"),
+      "Instance type: "+(status?.instanceType||"pending"),
+      "AMI: "+(status?.imageId||"pending"),
+      "", pbxAccessInstructions(status)
+    ].join("\n");
+    $("planSummary").classList.remove("hidden");
+    renderV86DeploymentIdentity(status);
+  }
+
+  async function pollDeploymentStatus(launchResult){
+    const instanceId=launchResult?.instanceId;
+    const region=launchResult?.region||selectedRegion;
+    const id=customerId();
+    if(!instanceId||!region||!id) return;
+
+    renderDeploymentStatus(launchResult);
+    for(let attempt=0;attempt<24;attempt++){
+      if(attempt>0) await deploymentPollDelay(5000);
+      try{
+        const status=dataFrom(await callTool("aws_get_vodia_pbx_deployment_status",{
+          customerId:id,
+          region,
+          instanceId
+        }));
+        renderDeploymentStatus({...launchResult,...status,region});
+        const state=String(status?.state||"").toLowerCase();
+        if(state==="running"){
+          setMsg("deployMsg","Vodia PBX is running. The real AWS instance ID, public IP, and public DNS are shown above.");
+          return;
+        }
+        if(["stopped","shutting-down","terminated"].includes(state)){
+          setMsg("deployMsg","Vodia PBX deployment reached state: "+state+".");
+          return;
+        }
+        setMsg("deployMsg","Deployment is "+(state||"pending")+" — waiting for AWS network details…");
+      }catch(e){
+        setMsg("deployMsg","Instance launched, but automatic status refresh failed: "+e.message);
+        return;
+      }finally{
+        reportSize();
+      }
+    }
+    setMsg("deployMsg","Instance launched. AWS is still starting it; use Refresh or deployment status to check again.");
+  }
+
+$("applyDeployment").addEventListener("click",async()=>{
+    const plan=resolvedDeploymentPlan();
+    if(!plan?.planId){
+      setMsg("deployMsg","Deployment plan state was lost or expired. Click Validate & Create Plan again.");
+      return;
+    }
+    const confirmation=$("deploymentApproval").value.trim();
+    if(confirmation!==plan.confirmation){
+      setMsg("deployMsg","Enter the exact approval shown in the validated plan.");
+      return;
+    }
+    try{
+      $("applyDeployment").disabled=true;
+      $("applyDeployment").textContent="Deploying…";
+      setMsg("deployMsg","Launching the approved Vodia PBX EC2 instance…");
+      const rawApplyResult=await callTool("aws_marketplace_apply_vodia_pbx_deployment",{
+        planId:plan.planId,
+        confirmation
+      });
+      if(rawApplyResult?.isError) throw new Error(toolErrorText(rawApplyResult)||"AWS deployment failed.");
+      const result=dataFrom(rawApplyResult);
+      if(!/^i-[0-9a-f]{8,17}$/.test(String(result?.instanceId||"")) || !result.launchVerifiedByDescribeInstances){
+        $("approvalBox").classList.add("hidden");
+        throw new Error("Launch outcome unconfirmed. Check AWS inventory before retrying; no verified EC2 instance ID was returned.");
+      }
+      renderV86DeploymentIdentity(result);
+      $("planSummary").textContent=[
+        "Deployment started",
+        "Instance ID: "+(result.instanceId||"pending"),
+        "State: "+(result.state||"pending"),
+        "AWS verification: "+(result.launchVerifiedByDescribeInstances?"PASSED":"NOT CONFIRMED"),
+        "Instance ID source: "+(result.instanceIdSource||"unknown"),
+        "Region: "+(result.region||selectedRegion),
+        "PBX firewall group: "+(result.firewallSecurityGroupId||"selected existing group"),
+        "Public IP: "+(result.publicIpAddress||"pending"),
+        "Public DNS: "+(result.publicDnsName||"pending"),
+        "", pbxAccessInstructions(result)
+      ].join("\n");
+      $("approvalBox").classList.add("hidden");
+      $("applyDeployment").disabled=true;
+      setMsg("deployMsg","Vodia PBX deployment started successfully. Waiting for AWS to report running state and public network details…");
+      await pollDeploymentStatus(result);
+      currentDeploymentPlan=null;
+      try{sessionStorage.removeItem("vodiaDeploymentPlan");}catch(_e){}
+      $("approvalBox").dataset.planId="";
+      $("approvalBox").dataset.confirmation="";
+    }catch(e){
+      setMsg("deployMsg",e.message);
+    }finally{
+      if(!$("approvalBox").classList.contains("hidden")){
+        $("applyDeployment").disabled=$("deploymentApproval").value.trim()!==resolvedDeploymentPlan()?.confirmation;
+      }
+      $("applyDeployment").textContent="Deploy Vodia PBX";
+      reportSize();
+    }
+  });
+
+  $("debugBtn").addEventListener("click",()=>{
+    $("debugDrawer").classList.toggle("hidden");
+    debugSnapshot();
+    reportSize();
+  });
+  $("debugClear").addEventListener("click",()=>{
+    debugEntries=[];
+    debugSeq=0;
+    renderDebug();
+    debugLog("info","TRACE CLEARED");
+  });
+  $("debugCopy").addEventListener("click",async()=>{
+    const text=debugEntries.map(x=>x.text).join("\n");
+    try{
+      await navigator.clipboard.writeText(text);
+      debugLog("info","TRACE COPIED",{lines:debugEntries.length});
+    }catch(e){
+      debugLog("error","COPY FAILED",{message:e.message});
+    }
+  });
+
+  $("changeCustomerBtn").addEventListener("click",()=>{
+    setStep(1);
+    $("customerSelect").focus();
+    reportSize();
+  });
+  $("expandBtn").addEventListener("click",async()=>{
+    const canFullscreen=Array.isArray(hostContext.availableDisplayModes)
+      && hostContext.availableDisplayModes.includes("fullscreen");
+    if(!canFullscreen) return;
+    const next=hostContext.displayMode==="fullscreen"?"inline":"fullscreen";
+    await requestDisplayMode(next);
+  });
+
+  $("refresh").addEventListener("click",()=>refreshAll().catch(e=>setStatus(false,e.message)));
+
+  if("ResizeObserver" in window){
+    const ro=new ResizeObserver(()=>reportSize());
+    ro.observe(document.body);
+  }
+
+  window.addEventListener("load",reportSize);
+  window.addEventListener("resize",reportSize);
+
+  consolidateGuidedLayout();
+  wireV86CloudCard(); // v86
+  setV86OneClickDefaults(); // v86
+  installInstanceAccessNavigationV1();
+
+  debugLog("info","UI START",{
+    uiVersion:"0.14.9.88",
+    userAgent:navigator.userAgent,
+    hasOpenAiBridge:Boolean(window.openai?.callTool)
+  });
+
+  (async()=>{
+    try{
+      await initBridge();
+      await refreshAll();
+      setStep(1);
+      updateCustomerContext();
+      applyDeploymentMethodUi();
+      reportSize();
+    }catch(e){
+      setStatus(false,e.message);
+      reportSize();
+    }
+  })();
+
+  $("pbxName")?.addEventListener("input",()=>{
+    updatePlanButton();
+  });
+  const V88_PBX_INPUT_GATE=true;
+})();
+</script>
+</body>
+</html>

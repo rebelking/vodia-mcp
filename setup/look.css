@@ -1,0 +1,9 @@
+/* Colors for dark and light, the moving background and the button that switches them. */
+:root{color-scheme:dark;--bg:#0c1119;--ink:#f3f6fa;--muted:#a9b6c9;--line:#2c394d;--card:#161e2b;--edge:#51627c;--chip:#263246;--ok-bg:#17382d;--ok:#4ade9a;--ok-ink:#b8f5d6;--bad-bg:#4a2028;--bad:#ff9a9a;--bad-ink:#ffd0d0;--focus:#8ab8ff;--wave-1:#1b2740;--wave-2:#4a1726;--wave-3:#8f1822;--wave-4:#d71920}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;--bg:#f5f4f2;--ink:#14181f;--muted:#525b6a;--line:#dddad5;--card:#fff;--edge:#848c99;--chip:#e9e7e3;--ok-bg:#dcf2e6;--ok:#0a6b42;--ok-ink:#0b5536;--bad-bg:#fde4e4;--bad:#a3141c;--bad-ink:#7d1218;--focus:#1d5fd1;--wave-1:#e2e3ea;--wave-2:#f6cfcd;--wave-3:#ee8d8b;--wave-4:#d71920}}
+:root[data-theme=light]{color-scheme:light;--bg:#f5f4f2;--ink:#14181f;--muted:#525b6a;--line:#dddad5;--card:#fff;--edge:#848c99;--chip:#e9e7e3;--ok-bg:#dcf2e6;--ok:#0a6b42;--ok-ink:#0b5536;--bad-bg:#fde4e4;--bad:#a3141c;--bad-ink:#7d1218;--focus:#1d5fd1;--wave-1:#e2e3ea;--wave-2:#f6cfcd;--wave-3:#ee8d8b;--wave-4:#d71920}
+html{background:var(--bg)}body{position:relative;z-index:0}
+#look{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#theme{display:inline-flex;align-items:center;border-radius:10px;border:1px solid var(--edge);color:var(--ink);font-family:inherit;font-weight:600;cursor:pointer;gap:8px;min-height:44px;padding:0 14px;font-size:15px;background:var(--card)}
+@media(max-width:600px){#theme span{display:none}#theme{padding:0 12px}}
+.brand{display:flex;align-items:flex-end;gap:10px}.logo{display:block;height:38px;width:auto}.logo .vl-red{fill:#e2231a}.logo .vl-ink{fill:var(--ink)}header .brand strong{font-size:20px;line-height:1;font-weight:600;color:var(--muted)}
