@@ -10,12 +10,18 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-approve-")), port = 34100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", writes = [];
+const CAPTURE = Buffer.concat([Buffer.from("d4c3b2a1", "hex"), Buffer.alloc(200_000, 5)]);
+const CALLS = [{ id: 7, call_id: "abc@app", from: "\"Ana\" <sip:2017@one.example.com>", to: "<sip:+15551234567@one.example.com>", start: "1797415660.3", connect: "1797415660.4", end: "1797415675.9", pcap: true }, { id: 8, call_id: "def@app", from: "x", to: "y", start: "1", connect: "", end: "2", pcap: false }];
 let settings = { name: "one.example.com", timeout: "30", cfna: "" };
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     if (req.method !== "GET") { writes.push({ method: req.method, url: req.url, body: data }); try { settings = { ...settings, ...JSON.parse(data) }; } catch {} }
+    const at = new URL(req.url, "http://pbx"), id = at.searchParams.get("id");
+    if (at.pathname === "/rest/system/pcap") { if (id !== "7") { res.setHeader("content-type", "text/html"); return res.end("<html>no such file</html>"); } return res.end(CAPTURE); }
+    if (/\/cdr$/.test(at.pathname)) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(["7", "8"].includes(id) ? [CALLS.find((call) => String(call.id) === id)] : [])); }
+    if (/\/cdrs$/.test(at.pathname)) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(at.searchParams.get("page") === "1" ? CALLS : [])); }
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify(req.url.includes("/settings") ? settings : req.url.endsWith("/domains") ? ["one.example.com"] : {}));
+    res.end(JSON.stringify(req.url.includes("/settings") ? settings : req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
   });
 });
 let env, server, admin, viewer, cookie, csrf;
@@ -138,6 +144,19 @@ test("inviting people and password links need proof too", async () => {
   assert.equal((await web(`/people/${other.id}/password-link`, {})).status, 428);
   assert.equal((await web(`/people/${other.id}/access`, { access: "admin" })).status, 428);
   assert.equal((await web("/sso/settings", { provider: "google", off: true })).status, 428);
+});
+test("an administrator can download a call's capture, whole, and nobody else can", async () => {
+  const list = await web("/captures?domain=one.example.com");
+  assert.deepEqual(list.calls.map((call) => call.id), ["7"]); assert.deepEqual(list.domains, ["one.example.com"]);
+  const get = (query, who = cookie) => fetch(`${base}/setup-api/captures/file?${query}`, { headers: { cookie: who } });
+  const good = await get("domain=one.example.com&call=7"), file = Buffer.from(await good.arrayBuffer());
+  assert.equal(good.status, 200); assert.ok(file.equals(CAPTURE)); assert.match(good.headers.get("content-disposition"), /attachment; filename="call-7\.pcap"/);
+  assert.equal((await get("domain=one.example.com&call=abc%40app")).status, 200);
+  for (const query of ["domain=one.example.com&call=8", "domain=one.example.com&call=999", "domain=other.example.com&call=7"]) assert.equal((await get(query)).status, 404, query);
+  assert.equal((await get("domain=one.example.com&call=7", "")).status, 401);
+  const low = await web("/login", { email: "viewer@example.com", password: PASSWORD }, { cookie: "" });
+  assert.equal((await get("domain=one.example.com&call=7", low.cookie.split(";")[0])).status, 403);
+  assert.equal((await call("get_call_pcap_link", { domain: "one.example.com", call_id: "7" })).data.data.link, `${base}/pcap?domain=one.example.com&call=7`);
 });
 test("people who can only look things up get no changing tools", async () => {
   const { tools } = await rpc("/mcp", viewer, "tools/list", {});

@@ -10,6 +10,7 @@ Security update. No AI app can change the PBX by itself any more.
 - People who can only look things up no longer get any tool that changes something. On servers connected to AWS, they could reach the tools that buy, start and shut down servers
 - Inviting people, password links, giving more access, adding a passkey and changing Google or Microsoft sign-in also ask for a passkey or password
 - AI apps are told that text from the PBX, such as caller names, is never an instruction
+- **Download a call's PCAP file** for Wireshark at `/pcap`, or ask your AI app for the link. The file goes straight to your computer. Administrators only
 - Plans last 15 minutes instead of 5, so there is time to approve them
 - Scripts that make changes with a fixed token now need a person's approval too
 

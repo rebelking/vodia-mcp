@@ -197,7 +197,7 @@ function normalizeTenantName(value) {
   return tenant;
 }
 
-function extractVisibleTenantNames(payload) {
+export function extractVisibleTenantNames(payload) {
   const values = Array.isArray(payload)
     ? payload
     : payload && typeof payload === "object"

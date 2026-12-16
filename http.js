@@ -17,11 +17,12 @@ import { mcpAuthRouter } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import {
   audit,
   callOperation,
+  extractVisibleTenantNames,
   createVodiaServer,
   getRecentActivity,
   getRuntimeInfo,
 } from "./index.js";
-import { apiCatalog, retrieveCallPcap } from "./admin.js";
+import { apiCatalog, retrieveCallPcap, tenantAllowed } from "./admin.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import { installSetup } from "./setup-v1.js";
 import {
@@ -186,7 +187,7 @@ app.use("/admin", express.static(resolve(projectRoot, "public"), {
   maxAge: "5m",
 }));
 app.get("/", (_req, res) => res.redirect(302, authService ? "/setup" : "/admin/"));
-if (authService) installSetup(app, { auth: authService, audit, express });
+if (authService) installSetup(app, { auth: authService, audit, express, callOperation, retrieveCallPcap, tenantNames: (data) => extractVisibleTenantNames(data).filter(tenantAllowed) });
 
 app.get("/api/integrations/cloudflare", requireAdmin, (_req, res) => {
   try { res.json(getCloudflareIntegrationStatus()); }

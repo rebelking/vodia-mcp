@@ -49,7 +49,7 @@ export function serverSetupLink(auth, address) {
   return `${auth.config.publicBase}/join#${token}`;
 }
 
-export function installSetup(app, { auth, audit, express }) {
+export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, tenantNames }) {
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
@@ -112,7 +112,8 @@ export function installSetup(app, { auth, audit, express }) {
         if (method === "post" && req.get("x-setup-csrf") !== who.csrf) throw new Problem(403, "Refresh the page and try again.");
         if (access === "admin" && who.user.role !== "admin") throw new Problem(403, "Only an administrator can do this.");
       }
-      res.json(await work(req, res, who));
+      const answer = await work(req, res, who);
+      if (!res.headersSent) res.json(answer);
     } catch (error) {
       if (!(error instanceof Problem)) console.error("[vodia-mcp] setup request failed:", error?.message || error);
       res.status(error.status || 500).json({ error: error instanceof Problem ? error.message : "Something went wrong. Try again.", ...(error.reason ? { reason: error.reason } : {}), ...(error.more || {}) });
@@ -250,6 +251,40 @@ export function installSetup(app, { auth, audit, express }) {
     desk.setChanges(on, `user:${who.user.id}`);
     return { ok: true, changes: on };
   });
+  // --- Call captures (PCAP files). They can hold the sound of a call, so administrators only. ---
+  async function pbxRead(operation, params) {
+    const login = active();
+    if (!login.address || !login.username || !login.password) throw new Problem(409, "Connect your PBX on the setup page first.");
+    try { return (await callOperation(operation, params)).data; } catch { throw new Problem(502, "The PBX did not answer. Try again."); }
+  }
+  async function tenant(value) {
+    const names = tenantNames(await pbxRead("get_rest_system_domains", {}));
+    const wanted = String(value || "").trim().toLowerCase();
+    if (wanted && !names.includes(wanted)) throw new Problem(404, "That tenant is not on this PBX.");
+    return { names, domain: wanted || names[0] || "" };
+  }
+  route("get", "/captures", "admin", async (req, _res, who) => {
+    const { names, domain } = await tenant(req.query.domain), page = Math.max(1, Math.min(1000, Math.floor(Number(req.query.page)) || 1));
+    const rows = domain ? await pbxRead("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page, size: 200 } }) : [];
+    const list = Array.isArray(rows) ? rows : [];
+    return { ...me(who.user, who.csrf), domains: names, domain, page, read: list.length, more: list.length === 200,
+      calls: list.filter((row) => row.pcap === true || row.pcap === "true").map((row) => ({ id: String(row.id), from: String(row.from || ""), to: String(row.to || ""), start: Number(row.start) || 0, end: Number(row.end) || 0, answered: Boolean(row.connect) })) };
+  });
+  route("get", "/captures/file", "admin", async (req, res, who) => {
+    limit(req, "pcap", 60);
+    const { domain } = await tenant(req.query.domain), call = String(req.query.call || "").trim();
+    if (!domain || !call || call.length > 256) throw new Problem(422, "Choose a call.");
+    let file;
+    try { file = (await retrieveCallPcap({ domain, callId: call, callOperation })).buffer; }
+    catch (error) { throw new Problem(404, /exceeds|too large|limit/i.test(error?.message || "") ? "This capture is too big to download here. Download it on the PBX." : "The PBX has no capture for this call. It may have been deleted."); }
+    // Only a real capture file is passed on, never an error page from the PBX.
+    if (!["d4c3b2a1", "a1b2c3d4", "4d3cb2a1", "a1b23c4d", "0a0d0d0a"].includes(file.subarray(0, 4).toString("hex"))) throw new Problem(404, "The PBX has no capture for this call. It may have been deleted.");
+    log("call_capture_downloaded", who, { domain, call_id: call, bytes: file.length });
+    res.setHeader("Content-Type", "application/vnd.tcpdump.pcap");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="call-${call.replace(/[^\w.-]+/g, "_").slice(0, 80)}.pcap"`);
+    res.send(file);
+  });
   route("post", "/join/check", "open", (req) => {
     limit(req, "join", 30);
     const row = openLink(req.body?.token);
@@ -265,13 +300,13 @@ export function installSetup(app, { auth, audit, express }) {
   });
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
-  app.use(["/setup", "/join", "/approve", "/setup-assets"], (_req, res, next) => {
+  app.use(["/setup", "/join", "/approve", "/pcap", "/setup-assets"], (_req, res, next) => {
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cache-Control", "no-cache");
     next();
   });
   app.use("/setup-api", api);
-  app.get(["/setup", "/setup/", "/join", "/join/", "/approve", "/approve/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
+  app.get(["/setup", "/setup/", "/join", "/join/", "/approve", "/approve/", "/pcap", "/pcap/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
   app.use("/setup-assets", express.static(WEB, { index: false, cacheControl: false }));
 }

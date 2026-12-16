@@ -280,6 +280,8 @@ function tenantFrom(args = {}) {
   return null;
 }
 
+export const tenantAllowed = (domain) => !ALLOWED_DOMAINS.size || ALLOWED_DOMAINS.has(String(domain).toLowerCase());
+
 function enforceTenant(args) {
   const tenant = tenantFrom(args);
   if (ALLOWED_DOMAINS.size && (!tenant || !ALLOWED_DOMAINS.has(tenant))) {
@@ -1961,6 +1963,23 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       plan.autoRestoreSeconds = duration_seconds;
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt, autoRestoreSeconds: duration_seconds }, "Temporary SIP logging change planned.");
     } catch (error) { return failure(error, "plan"); }
+  });
+
+  server.registerTool("get_call_pcap_link", {
+    title: "Get a link to download a call's PCAP file",
+    description: "Return a link where a signed-in administrator can download the full PCAP file of a call, for Wireshark. Use this when someone asks for the PCAP file itself: the file goes straight from this server to their computer, not through the AI app. call_id is the record number (id) from get_tenant_cdrs; only calls listed there with pcap true have a file. To read the SIP messages in chat, use get_call_sip_trace.",
+    inputSchema: { domain: z.string().min(1), call_id: z.string().min(1).max(256) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, call_id }) => {
+    audit("get_call_pcap_link", { actor, domain, call_id });
+    try {
+      enforceTenant({ domain });
+      const base = String(process.env.PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+      if (!base) throw new Error("This server has no sign-in page, so it cannot give a download link.");
+      const link = `${base}/pcap?${new URLSearchParams({ domain, call: call_id })}`;
+      return success({ link, domain, callId: call_id }, { domain }, `Give the person this link: ${link}\nThey sign in there as an administrator and the file downloads to their computer.`);
+    } catch (error) { return failure(error); }
   });
 
   server.registerTool("get_call_sip_trace", {

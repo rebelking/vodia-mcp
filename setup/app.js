@@ -113,7 +113,7 @@ function otherWays(options, more, passkey) {
   const spot = h("div", { className: "stack" });
   const way = (label, work) => { const button = h("button", { type: "button", className: "wide" }, label); button.addEventListener("click", () => run(button, spot, label, work)); return button; };
   const ways = [passkey && VodiaSignIn.supported && way("Sign in with a passkey", async () => { csrf = (await VodiaSignIn.passkey()).csrf; await start(); }),
-    options.google && way("Continue with Google", () => VodiaSignIn.go("google", { back: location.pathname, ...more })), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", { back: location.pathname, ...more }))].filter(Boolean);
+    options.google && way("Continue with Google", () => VodiaSignIn.go("google", { back: location.pathname + location.search, ...more })), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", { back: location.pathname + location.search, ...more }))].filter(Boolean);
   return ways.length ? h("div", { className: "stack" }, h("div", { className: "or" }, "or"), spot, ...ways) : null;
 }
 async function signInPage() {
@@ -211,6 +211,7 @@ function setupPage(state, link) {
       : section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
     changesCard(state, refresh),
     ready ? section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people)) : section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
+    ready && section("\u2193", "", "Call captures", "Download the PCAP file of a call, for Wireshark.", h("a", { className: "button", href: "/pcap" }, "See calls")),
     mySignIn(state), teamSignIn(state.sso),
     h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
 }
@@ -255,6 +256,39 @@ function requestCard(item, done) {
     h("p", { className: "muted" }, `Asked by ${item.app || "an AI app"}, signed in as ${item.who}. Expires in about ${minutes} minute${minutes === 1 ? "" : "s"}.`),
     spot, h("div", { className: "row" }, approve, deny));
 }
+// Lists the calls that have a capture, and saves the chosen file on this computer.
+async function capturePage() {
+  const ask = new URLSearchParams(location.search), wanted = ask.get("call") || "";
+  let last = ""; try { last = localStorage.getItem("vodia-tenant") || ""; } catch {}
+  let data;
+  const load = (domain, page) => api("/captures?" + new URLSearchParams({ domain, page }));
+  try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
+  if (!data.admin) return;
+  signedIn(data);
+  const person = (text) => { const found = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(text); if (!found) return text || "Unknown"; const [, name, number] = found; return !name || name === number || number.startsWith("+") ? name || number : `${name} (${number})`; };
+  const save = async (call) => {
+    const reply = await fetch("/setup-api/captures/file?" + new URLSearchParams({ domain: data.domain, call })).catch(() => { throw new Error("The server did not answer. Try again."); });
+    if (!reply.ok) throw Object.assign(new Error((await reply.json().catch(() => ({}))).error || "The file could not be downloaded. Try again."), { status: reply.status });
+    const url = URL.createObjectURL(await reply.blob()), link = h("a", { href: url, download: `call-${call.replace(/[^\w.-]+/g, "_")}.pcap` });
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const button = (call, main) => { const spot = h("div", { className: "stack" }), el = h("button", { type: "button", className: main ? "main" : "" }, "Download"); el.addEventListener("click", () => run(el, spot, "Downloading\u2026", async () => { await save(call); spot.replaceChildren(note("good", "Saved. Open it with Wireshark.")); })); return [el, spot]; };
+  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", "/pcap?" + new URLSearchParams({ domain })); await start(); };
+  const id = "t" + ++ids, pick = h("select", { id, onchange: (event) => choose(event.target.value) }, data.domains.map((name) => h("option", { value: name, selected: name === data.domain }, name)));
+  const rows = (calls) => calls.map((call) => { const [el, spot] = button(call.id); const long = Math.max(0, Math.round(call.end - call.start));
+    return h("li", {}, h("span", { className: "who" }, `${person(call.from)} \u2192 ${person(call.to)}`, h("span", { className: "when" }, `${new Date(call.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} \u00b7 ${call.answered ? (long < 60 ? `${long} seconds` : `${Math.floor(long / 60)} min ${long % 60} s`) : "not answered"} \u00b7 call ${call.id}`)), el, spot); });
+  const list = h("ul", { className: "people calls" }, rows(data.calls)), none = h("p", { className: "muted" });
+  const count = () => { none.textContent = list.children.length ? "" : `None of the last ${data.read} calls has a capture. Turn on PCAP recording for the extension or trunk in the PBX, then make a call.`; none.hidden = Boolean(list.children.length); };
+  const spot = h("div", { className: "stack" }), older = h("button", { type: "button", hidden: !data.more }, "Look further back");
+  older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read }; list.append(...rows(next.calls)); older.hidden = !next.more; count(); }));
+  count();
+  const [first, firstSpot] = wanted ? button(wanted, true) : [];
+  show(false, title("Download a call capture", "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app."),
+    wanted && h("section", { className: "card stack" }, h("h2", {}, `Call ${wanted}`), h("p", { className: "muted" }, data.domain), h("div", { className: "row" }, first), firstSpot),
+    h("section", { className: "card stack" }, h("div", {}, h("label", { htmlFor: id }, "Tenant"), pick), h("h2", {}, "Calls with a capture"), list, none, spot, h("div", { className: "row" }, older),
+      note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")),
+    h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+}
 async function joinPage(token) {
   top_.replaceChildren();
   let invite;
@@ -272,7 +306,7 @@ async function start() {
   clearTimeout(approvalTimer);
   const token = location.pathname.startsWith("/join") ? location.hash.slice(1) : "";
   if (token) return joinPage(token);
-  try { const who = await api("/me"); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
+  try { const who = await api("/me"); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin && location.pathname.startsWith("/pcap")) await capturePage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
   catch (error) { if (error.status === 401) signInPage(); else show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again")); }
 }
 window.addEventListener("hashchange", () => { if (location.pathname.startsWith("/approve") && location.hash) start(); });
