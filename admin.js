@@ -219,7 +219,8 @@ function confirmationFor(operation, pathParams = {}) {
   return `${verb} ${operation.operationId} ON ${target}`;
 }
 
-function operationPolicy(operation, { safeWrapper = false } = {}) {
+function operationPolicy(operation, { safeWrapper = false, riskOverride } = {}) {
+  if (riskOverride) operation = { ...operation, risk: riskOverride };
   if (!operation?.callable) return { allowed: false, reason: operation?.blockedReason || "Operation is not callable." };
   if (BLOCKED_WRITE_OPERATIONS.has(operation.operationId)) return { allowed: false, reason: "Operation is denied by VODIA_BLOCKED_WRITE_OPERATIONS." };
   if (ALLOWED_WRITE_OPERATIONS.size && !ALLOWED_WRITE_OPERATIONS.has(operation.operationId)) {
@@ -621,6 +622,51 @@ async function findActiveCall(callOperation, account, callId) {
   return { call: call || null, calls: activeCallRows(result.data) };
 }
 
+// Account fields an operator may change: who the person is and where they sit.
+// Anything else on an account (forwarding, dial plan, recording, passwords, capture...) keeps the
+// full-admin rating of the endpoint. A change that mixes both stays full-admin.
+const OPERATOR_ACCOUNT_FIELDS = new Set([
+  "first_name", "display_name", "email_address", "position", "department", "building", "room",
+  "location", "comment", "pronunciation", "shortname", "tz", "dnd",
+]);
+function accountChangeRisk(changes) {
+  const fields = Object.keys(changes || {});
+  const elevated = fields.filter((field) => !OPERATOR_ACCOUNT_FIELDS.has(field));
+  return { risk: fields.length && !elevated.length ? "write" : undefined, operatorFields: fields.filter((f) => OPERATOR_ACCOUNT_FIELDS.has(f)), elevatedFields: elevated };
+}
+
+// After a write, check each field that was sent against the read-back, so a field the PBX
+// quietly ignored is reported instead of passing as success.
+const SECRET_FIELD = /pass|secret|pin$|token|key|hash/i;
+function comparable(value) {
+  if (value === true) return "true";
+  if (value === false || value === null || value === undefined) return "";
+  if (Array.isArray(value)) return JSON.stringify(value.map((v) => String(v)));
+  if (typeof value === "object") return JSON.stringify(value);
+  const text = String(value).trim();
+  return text === "false" ? "" : text;
+}
+function compareWrite(sent, readBack) {
+  const row = Array.isArray(readBack) ? readBack[0] : readBack;
+  if (!sent || typeof sent !== "object" || Array.isArray(sent) || !row || typeof row !== "object") return null;
+  const applied = [], notApplied = [], cannotCheck = [];
+  for (const [field, value] of Object.entries(sent)) {
+    if (!Object.hasOwn(row, field)) { cannotCheck.push({ field, why: "not in the read-back" }); continue; }
+    const now = row[field];
+    if (typeof now === "string" && /\[REDACTED/.test(now)) { cannotCheck.push({ field, why: "hidden value" }); continue; }
+    if (comparable(value) === comparable(now)) { applied.push(field); continue; }
+    notApplied.push(SECRET_FIELD.test(field) ? { field } : { field, sent: value, now });
+  }
+  return { checked: Object.keys(sent).length, applied, notApplied, cannotCheck, allApplied: notApplied.length === 0 && cannotCheck.length === 0 };
+}
+function fieldCheckMessage(check) {
+  if (!check) return "";
+  const parts = [];
+  if (check.notApplied.length) parts.push(`These fields did not take: ${check.notApplied.map((row) => row.field).join(", ")}.`);
+  if (check.cannotCheck.length) parts.push(`Could not check: ${check.cannotCheck.map((row) => row.field).join(", ")}.`);
+  return parts.length ? ` ${parts.join(" ")}` : ` All ${check.checked} fields were checked and took.`;
+}
+
 function planHash(plan) {
   return createHash("sha256").update(JSON.stringify({ operationId: plan.operationId, pathParams: plan.pathParams, queryParams: plan.queryParams, body: plan.body })).digest("hex");
 }
@@ -638,6 +684,7 @@ async function makePlan({
   precondition,
   confirmationRequired,
   ttlMs,
+  riskOverride,
 }) {
   for (const [id, existing] of plans) if (Date.parse(existing.expiresAt) <= Date.now()) plans.delete(id);
   if (plans.size >= 1000) throw new Error("Too many pending change plans; wait for existing plans to expire.");
@@ -645,7 +692,7 @@ async function makePlan({
   if (!operation) throw new Error(`Unknown operation '${operationId}'.`);
   if (operation.method === "GET" && operation.risk === "read") throw new Error("Use the read tools for GET operations.");
   if (!operation.callable) throw new Error(`Operation is blocked: ${operation.blockedReason}`);
-  const policy = operationPolicy(operation, { safeWrapper });
+  const policy = operationPolicy(operation, { safeWrapper, riskOverride });
   if (!policy.allowed) throw new Error(`Operation is blocked by administrator policy: ${policy.reason}`);
   validateWriteBody(body);
   if (containsRedacted(body)) throw new Error("The change contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out, or ask the administrator for its value.");
@@ -660,7 +707,7 @@ async function makePlan({
     operationId,
     method: operation.method,
     path: operation.path,
-    risk: operation.risk,
+    risk: riskOverride || operation.risk,
     adminTier: operation.adminTier,
     policy: policy.policy,
     confirmationRequired: confirmationRequired || confirmationFor(operation, pathParams),
@@ -1258,8 +1305,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, account, changes, reason }) => {
     audit("plan_update_account", { actor, domain, account, changes, reason });
     try {
-      const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation });
-      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account configuration update planned.");
+      const rating = accountChangeRisk(changes);
+      const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
+      return success({ ...publicPlan(plan, redactSensitive), fieldRisk: rating }, { expiresAt: plan.expiresAt }, rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`);
     } catch (error) { return failure(error, "plan"); }
   });
 
@@ -1288,7 +1336,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
       for (const [index, item] of normalized.entries()) {
         const operation = accountBatchOperation(item);
-        const policy = operationPolicy(operation);
+        const policy = operationPolicy(operation, { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined });
         if (!policy.allowed) throw new Error(`operations[${index}] is blocked by administrator policy: ${policy.reason}`);
         const body = accountBatchBody(item);
         validateWriteBody(body);
@@ -1337,11 +1385,18 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           // Writes must go through rawRequest. callOperation is the read-only GET helper
           // and rejects POST operations with "Unknown Vodia read operation."
           const operation = accountBatchOperation(item);
-          const policy = operationPolicy(operation);
+          const policy = operationPolicy(operation, { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined });
           if (!policy.allowed) throw new Error(`Blocked by administrator policy: ${policy.reason}`);
           const pathParams = item.action === 'create' ? { domain: plan.domain } : { domain: plan.domain, ext: item.account };
           const result = await rawRequest(operation, { pathParams, body: accountBatchBody(item) });
-          const verification = item.action === 'create' ? await verifyAccountsCreated(callOperation, plan.domain, item.accounts) : undefined;
+          let verification;
+          if (item.action === 'create') verification = await verifyAccountsCreated(callOperation, plan.domain, item.accounts);
+          else {
+            try {
+              const current = await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: plan.domain, ext: item.account } });
+              verification = { available: true, fieldCheck: compareWrite(item.changes, current.data) };
+            } catch (error) { verification = { available: false, error: String(error?.message || error).slice(0, 200) }; }
+          }
           succeeded += 1;
           results.push({ index: i, action: item.action, target: item.action === 'create' ? item.accounts : item.account, success: true, status: result?.meta?.status ?? result?.status ?? null, ...(verification ? { verification } : {}) });
         } catch (error) {
@@ -1354,7 +1409,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const notAttempted = plan.operations.length - results.length;
       audit("account_batch_applied", { actor, change_id: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted });
       const notFoundAfterCreate = results.flatMap((row) => row.verification?.missing || []);
-      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted, complete: failed === 0 && notAttempted === 0, notFoundAfterCreate, results }, { changesMade: succeeded > 0, partial: failed > 0 || notAttempted > 0 }, failed ? "Account batch stopped at the first failed operation. Earlier successful operations were not rolled back automatically." : "Account batch applied successfully.");
+      const fieldsNotApplied = results.flatMap((row) => (row.verification?.fieldCheck?.notApplied || []).map((miss) => `${row.target}: ${miss.field}`));
+      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted, complete: failed === 0 && notAttempted === 0, notFoundAfterCreate, fieldsNotApplied, results }, { changesMade: succeeded > 0, partial: failed > 0 || notAttempted > 0 }, failed ? "Account batch stopped at the first failed operation. Earlier successful operations were not rolled back automatically." : "Account batch applied successfully.");
     } catch (error) { return failure(error, "apply account batch"); }
   });
 
@@ -2115,7 +2171,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : plan.operationId === "post_rest_domain_domain_addacc"
           ? await verifyAccountsCreated(callOperation, plan.pathParams.domain, plan.body?.account_ext ?? plan.body?.account)
         : await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
-      const data = redactSensitive({ operationId: plan.operationId, status: result.status, tenant: plan.tenant, reason: plan.reason, result: result.data, verification });
+      const fieldCheck = plan.method !== "DELETE" && verification?.available ? compareWrite(plan.body, verification.data) : null;
+      const data = redactSensitive({ operationId: plan.operationId, status: result.status, tenant: plan.tenant, reason: plan.reason, result: result.data, verification, ...(fieldCheck ? { fieldCheck } : {}) });
       audit("vodia_change_applied", {
         operationId: plan.operationId,
         status: result.status,
@@ -2123,7 +2180,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         change_id,
         changed_fields: changedFieldsForAudit(plan),
       });
-      return success(data, { requestHash: plan.requestHash }, "Approved Vodia change applied and verification read attempted.");
+      return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : " The result could not be read back to check it."}`);
     } catch (error) { return failure(error, "write"); }
   });
 

@@ -1,0 +1,96 @@
+// Account updates against the real server: operators may change who-the-person-is fields only,
+// and every update is checked field by field after it is written.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const PASSWORD = "a long password";
+// One extension. The stand-in PBX quietly ignores "location", like a field the PBX does not take.
+let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", cfa: "" };
+const writes = [];
+const pbx = createServer((req, res) => {
+  let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
+    const at = new URL(req.url, "http://pbx");
+    if (/^\/rest\/domain\/one\.example\.com\/user_settings\/7000$/.test(at.pathname)) {
+      if (req.method === "POST") { writes.push(JSON.parse(data)); const { location, ...rest } = JSON.parse(data); ext = { ...ext, ...rest }; }
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify(ext));
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
+  });
+});
+let env, server, admin, cookie, csrf;
+const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const web = async (path, body) => { const reply = await fetch(base + "/setup-api" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, cookie: cookie || "", "x-setup-csrf": csrf || "" }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: reply.status, cookie: reply.headers.get("set-cookie"), ...(await reply.json()) }; };
+async function rpc(token, method, params) {
+  const reply = await fetch(base + "/mcp-admin", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const raw = await reply.text(), line = raw.startsWith("{") ? raw : raw.split("\n").find((item) => item.startsWith("data: ")).slice(6);
+  return JSON.parse(line).result;
+}
+const call = async (name, args) => { const result = await rpc(admin, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent?.data }; };
+const waiting = async () => (await web("/approvals")).waiting;
+const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } });
+
+test.before(async () => {
+  await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
+  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
+    VODIA_ADMIN_PROFILE: "operator",
+    VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
+    VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
+  server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
+  for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
+  admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
+  const signedIn = await web("/login", { email: "owner@example.com", password: PASSWORD });
+  cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
+  assert.equal((await web("/changes", { on: true, proof: { password: PASSWORD } })).changes, true);
+});
+test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
+
+const plan = (changes) => call("plan_update_account", { domain: "one.example.com", account: "7000", changes, reason: "test update" });
+async function applyApproved(made) {
+  const change = { change_id: made.data.changeId, confirmation: made.data.confirmationRequired };
+  await call("apply_vodia_change", change); await approve((await waiting()).at(-1));
+  return call("apply_vodia_change", change);
+}
+
+test("an operator can change a name, and the result is checked field by field", async () => {
+  const made = await plan({ first_name: "Salem", display_name: "New Hampshire", position: "Front desk" });
+  assert.equal(made.bad, false, made.text); assert.equal(made.data.risk, "write");
+  const done = await applyApproved(made);
+  assert.equal(done.bad, false, done.text);
+  assert.equal(done.data.fieldCheck.allApplied, true); assert.match(done.text, /All 3 fields were checked and took/);
+  assert.equal(ext.first_name, "Salem");
+});
+
+test("forwarding still needs full admin, alone or mixed with a name", async () => {
+  for (const changes of [{ cfa: "+19005551234" }, { first_name: "Salem", cfa: "+19005551234" }]) {
+    const made = await plan(changes);
+    assert.ok(made.bad, JSON.stringify(changes)); assert.match(made.text, /VODIA_ADMIN_PROFILE=full/);
+  }
+  assert.equal(writes.some((one) => "cfa" in one), false);
+});
+
+test("a field the PBX quietly ignores is reported, not passed as success", async () => {
+  const done = await applyApproved(await plan({ position: "Night audit", location: "Lobby" }));
+  assert.equal(done.bad, false, done.text);
+  assert.equal(done.data.fieldCheck.allApplied, false);
+  assert.deepEqual(done.data.fieldCheck.notApplied.map((row) => row.field), ["location"]);
+  assert.deepEqual(done.data.fieldCheck.applied, ["position"]);
+  assert.match(done.text, /These fields did not take: location/);
+});
+
+test("in a batch, a field that did not take is listed", async () => {
+  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "test batch", operations: [{ action: "update", account: "7000", changes: { room: "12", location: "Annex" } }] });
+  assert.equal(made.bad, false, made.text);
+  const change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
+  await call("apply_account_batch", change); await approve((await waiting()).at(-1));
+  const done = await call("apply_account_batch", change);
+  assert.equal(done.bad, false, done.text);
+  assert.deepEqual(done.data.fieldsNotApplied, ["7000: location"]);
+});
