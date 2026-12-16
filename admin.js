@@ -868,23 +868,111 @@ const FIELD_LISTS = {
 
 // Reads the real choices for one dropdown field. For per-account lists, a new account that does
 // not exist yet uses the list of any existing account in the tenant (the choices are the same).
-async function fieldChoices(callOperation, domain, field, account) {
-  const spec = FIELD_LISTS[field];
+async function fieldChoices(callOperation, domain, field, account, listKey = field) {
+  const spec = FIELD_LISTS[listKey];
   if (!spec) return null;
   let data;
   if (spec.scope === "domain") data = (await callOperation(spec.operationId, { pathParams: { domain } })).data;
   else {
-    try { data = (await callOperation(spec.operationId, { pathParams: { domain, ext: account } })).data; }
-    catch (error) {
+    try {
+      if (!account) throw new Error("HTTP 404 no account given");
+      data = (await callOperation(spec.operationId, { pathParams: { domain, ext: account } })).data;
+    } catch (error) {
       if (!/HTTP 404/.test(String(error?.message || error))) throw error;
       const users = listRows((await callOperation("get_rest_domain_domain_extensions_3", { pathParams: { domain } })).data);
-      const other = users.map((row) => String(row?.name ?? "")).find(Boolean);
+      const other = users.map((row) => String(row?.name ?? "")).find((name) => name && name !== account);
       if (!other) return null;
       data = (await callOperation(spec.operationId, { pathParams: { domain, ext: other } })).data;
     }
   }
   const choices = spec.choices(data).filter((row) => row.value !== "" && (row.label || row.value));
   return { field, title: spec.title, empty: spec.empty, choices };
+}
+
+// Where settings live, how to change them, and which of their fields are dropdowns.
+// "lists" maps a field to the PBX list its choices come from. On/off fields come from the API
+// description (true/false), or from the current value when it is "true" or "false".
+const SETTING_TARGETS = {
+  account: {
+    title: "Account", needsAccount: true, readOperationId: "get_rest_domain_domain_user_settings_ext",
+    readParams: (domain, account) => ({ domain, ext: account }),
+    writeOperationId: "post_rest_domain_domain_user_settings_ext",
+    lists: { location: "location", dial_plan: "dial_plan", tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh" },
+    plan: (domain, account, changes, reason) => ({ tool: "plan_update_account", args: { domain, account, changes, reason } }),
+  },
+  tenant: {
+    title: "Tenant", needsAccount: false, readOperationId: "get_rest_domain_domain_settings",
+    readParams: (domain) => ({ domain }),
+    writeOperationId: "post_rest_domain_domain_settings",
+    lists: { tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh", default_dialplan: "dial_plan", default_location: "location" },
+    plan: (domain, _account, changes, reason) => ({ tool: "plan_update_tenant_settings", args: { domain, changes, reason } }),
+  },
+  attendant: {
+    title: "Auto attendant", needsAccount: true, readOperationId: "get_rest_attendant_account_settings",
+    readParams: (domain, account) => ({ account: `${account}@${domain}` }),
+    writeOperationId: "post_rest_attendant_account_settings",
+    lists: { moh: "moh", first_lang: "lang_audio", second_lang: "lang_audio" },
+    plan: (domain, account, changes, reason) => ({ tool: "plan_vodia_change", args: { operation_id: "post_rest_attendant_account_settings", path_params: { account: `${account}@${domain}` }, body: changes, reason } }),
+  },
+};
+const ON_OFF = { title: "", empty: "", choices: [{ value: "true", label: "On" }, { value: "false", label: "Off" }] };
+const prettyField = (field) => field.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+function schemaEnums(operationId) {
+  const props = operationsById.get(operationId)?.requestBody?.schema?.properties || {};
+  return Object.fromEntries(Object.entries(props).filter(([, value]) => Array.isArray(value?.enum)).map(([key, value]) => [key, value.enum.map(String)]));
+}
+const isOnOff = (values) => values.length === 2 && values.every((v) => v === "true" || v === "false");
+const currentRow = (data) => (Array.isArray(data) ? data[0] : data) || {};
+
+// Everything the choice card needs for one dropdown setting, or the list of dropdown fields.
+async function settingChoices(callOperation, { domain, target, account, field }) {
+  const spec = SETTING_TARGETS[target];
+  if (!spec) throw new Error(`Unknown setting target. Use one of: ${Object.keys(SETTING_TARGETS).join(", ")}.`);
+  if (spec.needsAccount && !account) throw new Error(`Give the ${spec.title.toLowerCase()} number.`);
+  const current = currentRow((await callOperation(spec.readOperationId, { pathParams: spec.readParams(domain, account) })).data);
+  const enums = schemaEnums(spec.writeOperationId);
+  const onOff = new Set([...Object.keys(enums).filter((key) => isOnOff(enums[key])), ...Object.keys(current).filter((key) => current[key] === "true" || current[key] === "false" || current[key] === true || current[key] === false)]);
+  const otherEnums = Object.keys(enums).filter((key) => !isOnOff(enums[key]));
+  if (!field) {
+    return {
+      target, domain, account: account || null,
+      lists: Object.keys(spec.lists).map((key) => ({ field: key, title: FIELD_LISTS[spec.lists[key]].title })),
+      choices: otherEnums.map((key) => ({ field: key, title: prettyField(key) })),
+      onOff: [...onOff].filter((key) => !spec.lists[key]).sort(),
+    };
+  }
+  let list;
+  if (spec.lists[field]) list = await fieldChoices(callOperation, domain, field, account || "", spec.lists[field]);
+  else if (otherEnums.includes(field)) list = { title: prettyField(field), empty: "", choices: enums[field].map((value) => ({ value, label: value })) };
+  else if (onOff.has(field)) list = { ...ON_OFF, title: prettyField(field) };
+  if (!list) throw new Error(`"${field}" is not a dropdown setting here. Call choose_setting without a field to see the dropdown settings.`);
+  const now = current[field] === true ? "true" : current[field] === false ? "false" : String(current[field] ?? "");
+  const match = list.choices.find((row) => row.value === now);
+  const plan = spec.plan(domain, account || null, { [field]: "VALUE" }, `Chosen on the setting card: ${list.title}`);
+  return {
+    target, targetTitle: spec.title, domain, account: account || null, field, title: list.title,
+    current: now, currentLabel: match ? match.label : now === "" ? (list.empty || "Not set") : now,
+    empty: list.empty || null, choices: list.choices,
+    apply: { planTool: plan.tool, planArgs: plan.args, applyTool: "apply_vodia_change", replace: "VALUE" },
+  };
+}
+
+// On/off and other fixed values the API declares: refuse anything else at plan time.
+function checkDeclaredValues(operationId, body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return body;
+  const enums = schemaEnums(operationId), out = { ...body };
+  for (const [key, allowed] of Object.entries(enums)) {
+    if (!Object.hasOwn(out, key)) continue;
+    let value = out[key];
+    if (isOnOff(allowed)) {
+      const low = String(value).trim().toLowerCase();
+      if (value === true || ["true", "on", "yes", "1"].includes(low)) value = "true";
+      else if (value === false || ["false", "off", "no", "0"].includes(low)) value = "false";
+    }
+    if (!allowed.includes(String(value))) throw new Error(`${prettyField(key)} must be one of: ${allowed.join(", ")}. Nothing was planned.`);
+    out[key] = String(value);
+  }
+  return out;
 }
 
 // Accepts the value, or the name as shown on the PBX page (any case), or a part of the name that
@@ -901,12 +989,12 @@ function pickChoice(list, wanted) {
   return { error: `${list.title} "${text}" does not exist here. Choose one of: ${shown(list.choices.slice(0, 40))}${list.choices.length > 40 ? `, and ${list.choices.length - 40} more (use get_field_choices)` : ""}, or "${list.empty}".` };
 }
 
-async function resolveListFields(callOperation, domain, changes, account) {
+async function resolveListFields(callOperation, domain, changes, account, target = "account") {
   if (!changes || typeof changes !== "object") return changes;
   const out = { ...changes };
-  for (const field of Object.keys(FIELD_LISTS)) {
+  for (const [field, listKey] of Object.entries(SETTING_TARGETS[target].lists)) {
     if (!Object.hasOwn(out, field)) continue;
-    const list = await fieldChoices(callOperation, domain, field, account);
+    const list = await fieldChoices(callOperation, domain, field, account, listKey);
     if (!list) continue;
     const picked = pickChoice(list, out[field]);
     if (picked.error) throw new Error(`${picked.error} Nothing was planned.`);
@@ -914,6 +1002,8 @@ async function resolveListFields(callOperation, domain, changes, account) {
   }
   return out;
 }
+
+export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
 
 function accountBatchOperation(item) {
   const operationId = item.action === 'create' ? 'post_rest_domain_domain_addacc' : 'post_rest_domain_domain_user_settings_ext';
@@ -947,6 +1037,10 @@ function publicAccountBatchPlan(plan, redactSensitive) {
 }
 
 export function registerAdminTools(server, { audit, success, failure, redactSensitive, callOperation, actor = "system-admin" }) {
+  // The setting choice card: radio buttons for one dropdown or on/off setting, shown by apps that display cards.
+  if (typeof server.registerResource === "function") server.registerResource("Vodia setting choice", SETTING_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: SETTING_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/setting-choice-app.html"), "utf8") }],
+  }));
   const parameterValue = z.union([z.string().max(4096), z.number(), z.boolean()]);
   const parameterMap = z.record(z.string(), parameterValue);
   const outputSchema = { data: z.any(), meta: z.record(z.string(), z.any()) };
@@ -1254,6 +1348,12 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ operation_id, path_params, query_params, body, reason }) => {
     audit("plan_vodia_change", { actor, operation_id, path_params, query_params, body, reason });
     try {
+      // Dropdown and on/off fields are checked here too, for any change the API describes.
+      if (operation_id === "post_rest_attendant_account_settings") {
+        const [ext, domain] = String(path_params?.account || "").split("@");
+        if (ext && domain) body = await resolveListFields(callOperation, domain, body, ext, "attendant");
+      }
+      body = checkDeclaredValues(operation_id, body);
       const plan = await makePlan({ operationId: operation_id, pathParams: path_params || {}, queryParams: query_params || {}, body, reason, actor, callOperation });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Change planned. Review the exact request and preimage before applying it.");
     } catch (error) { return failure(error, "plan"); }
@@ -1364,6 +1464,28 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation, preimageOverride: NEW_ACCOUNT_PREIMAGE });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account creation planned. Review the account type and every requested identifier.");
     } catch (error) { return failure(error, "plan"); }
+  });
+
+  server.registerTool("choose_setting", {
+    title: "Show a setting's choices as a card",
+    description: `Show the real choices for a dropdown or on/off setting on an extension or other account (target account), the tenant (target tenant) or an auto attendant (target attendant), with the current value. Apps that show cards display radio buttons and an Apply button; the change still goes through the normal plan and approval. Without a field, lists which settings of that target are dropdowns or on/off. Use this whenever a person wants to change a setting that has fixed choices, instead of guessing a value. Read-only.`,
+    inputSchema: {
+      domain: z.string().min(1),
+      target: z.enum(Object.keys(SETTING_TARGETS)).default("account"),
+      account: z.string().min(1).max(128).optional().describe("Extension or account number; needed for account and attendant"),
+      field: z.string().min(1).max(80).optional().describe("Setting name, e.g. tz, location, moh, lang_audio, dial_plan, or an on/off setting"),
+    },
+    outputSchema,
+    _meta: { ui: { resourceUri: SETTING_CARD_URI }, "ui/resourceUri": SETTING_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, target, account, field }) => {
+    audit("choose_setting", { actor, domain, target, account, field });
+    try {
+      enforceTenant({ domain });
+      const data = await settingChoices(callOperation, { domain, target: target || "account", account, field });
+      if (!field) return success(data, { domain, target }, `${data.lists.length + data.choices.length + data.onOff.length} dropdown or on/off settings for this ${SETTING_TARGETS[data.target].title.toLowerCase()}.`);
+      return success(data, { domain, target, field }, `${data.title}: now ${data.currentLabel}. ${data.choices.length} choices${data.empty ? `, plus "${data.empty}"` : ""}. To change it, call ${data.apply.planTool} with the chosen value, then apply_vodia_change.`);
+    } catch (error) { return failure(error, "setting choices"); }
   });
 
   server.registerTool("get_field_choices", {
@@ -2021,6 +2143,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, changes, reason }) => {
     audit("plan_update_tenant_settings", { actor, domain, changes, reason });
     try {
+      changes = checkDeclaredValues("post_rest_domain_domain_settings", await resolveListFields(callOperation, domain, changes, "", "tenant"));
       const plan = await makePlan({ operationId: "post_rest_domain_domain_settings", pathParams: { domain }, body: changes, reason, actor, callOperation });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Tenant settings update planned.");
     } catch (error) { return failure(error, "plan"); }

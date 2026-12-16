@@ -11,7 +11,7 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
 // One extension. The stand-in PBX quietly ignores "pronunciation", like a field the PBX does not take.
-let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "" };
+let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "", dnd: "false", tz: "" };
 const writes = [];
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
@@ -25,7 +25,9 @@ const pbx = createServer((req, res) => {
       "/rest/domain/one.example.com/account/7000/list/list_timezones": { list: [{ name: "", value: "" }, { name: "Eastern Time Zone - 12/16 12:08", value: "EDT" }, { name: "Eastern Time Zone (No DST) - 12/16 12:08", value: "EST" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] },
       "/rest/domain/one.example.com/account/7000/list/list_moh,extensions:moh:user,moh,moh_def,dom_acd.htm": { list: [{ name: "Domain Default", value: "" }, { name: "moh.wav", value: "1" }, { name: "moh2.wav", value: "2" }] },
       "/rest/domain/one.example.com/dialplans": [{ name: "Default", value: "1" }, { name: "Malachi", value: "4" }],
+      "/rest/domain/one.example.com/extensions": [{ name: "7000" }],
     };
+    if (at.pathname === "/rest/domain/one.example.com/settings") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ anonymous: "false", tz: "EDT", lang_web: "" })); }
     if (lists[decodeURIComponent(at.pathname)]) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(lists[decodeURIComponent(at.pathname)])); }
     if (at.pathname === "/rest/domain/one.example.com/locations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ id: "1", name: "Northridge" }])); }
     res.setHeader("content-type", "application/json");
@@ -128,4 +130,36 @@ test("dropdown fields take a value or a name from the PBX's list", async () => {
   assert.equal(choices.bad, false, choices.text);
   assert.deepEqual(choices.data.choices.map((row) => row.value), ["EDT", "EST", "PDT"]);
   assert.equal(choices.data.choices[0].label, "Eastern Time Zone");
+});
+
+test("choose_setting gives the card the choices, the current value and how to apply", async () => {
+  const tz = await call("choose_setting", { domain: "one.example.com", target: "account", account: "7000", field: "tz" });
+  assert.equal(tz.bad, false, tz.text);
+  assert.deepEqual(tz.data.choices.map((row) => row.value), ["EDT", "EST", "PDT"]);
+  assert.equal(tz.data.current, ""); assert.equal(tz.data.currentLabel, "Tenant default");
+  assert.deepEqual(tz.data.apply, { planTool: "plan_update_account", planArgs: { domain: "one.example.com", account: "7000", changes: { tz: "VALUE" }, reason: "Chosen on the setting card: Time zone" }, applyTool: "apply_vodia_change", replace: "VALUE" });
+  const dnd = await call("choose_setting", { domain: "one.example.com", account: "7000", field: "dnd" });
+  assert.deepEqual(dnd.data.choices, [{ value: "true", label: "On" }, { value: "false", label: "Off" }]); assert.equal(dnd.data.currentLabel, "Off");
+  const all = await call("choose_setting", { domain: "one.example.com", account: "7000" });
+  assert.ok(all.data.lists.some((row) => row.field === "tz")); assert.ok(all.data.onOff.includes("dnd"));
+  const free = await call("choose_setting", { domain: "one.example.com", account: "7000", field: "first_name" });
+  assert.ok(free.bad); assert.match(free.text, /not a dropdown setting/);
+});
+
+test("tenant settings: on/off fields and lists come from the API and the PBX", async () => {
+  const anon = await call("choose_setting", { domain: "one.example.com", target: "tenant", field: "anonymous" });
+  assert.equal(anon.bad, false, anon.text); assert.equal(anon.data.currentLabel, "Off");
+  assert.equal(anon.data.apply.planTool, "plan_update_tenant_settings");
+  const tz = await call("choose_setting", { domain: "one.example.com", target: "tenant", field: "tz" });
+  assert.equal(tz.data.currentLabel, "Eastern Time Zone");
+  const wrong = await call("plan_update_tenant_settings", { domain: "one.example.com", changes: { anonymous: "maybe" }, reason: "test" });
+  assert.ok(wrong.bad); assert.match(wrong.text, /Anonymous must be one of: true, false/);
+});
+
+test("the card is served to apps that show cards", async () => {
+  const listed = await rpc(admin, "tools/list", {});
+  const tool = listed.tools.find((one) => one.name === "choose_setting");
+  assert.equal(tool._meta.ui.resourceUri, "ui://vodia/setting-choice/v1/mcp-app.html");
+  const read = await rpc(admin, "resources/read", { uri: "ui://vodia/setting-choice/v1/mcp-app.html" });
+  assert.equal(read.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(read.contents[0].text, /Vodia setting/);
 });
