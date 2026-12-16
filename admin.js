@@ -848,6 +848,22 @@ const bulkDeletePlans = keepPlans(new Map(), (plan) => ({
 
 const NEW_ACCOUNT_PREIMAGE = { available: false, data: null, note: "New accounts have no earlier state. They are read back after the create." };
 
+// Some account fields only take a value from a list kept on the PBX. Check them before planning,
+// so an unknown value is refused with the real choices instead of being silently dropped.
+async function resolveListFields(callOperation, domain, changes) {
+  if (!changes || typeof changes !== "object" || !Object.hasOwn(changes, "location")) return changes;
+  const wanted = String(changes.location ?? "").trim();
+  if (!wanted || /^none$/i.test(wanted)) return { ...changes, location: "" };
+  const result = await callOperation("get_rest_domain_domain_locations", { pathParams: { domain } });
+  const rows = Array.isArray(result?.data) ? result.data : Object.values(result?.data || {});
+  const found = rows.find((row) => String(row?.id) === wanted) || rows.find((row) => String(row?.name || "").trim().toLowerCase() === wanted.toLowerCase());
+  if (!found) {
+    const choices = rows.map((row) => `${row.name} (id ${row.id})`).join(", ");
+    throw new Error(`Location "${wanted}" does not exist on ${domain}. ${choices ? `Choose one of: ${choices}, or "None".` : "This tenant has no locations yet; add one on the PBX first."} Nothing was planned.`);
+  }
+  return { ...changes, location: String(found.id) };
+}
+
 function accountBatchOperation(item) {
   const operationId = item.action === 'create' ? 'post_rest_domain_domain_addacc' : 'post_rest_domain_domain_user_settings_ext';
   const operation = operationsById.get(operationId);
@@ -1308,6 +1324,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, account, changes, reason }) => {
     audit("plan_update_account", { actor, domain, account, changes, reason });
     try {
+      changes = await resolveListFields(callOperation, domain, changes);
       const rating = accountChangeRisk(changes);
       const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
       return success({ ...publicPlan(plan, redactSensitive), fieldRisk: rating }, { expiresAt: plan.expiresAt }, rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`);
@@ -1336,6 +1353,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       const normalized = normalizeAccountBatchOperations(operations);
       const tenant = enforceTenant({ domain });
+      for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes);
       // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
       for (const [index, item] of normalized.entries()) {
         const operation = accountBatchOperation(item);

@@ -10,17 +10,18 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
-// One extension. The stand-in PBX quietly ignores "location", like a field the PBX does not take.
-let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", cfa: "" };
+// One extension. The stand-in PBX quietly ignores "pronunciation", like a field the PBX does not take.
+let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "" };
 const writes = [];
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     const at = new URL(req.url, "http://pbx");
     if (/^\/rest\/domain\/one\.example\.com\/user_settings\/7000$/.test(at.pathname)) {
-      if (req.method === "POST") { writes.push(JSON.parse(data)); const { location, ...rest } = JSON.parse(data); ext = { ...ext, ...rest }; }
+      if (req.method === "POST") { writes.push(JSON.parse(data)); const { pronunciation, ...rest } = JSON.parse(data); ext = { ...ext, ...rest }; }
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    if (at.pathname === "/rest/domain/one.example.com/locations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ id: "1", name: "Northridge" }])); }
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
   });
@@ -77,20 +78,31 @@ test("forwarding needs the Sensitive settings switch, alone or mixed with a name
 });
 
 test("a field the PBX quietly ignores is reported, not passed as success", async () => {
-  const done = await applyApproved(await plan({ position: "Night audit", location: "Lobby" }));
+  const done = await applyApproved(await plan({ position: "Night audit", pronunciation: "SAY-lem" }));
   assert.equal(done.bad, false, done.text);
   assert.equal(done.data.fieldCheck.allApplied, false);
-  assert.deepEqual(done.data.fieldCheck.notApplied.map((row) => row.field), ["location"]);
+  assert.deepEqual(done.data.fieldCheck.notApplied.map((row) => row.field), ["pronunciation"]);
   assert.deepEqual(done.data.fieldCheck.applied, ["position"]);
-  assert.match(done.text, /These fields did not take: location/);
+  assert.match(done.text, /These fields did not take: pronunciation/);
 });
 
 test("in a batch, a field that did not take is listed", async () => {
-  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "test batch", operations: [{ action: "update", account: "7000", changes: { room: "12", location: "Annex" } }] });
+  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "test batch", operations: [{ action: "update", account: "7000", changes: { room: "12", pronunciation: "SAY-lem" } }] });
   assert.equal(made.bad, false, made.text);
   const change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
   await call("apply_account_batch", change); await approve((await waiting()).at(-1));
   const done = await call("apply_account_batch", change);
   assert.equal(done.bad, false, done.text);
-  assert.deepEqual(done.data.fieldsNotApplied, ["7000: location"]);
+  assert.deepEqual(done.data.fieldsNotApplied, ["7000: pronunciation"]);
+});
+
+test("a location must be one the tenant has; a name becomes its id", async () => {
+  const bad = await plan({ location: "Remote Office" });
+  assert.ok(bad.bad); assert.match(bad.text, /Location "Remote Office" does not exist/); assert.match(bad.text, /Northridge \(id 1\)/);
+  const good = await plan({ location: "northridge" });
+  assert.equal(good.bad, false, good.text); assert.equal(good.data.request.body.location, "1");
+  const done = await applyApproved(good);
+  assert.equal(done.bad, false, done.text); assert.equal(ext.location, "1"); assert.deepEqual(done.data.fieldCheck.notApplied, []);
+  const none = await plan({ location: "None" });
+  assert.equal(none.data.request.body.location, "");
 });
