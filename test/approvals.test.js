@@ -20,6 +20,8 @@ const pbx = createServer((req, res) => {
     if (at.pathname === "/rest/system/pcap") { if (id !== "7") { res.setHeader("content-type", "text/html"); return res.end("<html>no such file</html>"); } return res.end(CAPTURE); }
     if (/\/cdr$/.test(at.pathname)) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(["7", "8"].includes(id) ? [CALLS.find((call) => String(call.id) === id)] : [])); }
     if (/\/cdrs$/.test(at.pathname)) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(at.searchParams.get("page") === "1" ? CALLS : [])); }
+    // 7999 stands for an account the PBX said it made but does not have.
+    if (req.method === "GET" && /\/user_settings\/7999$/.test(at.pathname)) { res.statusCode = 404; return res.end(""); }
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(req.url.includes("/settings") ? settings : req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
   });
@@ -121,16 +123,30 @@ test("a batch shows every value, and one too big to check is refused", async () 
 test("an approved batch reaches the PBX, and only after a person approves it", async () => {
   for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });
   const before = writes.length;
-  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "add Salem", operations: [{ action: "create", type: "extensions", accounts: "7000" }, { action: "update", account: "7000", changes: { first_name: "Salem", display_name: "New Hampshire" } }] });
+  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "add Salem", operations: [{ action: "create", type: "extensions", accounts: "7000,7999" }, { action: "update", account: "7000", changes: { first_name: "Salem", display_name: "New Hampshire" } }] });
   const found = JSON.stringify(made.data), change = { change_id: /account-batch-[0-9a-f-]+/.exec(found)[0], confirmation: JSON.parse(`"${/"requiredConfirmation":"((?:[^"\\]|\\.)*)"/.exec(found)[1]}"`) };
   assert.match((await call("apply_account_batch", change)).text, /NOT DONE YET/); assert.equal(writes.length, before);
   await approve((await waiting())[0]);
   const done = await call("apply_account_batch", change);
   assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /Unknown Vodia read operation/);
   assert.equal(writes.length, before + 2);
-  assert.match(writes[before].url, /\/rest\/domain\/one\.example\.com\/addacc$/); assert.match(writes[before].body, /"account_ext":"7000"/);
+  assert.match(writes[before].url, /\/rest\/domain\/one\.example\.com\/addacc$/); assert.match(writes[before].body, /"account_ext":"7000,7999"/);
+  // Each new account is read back: 7000 is there, 7999 is reported as missing.
+  assert.deepEqual(done.data.data.notFoundAfterCreate, ["7999"]);
+  assert.deepEqual(done.data.data.results[0].verification.accounts.map((row) => [row.account, row.exists]), [["7000", true], ["7999", false]]);
   assert.match(writes[before + 1].body, /Salem/);
   assert.ok((await call("apply_account_batch", change)).bad); assert.equal(writes.length, before + 2);
+});
+test("a single account create is read back after it is applied", async () => {
+  for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });
+  const made = await call("plan_create_account", { domain: "one.example.com", type: "acds", accounts: "7103", reason: "test queue" });
+  assert.equal(made.bad, false, made.text); assert.match(JSON.stringify(made.data), /read back after the create/);
+  const found = JSON.stringify(made.data), change = { change_id: /"changeId":"([^"]+)"/.exec(found)[1], confirmation: JSON.parse(`"${/"confirmationRequired":"((?:[^"\\]|\\.)*)"/.exec(found)[1]}"`) };
+  await call("apply_vodia_change", change); await approve((await waiting())[0]);
+  const done = await call("apply_vodia_change", change);
+  assert.equal(done.bad, false, done.text);
+  const verification = done.data.data.verification;
+  assert.equal(verification.available, true); assert.equal(verification.allPresent, true); assert.deepEqual(verification.accounts.map((row) => row.account), ["7103"]);
 });
 test("a batch with a hidden value is refused when it is planned", async () => {
   const made = await call("plan_account_batch", { domain: "one.example.com", reason: "set a password", operations: [{ action: "update", account: "7000", changes: { password: "[REDACTED]" } }] });

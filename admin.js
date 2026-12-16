@@ -731,6 +731,52 @@ function normalizeAccountBatchOperations(operations) {
   });
 }
 
+// After an account create, read each new account back. The PBX answers the create with an
+// empty 200, so this is the only proof the accounts exist. user_settings/{ext} works for
+// every account type and returns 404 for a number that does not exist.
+const ACCOUNT_VERIFY_LIMIT = 50;
+function requestedAccounts(accounts) {
+  const list = [];
+  for (const part of String(accounts || "").split(",").map((v) => v.trim()).filter(Boolean)) {
+    const range = /^(\d+)-(\d+)$/.exec(part);
+    if (range && range[1].length === range[2].length && Number(range[2]) >= Number(range[1])) {
+      for (let n = Number(range[1]); n <= Number(range[2]) && list.length <= ACCOUNT_VERIFY_LIMIT; n += 1) list.push(String(n).padStart(range[1].length, "0"));
+    } else list.push(part);
+    if (list.length > ACCOUNT_VERIFY_LIMIT) break;
+  }
+  return list;
+}
+
+async function verifyAccountsCreated(callOperation, domain, accounts) {
+  const wanted = requestedAccounts(accounts);
+  if (!wanted.length) return { available: false, error: "No account numbers to check.", data: null };
+  const truncated = wanted.length > ACCOUNT_VERIFY_LIMIT;
+  const checked = [];
+  for (const account of wanted.slice(0, ACCOUNT_VERIFY_LIMIT)) {
+    try {
+      const result = await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } });
+      const aliases = Array.isArray(result?.data?.alias) ? result.data.alias.map(String) : [];
+      checked.push({ account, exists: true, aliases });
+    } catch (error) {
+      const message = String(error?.message || error);
+      checked.push(/HTTP 404/.test(message) ? { account, exists: false } : { account, exists: null, error: message.slice(0, 200) });
+    }
+  }
+  const missing = checked.filter((row) => row.exists === false).map((row) => row.account);
+  const unknown = checked.filter((row) => row.exists === null).map((row) => row.account);
+  return {
+    available: true,
+    operationId: "get_rest_domain_domain_user_settings_ext",
+    allPresent: missing.length === 0 && unknown.length === 0 && !truncated,
+    accounts: checked,
+    missing,
+    unknown,
+    ...(truncated ? { note: `Only the first ${ACCOUNT_VERIFY_LIMIT} accounts were checked.` } : {}),
+  };
+}
+
+const NEW_ACCOUNT_PREIMAGE = { available: false, data: null, note: "New accounts have no earlier state. They are read back after the create." };
+
 function accountBatchOperation(item) {
   const operationId = item.action === 'create' ? 'post_rest_domain_domain_addacc' : 'post_rest_domain_domain_user_settings_ext';
   const operation = operationsById.get(operationId);
@@ -1177,7 +1223,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       if (!/^[A-Za-z0-9*#._/-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
       const body = type === "extensions" ? { type, account_ext: accounts } : { type, account: accounts };
-      const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation });
+      const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation, preimageOverride: NEW_ACCOUNT_PREIMAGE });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account creation planned. Review the account type and every requested identifier.");
     } catch (error) { return failure(error, "plan"); }
   });
@@ -1274,8 +1320,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           if (!policy.allowed) throw new Error(`Blocked by administrator policy: ${policy.reason}`);
           const pathParams = item.action === 'create' ? { domain: plan.domain } : { domain: plan.domain, ext: item.account };
           const result = await rawRequest(operation, { pathParams, body: accountBatchBody(item) });
+          const verification = item.action === 'create' ? await verifyAccountsCreated(callOperation, plan.domain, item.accounts) : undefined;
           succeeded += 1;
-          results.push({ index: i, action: item.action, target: item.action === 'create' ? item.accounts : item.account, success: true, status: result?.meta?.status ?? result?.status ?? null });
+          results.push({ index: i, action: item.action, target: item.action === 'create' ? item.accounts : item.account, success: true, status: result?.meta?.status ?? result?.status ?? null, ...(verification ? { verification } : {}) });
         } catch (error) {
           results.push({ index: i, action: item.action, target: item.action === 'create' ? item.accounts : item.account, success: false, error: String(error?.message || error).slice(0, 500) });
           break;
@@ -1285,7 +1332,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const failed = results.filter(x => !x.success).length;
       const notAttempted = plan.operations.length - results.length;
       audit("account_batch_applied", { actor, change_id: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted });
-      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted, complete: failed === 0 && notAttempted === 0, results }, { changesMade: succeeded > 0, partial: failed > 0 || notAttempted > 0 }, failed ? "Account batch stopped at the first failed operation. Earlier successful operations were not rolled back automatically." : "Account batch applied successfully.");
+      const notFoundAfterCreate = results.flatMap((row) => row.verification?.missing || []);
+      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted, complete: failed === 0 && notAttempted === 0, notFoundAfterCreate, results }, { changesMade: succeeded > 0, partial: failed > 0 || notAttempted > 0 }, failed ? "Account batch stopped at the first failed operation. Earlier successful operations were not rolled back automatically." : "Account batch applied successfully.");
     } catch (error) { return failure(error, "apply account batch"); }
   });
 
@@ -1932,6 +1980,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
             pathParams: { domain: plan.precondition.domain },
           }).then((current) => ({ available: true, operationId: "get_rest_domain_domain_did", data: current.data }))
             .catch((error) => ({ available: false, error: error.message || String(error), data: null }))
+        : plan.operationId === "post_rest_domain_domain_addacc"
+          ? await verifyAccountsCreated(callOperation, plan.pathParams.domain, plan.body?.account_ext ?? plan.body?.account)
         : await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
       const data = redactSensitive({ operationId: plan.operationId, status: result.status, tenant: plan.tenant, reason: plan.reason, result: result.data, verification });
       audit("vodia_change_applied", {
