@@ -2,6 +2,7 @@
 
 import { AuthService, readAuthConfig } from "./auth.js";
 import { serverSetupLink } from "./setup-v1.js";
+import { createApprovalDesk } from "./approvals.js";
 
 function argument(name, fallback = "") {
   const index = process.argv.indexOf(`--${name}`);
@@ -42,6 +43,13 @@ try {
     case "setup-link":
       process.stdout.write(`${serverSetupLink(service, argument("email"))}\n`);
       break;
+    case "changes": {
+      const desk = createApprovalDesk({ db: service.db, audit() {}, publicBase: service.config.publicBase }), want = process.argv[3];
+      if (want && !["on", "off"].includes(want)) throw new Error("Use on or off.");
+      if (want) desk.setChanges(want === "on", "server");
+      process.stdout.write(`${desk.changesOn() ? "on" : "off"}\n`);
+      break;
+    }
     case "list-users":
       output(service.listUsers());
       break;

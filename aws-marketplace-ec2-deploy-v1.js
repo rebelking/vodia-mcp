@@ -1,3 +1,4 @@
+import { approved, keepPlans } from "./approvals.js";
 import { registerUbuntuPocTools } from "./ubuntu-poc-deploy.mjs";
 import { registerCloudflarePostdeploy } from "./cloudflare-postdeploy.mjs";
 import * as postdeployCloudflare from "./cloudflare-integration.js";
@@ -56,11 +57,11 @@ const AWS_DISCOVERY_REGION = process.env.VODIA_MCP_AWS_MARKETPLACE_DISCOVERY_REG
 const AWS_CONNECT_UI_URI = "ui://vodia/aws-connect/mcp-app.html";
 const AWS_CONNECT_UI_HTML = process.env.VODIA_MCP_AWS_CONNECT_UI_HTML || "/opt/vodia-mcp/ui/aws-connect-app.html";
 const REQUIRE_MSP_CUSTOMER_CONTEXT = String(process.env.VODIA_MSP_REQUIRE_CUSTOMER_CONTEXT || "").toLowerCase() === "true";
-const deploymentPlans = new Map();
+const deploymentPlans = keepPlans(new Map());
 const deploymentLocks = new Set();
-const terminationPlans = new Map();
+const terminationPlans = keepPlans(new Map());
 const VODIA_TERMINATION_PLAN_TTL_MS = Number(process.env.VODIA_MCP_AWS_TERMINATION_PLAN_TTL_MS || 10 * 60 * 1000);
-const marketplacePurchaseQuotes = new Map();
+const marketplacePurchaseQuotes = keepPlans(new Map());
 const AWS_MARKETPLACE_QUOTE_TTL_MS = Number(process.env.VODIA_MCP_AWS_MARKETPLACE_QUOTE_TTL_MS || 15 * 60 * 1000);
 
 function resolveToolConnection({ customerId, roleArn, externalId }, extra, allowedRoles = ["MSP_ADMIN","CUSTOMER_ADMIN","OPERATOR","READ_ONLY"]) {
@@ -397,7 +398,7 @@ async function prepareVodiaMarketplacePurchase(roleArn, externalId, input, custo
 
   let quote;
   try {
-    quote = await client.send(new CreateAgreementRequestCommand(agreementRequest));
+    quote = await approved(client).send(new CreateAgreementRequestCommand(agreementRequest));
   } catch (error) {
     throw purchaseError(error, intent === "AMEND" ? "CreateAgreementRequest AMEND" : "CreateAgreementRequest NEW");
   }
@@ -458,7 +459,7 @@ async function acceptVodiaMarketplacePurchase(agreementRequestId, confirmation, 
   }
 
   const client = agreementClient(pending.roleArn, pending.externalId);
-  const out = await client.send(new AcceptAgreementRequestCommand({ agreementRequestId }));
+  const out = await approved(client).send(new AcceptAgreementRequestCommand({ agreementRequestId }));
   if (!out.agreementId) throw new Error("AGREEMENT_ACCEPT_UNVERIFIED: AWS returned no agreementId.");
 
   marketplacePurchaseQuotes.delete(agreementRequestId);
@@ -867,7 +868,7 @@ async function createDedicatedFirewall(client, plan) {
     {Key:"VodiaMarketplaceProductId",Value:plan.productId},
     {Key:"VodiaMcpDeploymentPlanId",Value:plan.planId}];
   if (plan.customerId) tags.push({Key:"VodiaMspCustomerId",Value:plan.customerId});
-  const out = await client.send(new CreateSecurityGroupCommand({
+  const out = await approved(client).send(new CreateSecurityGroupCommand({
     GroupName:groupName, Description:`Vodia PBX firewall for ${plan.name}`.slice(0,255),
     VpcId:fw.vpcId, TagSpecifications:[{ResourceType:"security-group",Tags:tags}]
   }));
@@ -875,7 +876,7 @@ async function createDedicatedFirewall(client, plan) {
   if (!/^sg-[a-f0-9]{8,17}$/.test(groupId || ""))
     throw new Error("VODIA_FIREWALL_CREATE_UNVERIFIED: check AWS security groups before retrying.");
   try {
-    await client.send(new AuthorizeSecurityGroupIngressCommand({GroupId:groupId,IpPermissions:fw.rules}));
+    await approved(client).send(new AuthorizeSecurityGroupIngressCommand({GroupId:groupId,IpPermissions:fw.rules}));
     let group;
     for (let attempt=0;attempt<6;attempt++) {
       try {
@@ -892,7 +893,7 @@ async function createDedicatedFirewall(client, plan) {
     return groupId;
   } catch (error) {
     // No RunInstances request was made yet: this exact newly created group is safe to remove.
-    try { await client.send(new DeleteSecurityGroupCommand({GroupId:groupId})); }
+    try { await approved(client).send(new DeleteSecurityGroupCommand({GroupId:groupId})); }
     catch (cleanup) { throw new Error(`VODIA_FIREWALL_CLEANUP_NEEDED: group ${groupId}; ${String(error?.message||error)}; cleanup: ${String(cleanup?.message||cleanup)}`); }
     throw error;
   }
@@ -2225,7 +2226,7 @@ const VODIA_DEPLOYMENT_METHOD_V72 = true;
           // This DryRun validates the launch with the existing group only. The
           // dedicated firewall is created and attached after approval.
           try {
-            await client.send(new CreateSecurityGroupCommand({
+            await approved(client).send(new CreateSecurityGroupCommand({
             GroupName:`vodia-pbx-${randomUUID()}`,
               Description:"Vodia firewall permission preflight", VpcId:firewall.vpcId,
               TagSpecifications:[{ResourceType:"security-group",Tags:[{Key:"ManagedBy",Value:"VodiaMCP"}]}],
@@ -2365,7 +2366,7 @@ const VODIA_DEPLOYMENT_METHOD_V72 = true;
           if (groupId) {
             try { await dryRunLaunch(client,launchParams); }
             catch (error) {
-              try { await client.send(new DeleteSecurityGroupCommand({GroupId:groupId})); }
+              try { await approved(client).send(new DeleteSecurityGroupCommand({GroupId:groupId})); }
               catch (cleanup) { throw new Error(`VODIA_FIREWALL_CLEANUP_NEEDED: group ${groupId}; ${String(error?.message||error)}; cleanup: ${String(cleanup?.message||cleanup)}`); }
               throw error;
             }
@@ -2424,7 +2425,7 @@ const VODIA_DEPLOYMENT_METHOD_V72 = true;
             const attemptParams=runParamsForSubnetV87(launchParams,subnetId);
             const clientToken=baseClientToken+"-"+String(attemptIndex+1);
             try {
-              out=await client.send(new RunInstancesCommand({...attemptParams,ClientToken:clientToken}));
+              out=await approved(client).send(new RunInstancesCommand({...attemptParams,ClientToken:clientToken}));
               launchedSubnetId=subnetId;
               capacityAttempts.push({subnetId,status:"LAUNCHED"});
               break;
@@ -2441,7 +2442,7 @@ const VODIA_DEPLOYMENT_METHOD_V72 = true;
                 // capacity, so no EC2 instance exists from these attempts.
                 // The dedicated firewall can therefore be cleaned up safely.
                 if(groupId){
-                  try { await client.send(new DeleteSecurityGroupCommand({GroupId:groupId})); }
+                  try { await approved(client).send(new DeleteSecurityGroupCommand({GroupId:groupId})); }
                   catch(cleanup){
                     throw new Error(`VODIA_FIREWALL_CLEANUP_NEEDED: all EC2 attempts were rejected for capacity, but firewall ${groupId} could not be removed. cleanup: ${String(cleanup?.message||cleanup)}`);
                   }
@@ -2653,7 +2654,7 @@ const VODIA_DEPLOYMENT_METHOD_V72 = true;
         if (state === "terminated") throw new Error("INSTANCE_ALREADY_TERMINATED: no termination request was sent.");
         if (state === "shutting-down") throw new Error("INSTANCE_TERMINATION_ALREADY_IN_PROGRESS: no duplicate request was sent.");
 
-        const terminated=await client.send(new TerminateInstancesCommand({ InstanceIds:[plan.instanceId] }));
+        const terminated=await approved(client).send(new TerminateInstancesCommand({ InstanceIds:[plan.instanceId] }));
         const transition=(terminated.TerminatingInstances||[])[0]||{};
         const now=new Date().toISOString();
         upsertMarketplaceDeployment({

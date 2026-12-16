@@ -11,7 +11,8 @@ numbers, or provisioning credentials into prompts, logs, examples, or tickets.
 
 1. A typed planner validates the tenant, target, and required fields.
 2. Planning does not change the PBX.
-3. The plan returns an exact confirmation phrase.
+3. The plan returns an exact confirmation phrase, and a person approves the change
+   at `/approve`.
 4. `apply_vodia_change` accepts only the unchanged, unexpired, single-use plan
    and exact confirmation phrase.
 5. The MCP performs a verification read after applying the action.

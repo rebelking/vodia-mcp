@@ -1,3 +1,4 @@
+import { approved, keepPlans } from "./approvals.js";
 import { randomUUID } from "node:crypto";
 import {
   ChimeSDKVoiceClient,
@@ -24,8 +25,8 @@ import { GetCallerIdentityCommand, STSClient } from "@aws-sdk/client-sts";
 
 const DEFAULT_REGION = String(process.env.AWS_CHIME_REGION || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || "us-east-1").trim();
 const REGION_RE = /^[a-z]{2}(?:-gov)?-[a-z]+-\d$/;
-const PLAN_TTL_MS = 5 * 60 * 1000;
-const plans = new Map();
+const PLAN_TTL_MS = 15 * 60 * 1000;
+const plans = keepPlans(new Map());
 
 const COUNTRY_ALIASES = new Map([
   ["US","US"],["USA","US"],["UNITED STATES","US"],["UNITED STATES OF AMERICA","US"],
@@ -426,23 +427,23 @@ export async function applyAwsChimeChange({actor,changeId,confirmation}={}) {
   p.used=true;
   try {
     if (p.operation === "CreateVoiceConnector") {
-      const x=await voiceClient(p.request.AwsRegion).send(new CreateVoiceConnectorCommand(p.request));
+      const x=await approved(voiceClient(p.request.AwsRegion)).send(new CreateVoiceConnectorCommand(p.request));
       plans.delete(id);
       return {changeId:id,operation:p.operation,region:p.request.AwsRegion,deploymentCountry:p.deploymentCountry,voiceConnector:connectorSummary(x.VoiceConnector,p.request.AwsRegion)};
     }
     if (p.operation === "CreatePhoneNumberOrder") {
-      const x=await voiceClient(p.region).send(new CreatePhoneNumberOrderCommand(p.request));
+      const x=await approved(voiceClient(p.region)).send(new CreatePhoneNumberOrderCommand(p.request));
       plans.delete(id);
       return {changeId:id,operation:p.operation,region:p.region,order:orderSummary(x.PhoneNumberOrder)};
     }
     if (p.operation === "AssociatePhoneNumbersWithVoiceConnector") {
-      const x=await voiceClient(p.region).send(new AssociatePhoneNumbersWithVoiceConnectorCommand(p.request));
+      const x=await approved(voiceClient(p.region)).send(new AssociatePhoneNumbersWithVoiceConnectorCommand(p.request));
       plans.delete(id);
       return {changeId:id,operation:p.operation,region:p.region,phoneNumberErrors:x.PhoneNumberErrors || []};
     }
 
     if (p.operation === "PutVoiceConnectorTerminationCredentials") {
-      await voiceClient(p.region).send(new PutVoiceConnectorTerminationCredentialsCommand(p.request));
+      await approved(voiceClient(p.region)).send(new PutVoiceConnectorTerminationCredentialsCommand(p.request));
       plans.delete(id);
       return {
         changeId:id, operation:p.operation, region:p.region,
@@ -452,7 +453,7 @@ export async function applyAwsChimeChange({actor,changeId,confirmation}={}) {
       };
     }
     if (p.operation === "PutVoiceConnectorTermination") {
-      const x = await voiceClient(p.region).send(new PutVoiceConnectorTerminationCommand(p.request));
+      const x = await approved(voiceClient(p.region)).send(new PutVoiceConnectorTerminationCommand(p.request));
       plans.delete(id);
       return {
         changeId:id, operation:p.operation, region:p.region,
@@ -461,7 +462,7 @@ export async function applyAwsChimeChange({actor,changeId,confirmation}={}) {
       };
     }
     if (p.operation === "PutVoiceConnectorOrigination") {
-      const x = await voiceClient(p.region).send(new PutVoiceConnectorOriginationCommand(p.request));
+      const x = await approved(voiceClient(p.region)).send(new PutVoiceConnectorOriginationCommand(p.request));
       plans.delete(id);
       return {
         changeId:id, operation:p.operation, region:p.region,

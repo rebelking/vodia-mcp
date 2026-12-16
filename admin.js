@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted } from "./redact.js";
+import { changeView, finishing, keepPlans, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
@@ -84,7 +85,7 @@ for (const operation of loadApprovedLearnedCatalog()) operationsById.set(operati
 const PBX_URL = String(process.env.VODIA_URL || "").replace(/\/+$/, "");
 const PBX_USER = String(process.env.VODIA_USER || "");
 const PBX_PASS = String(process.env.VODIA_PASS || "");
-const PLAN_TTL_MS = Math.max(60_000, Math.min(Number(process.env.VODIA_CHANGE_PLAN_TTL_MS || 300_000), 900_000));
+const PLAN_TTL_MS = Math.max(60_000, Math.min(Number(process.env.VODIA_CHANGE_PLAN_TTL_MS || 900_000), 900_000));
 const PCAP_LIMIT_BYTES = Math.max(100_000, Math.min(Number(process.env.VODIA_PCAP_LIMIT_BYTES || 20_000_000), 100_000_000));
 const DESTRUCTIVE_ENABLED = /^true$/i.test(process.env.VODIA_ENABLE_DESTRUCTIVE || "");
 const ELEVATED_ENABLED = /^true$/i.test(process.env.VODIA_ENABLE_ELEVATED_WRITES || "");
@@ -96,7 +97,7 @@ const MAX_WRITE_BODY_BYTES = Math.max(4_096, Math.min(Number(process.env.VODIA_M
 const ALLOWED_DOMAINS = new Set(String(process.env.VODIA_ALLOWED_DOMAINS || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean));
 const ALLOWED_WRITE_OPERATIONS = new Set(String(process.env.VODIA_ALLOWED_WRITE_OPERATIONS || "").split(",").map((v) => v.trim()).filter(Boolean));
 const BLOCKED_WRITE_OPERATIONS = new Set(String(process.env.VODIA_BLOCKED_WRITE_OPERATIONS || "").split(",").map((v) => v.trim()).filter(Boolean));
-const plans = new Map();
+const plans = keepPlans(new Map(), (plan) => changeView({ ...plan, summary: operationsById.get(plan.operationId)?.summary }));
 
 const MICROSOFT_TEAMS_ALLOWED_ADDRESSES = "13.107.64.0/18 52.112.0.0/14 52.122.0.0/15 52.238.119.141/32 52.244.160.207/32 2603:1027::/48 2603:1037::/48 2603:1047::/48 2603:1057::/48 2603:1063::/39 2620:1ec:6::/48 2620:1ec:40::/42";
 
@@ -238,7 +239,7 @@ function operationPolicy(operation, { safeWrapper = false } = {}) {
     return { allowed: true, policy: "destructive" };
   }
   if (operation.risk === "elevated") {
-    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full && !ELEVATED_ENABLED) {
+    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.operator || (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full && !ELEVATED_ENABLED)) {
       return { allowed: false, reason: "Elevated writes require VODIA_ADMIN_PROFILE=full." };
     }
     return { allowed: true, policy: "full-admin" };
@@ -352,6 +353,7 @@ export async function retrieveCallPcap({ domain, callId, callOperation }) {
 }
 
 async function rawRequest(operation, { pathParams = {}, queryParams = {}, body } = {}) {
+  if (operation.method !== "GET" || operation.risk !== "read") requireApproved();
   validateWriteBody(body);
   const { url, path } = buildUrl(operation, pathParams, queryParams);
   const response = await fetch(url, {
@@ -699,8 +701,8 @@ function publicPlan(plan, redactSensitive) {
 // v0.14.8 generic account batch framework.
 // One MCP apply call may execute many non-destructive account creates/updates.
 // DELETE is deliberately excluded and remains under the existing destructive policy.
-const ACCOUNT_BATCH_PLAN_TTL_MS = 5 * 60 * 1000;
-const accountBatchPlans = new Map();
+const ACCOUNT_BATCH_PLAN_TTL_MS = 15 * 60 * 1000;
+const accountBatchPlans = keepPlans(new Map());
 
 function normalizeAccountBatchOperations(operations) {
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > 500) {
@@ -1079,7 +1081,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         action,
       },
       confirmationRequired: confirmation,
-      ttlMs: 60_000,
+      ttlMs: 300_000,
     });
   }
 
@@ -1868,7 +1870,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         if (Object.keys(restoreBody).length) {
           const timer = setTimeout(async () => {
             try {
-              await rawRequest(operation, { pathParams: plan.pathParams, queryParams: plan.queryParams, body: restoreBody });
+              await finishing(() => rawRequest(operation, { pathParams: plan.pathParams, queryParams: plan.queryParams, body: restoreBody }));
               audit("temporary_change_restored", { actor: plan.actor, operation_id: plan.operationId, tenant: plan.tenant, reason: plan.reason });
             } catch (error) {
               audit("temporary_change_restore_failed", { actor: plan.actor, operation_id: plan.operationId, error: error.message || String(error) });

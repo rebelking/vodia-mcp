@@ -1,7 +1,8 @@
+import { keepPlans } from './approvals.js';
 import { randomUUID } from 'node:crypto';
 import { normalizeHost, publicIpv4 } from './postdeploy-readiness.mjs';
 export function createDnsWorkflow({authorize,readInstance,cloudflare,now=Date.now}) {
-  const plans=new Map(),locks=new Set();
+  const plans=keepPlans(new Map()),locks=new Set();
   async function context(input,extra) {
     const actor=await authorize(input,extra);
     if(!actor)throw new Error('Authenticated MSP administrator required.');
@@ -24,7 +25,7 @@ export function createDnsWorkflow({authorize,readInstance,cloudflare,now=Date.no
       for(const [id,p] of plans)if(p.expires<=now())plans.delete(id);
       if(plans.size>=200)throw new Error('Too many pending plans. Wait five minutes.');
       const plan={customerId:input.customerId,region:input.region,instanceId:input.instanceId,hostname,
-        expectedIp:c.instance.PublicIpAddress,zone,zoneId:c.status.zoneId,actor:c.actor,expires:now()+300000,planId:randomUUID()};
+        expectedIp:c.instance.PublicIpAddress,zone,zoneId:c.status.zoneId,actor:c.actor,expires:now()+900000,planId:randomUUID()};
       plan.confirmation=`CREATE DNS ${hostname} ${plan.expectedIp}`;
       plans.set(plan.planId,plan);
       const {actor,expires,...view}=plan;

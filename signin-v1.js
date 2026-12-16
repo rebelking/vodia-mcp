@@ -34,6 +34,9 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
       alg INTEGER NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
     CREATE TABLE IF NOT EXISTS setup_identities (provider TEXT NOT NULL, subject TEXT NOT NULL, user_id TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (provider, subject));
     CREATE TABLE IF NOT EXISTS setup_sso (provider TEXT PRIMARY KEY, config TEXT NOT NULL)`);
+  // People who joined with Google or Microsoft have no password of their own.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='setup_no_password'").get()) db.exec(`CREATE TABLE setup_no_password (user_id TEXT PRIMARY KEY);
+    INSERT OR IGNORE INTO setup_no_password SELECT i.user_id FROM setup_identities i JOIN users u ON u.id=i.user_id WHERE i.created_at - u.created_at BETWEEN 0 AND 3`);
 
   // Short-lived, single-use secrets for a sign-in that is under way.
   const pending = new Map();
@@ -101,8 +104,38 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
       || data.length < 37 || !timingSafeEqual(data.subarray(0, 32), sha256(rpId)) || (data[32] & 5) !== 5) throw bad();
     return { started, raw, data, counter: data.readUInt32BE(33) };
   }
-  route("post", "/passkeys/options", "user", (_req, _res, who) => {
-    const keys = own(who.user.id).passkeys;
+  // Checks a passkey answer against the stored key and returns whose it is.
+  function usePasskey(body, kind) {
+    const { started, raw, data, counter } = checkPasskey(body, "webauthn.get", kind);
+    const row = db.prepare("SELECT * FROM setup_passkeys WHERE id=?").get(String(body?.id || ""));
+    if (!row) throw new Problem(401, "This passkey is not linked to an account here. Sign in another way, then add it.");
+    const key = createPublicKey({ key: Buffer.from(row.public_key, "base64"), format: "der", type: "spki" });
+    let good = false;
+    try { good = verify(row.alg === -8 ? null : "sha256", Buffer.concat([data, sha256(raw)]), key, bytes(body?.signature)); } catch { /* treated as a bad signature */ }
+    if (!good || ((counter || row.counter) && counter <= row.counter)) throw bad();
+    const user = activeUser(row.user_id);
+    db.prepare("UPDATE setup_passkeys SET counter=?,last_used_at=? WHERE id=?").run(counter, now(), row.id);
+    return { user, started };
+  }
+  // Asks for a fingerprint, face, PIN or password right now, for this one action. Being signed in is
+  // not enough: an AI that controls the browser could click a button, but it cannot do this.
+  const hasPassword = (id) => !db.prepare("SELECT 1 FROM setup_no_password WHERE user_id=?").get(id);
+  const ways = (id) => ({ passkey: own(id).passkeys.length > 0, password: hasPassword(id) });
+  function prove(req, who, purpose) {
+    const can = ways(who.user.id), proof = req.body?.proof;
+    if (!can.passkey && !can.password) throw new Problem(409, "Add a passkey on the setup page first. It proves that it is really you.");
+    if (!proof) throw Object.assign(new Problem(428, "Confirm that it is you."), { reason: "confirm", more: { purpose, ways: can } });
+    limit(req, "confirm", 60);
+    if (proof.passkey) {
+      const { user, started } = usePasskey(proof.passkey, "confirm");
+      if (user.id !== who.user.id || started.userId !== who.user.id || started.purpose !== purpose) throw bad();
+    } else if (!can.password || !auth.authenticate(who.user.email, proof.password)) throw new Problem(403, "That password is not right. After 5 wrong tries, the account locks for 15 minutes.");
+  }
+  route("post", "/confirm/options", "user", (req, _res, who) => ({ challenge: remember({ kind: "confirm", userId: who.user.id, purpose: String(req.body?.purpose || "") }, 120), rpId, allow: own(who.user.id).passkeys.map((key) => key.id) }));
+  route("post", "/passkeys/options", "user", (req, _res, who) => {
+    const keys = own(who.user.id).passkeys, can = ways(who.user.id);
+    if (can.passkey || can.password) prove(req, who, "add-passkey");
+    else if (who.raw.created_at < now() - 600) throw new Problem(409, "Sign out and sign in again, then add the passkey within 10 minutes.");
     if (keys.length >= 10) throw new Problem(409, "You already have 10 passkeys. Remove one first.");
     return { challenge: remember({ kind: "add", userId: who.user.id }, 300), rpId, userId: Buffer.from(who.user.id).toString("base64url"), email: who.user.email, name: who.user.display_name, exclude: keys.map((key) => key.id) };
   });
@@ -131,15 +164,7 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
   });
   route("post", "/passkey-login", "open", (req, res) => {
     limit(req, "passkey", 60);
-    const { raw, data, counter } = checkPasskey(req.body, "webauthn.get", "login");
-    const row = db.prepare("SELECT * FROM setup_passkeys WHERE id=?").get(String(req.body?.id || ""));
-    if (!row) throw new Problem(401, "This passkey is not linked to an account here. Sign in another way, then add it.");
-    const key = createPublicKey({ key: Buffer.from(row.public_key, "base64"), format: "der", type: "spki" });
-    let good = false;
-    try { good = verify(row.alg === -8 ? null : "sha256", Buffer.concat([data, sha256(raw)]), key, bytes(req.body?.signature)); } catch { /* treated as a bad signature */ }
-    if (!good || ((counter || row.counter) && counter <= row.counter)) throw bad();
-    const user = activeUser(row.user_id);
-    db.prepare("UPDATE setup_passkeys SET counter=?,last_used_at=? WHERE id=?").run(counter, now(), row.id);
+    const { user } = usePasskey(req.body, "login");
     signedIn(user, "passkey");
     return me(user, signIn(req, res, user.id).csrf_token);
   });
@@ -149,7 +174,7 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
     const text = String(value || "/setup");
     try {
       const url = new URL(text, base);
-      if (text.startsWith("/") && url.origin === origin && (url.pathname === "/setup" || url.pathname === "/authorize")) return url.pathname + url.search;
+      if (text.startsWith("/") && url.origin === origin && (url.pathname === "/setup" || url.pathname === "/approve" || url.pathname === "/authorize")) return url.pathname + url.search;
     } catch { /* falls through */ }
     return "/setup";
   }
@@ -201,6 +226,7 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
     if (started.token) {
       if (known) throw new Problem(409, `This ${provider.name} account is already in use here. Go to the sign-in page instead.`);
       user = acceptLink(started.token, random());
+      db.prepare("INSERT OR IGNORE INTO setup_no_password (user_id) VALUES (?)").run(user.id);
       link(user.id);
     } else if (known) user = activeUser(known.user_id);
     else {
@@ -237,6 +263,7 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
   route("post", "/sso/settings", "admin", (req, _res, who) => {
     const id = String(req.body?.provider || "");
     if (!Object.hasOwn(PROVIDERS, id)) throw new Problem(404, "Unknown sign-in option.");
+    prove(req, who, `sso:${id}`);
     if (req.body?.off) db.prepare("DELETE FROM setup_sso WHERE provider=?").run(id);
     else {
       const clientId = String(req.body?.clientId || "").trim(), tenantId = String(req.body?.tenantId || "").trim().toLowerCase(), old = readConfig(id);
@@ -256,5 +283,5 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
     const on = options(), button = (id, text, hidden) => `<button type="button" class="other" data-signin="${id}"${hidden ? " hidden" : ""}>${text}</button>`;
     return `<div id="signin" data-back="${escapeHtml(back)}"><p class="error" id="signin-error" role="alert" hidden></p>${button("passkey", "Sign in with a passkey", true)}${on.google ? button("google", "Continue with Google") : ""}${on.microsoft ? button("microsoft", "Continue with Microsoft") : ""}</div><script src="/setup-assets/signin.js"></script>`;
   };
-  return { own, settings, options };
+  return { own, settings, options, prove };
 }

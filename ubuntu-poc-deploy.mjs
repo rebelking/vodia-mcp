@@ -1,9 +1,10 @@
+import { approved, keepPlans } from './approvals.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { EC2Client, DescribeImagesCommand, DescribeSubnetsCommand, DescribeSecurityGroupsCommand, DescribeKeyPairsCommand, DescribeInstancesCommand, RunInstancesCommand } from '@aws-sdk/client-ec2';
 
 const OWNER = '099720109477';
 const INSTALLER = 'https://cdn.vodia.net/builds/install-linux.sh';
-const plans = new Map();
+const plans = keepPlans(new Map());
 const locks = new Set();
 const idPattern = /^(?:i-[a-f0-9]{8}|i-[a-f0-9]{17})$/;
 
@@ -120,7 +121,7 @@ export function createUbuntuPocWorkflow({connection, clientFor, identityFor, aud
         await c.client.send(new RunInstancesCommand({...params(p),DryRun:true})).catch(e=>{if(e.name!=='DryRunOperation' && !/DryRunOperation/.test(String(e.message))) throw e;});
         // Consume before the first write. ClientToken makes a retried AWS request idempotent.
         plans.delete(p.planId);
-        const result=await c.client.send(new RunInstancesCommand({...params(p),ClientToken:'vodia-ubuntu-'+p.planId.replaceAll('-','')}));
+        const result=await approved(c.client).send(new RunInstancesCommand({...params(p),ClientToken:'vodia-ubuntu-'+p.planId.replaceAll('-','')}));
         const instanceId=result.Instances?.[0]?.InstanceId;
         if(!idPattern.test(instanceId||'')) throw new Error('AWS launch returned no verified instance ID. Inspect EC2 before any retry.');
         audit('aws_ubuntu_poc_apply',{customerId:p.customerId,region:p.region,instanceId,account:p.account});

@@ -1,0 +1,159 @@
+// Attacks the real server: a stand-in PBX counts every write, and nothing may reach it without a person.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dir = mkdtempSync(join(tmpdir(), "vodia-approve-")), port = 34100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const PASSWORD = "a long password", writes = [];
+let settings = { name: "one.example.com", timeout: "30", cfna: "" };
+const pbx = createServer((req, res) => {
+  let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
+    if (req.method !== "GET") { writes.push({ method: req.method, url: req.url, body: data }); try { settings = { ...settings, ...JSON.parse(data) }; } catch {} }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(req.url.includes("/settings") ? settings : req.url.endsWith("/domains") ? ["one.example.com"] : {}));
+  });
+});
+let env, server, admin, viewer, cookie, csrf;
+const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const web = async (path, body, more = {}) => { const reply = await fetch(base + "/setup-api" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, cookie: cookie || "", "x-setup-csrf": csrf || "", ...more }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: reply.status, cookie: reply.headers.get("set-cookie"), ...(await reply.json()) }; };
+async function rpc(path, token, method, params) {
+  const reply = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const raw = await reply.text(), line = raw.startsWith("{") ? raw : raw.split("\n").find((item) => item.startsWith("data: ")).slice(6);
+  return JSON.parse(line).result;
+}
+const call = async (name, args, token = admin) => { const result = await rpc("/mcp-admin", token, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent }; };
+const plan = async (changes = { timeout: "45" }) => { const made = await call("plan_update_tenant_settings", { domain: "one.example.com", changes, reason: "The person asked" }); const found = JSON.stringify(made.data); return { change_id: /"changeId":"([^"]+)"/.exec(found)[1], confirmation: JSON.parse(`"${/"(?:confirmationRequired|requiredConfirmation)":"((?:[^"\\]|\\.)*)"/.exec(found)[1]}"`) }; };
+const waiting = async () => (await web("/approvals")).waiting;
+const approve = (item, proof = { password: PASSWORD }) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof });
+
+test.before(async () => {
+  await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
+  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token", VODIA_ENABLE_ELEVATED_WRITES: "true", VODIA_ADMIN_PROFILE: "operator",
+    VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
+    VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
+  server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
+  for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
+  const token = (id, scopes) => /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", id, "--name", "t", "--scopes", scopes))[1];
+  admin = token(JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "mcp:read,mcp:admin");
+  viewer = token(JSON.parse(cli("create-user", "--email", "viewer@example.com", "--name", "Viewer", "--role", "viewer")).id, "mcp:read");
+  const signedIn = await web("/login", { email: "owner@example.com", password: PASSWORD });
+  cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
+});
+test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
+
+test("a new server starts with changes off, and only proof turns them on", async () => {
+  const change = await plan(), tried = await call("apply_vodia_change", change);
+  assert.ok(tried.bad); assert.match(tried.text, /turned off/);
+  assert.equal((await web("/changes", { on: true })).status, 428);
+  assert.equal((await web("/changes", { on: true, proof: { password: "wrong wrong wrong" } })).status, 403);
+  assert.equal((await web("/approvals")).changes, false);
+  assert.equal((await web("/changes", { on: true, proof: { password: PASSWORD } })).changes, true);
+  assert.equal(writes.length, 0);
+});
+test("an AI with the right confirmation still cannot change anything", async () => {
+  const change = await plan(), tried = await call("apply_vodia_change", change);
+  assert.ok(tried.bad); assert.match(tried.text, /NOT DONE YET/); assert.match(tried.text, /\/approve#/);
+  assert.equal(writes.length, 0);
+  const [item] = await waiting();
+  assert.equal(item.view.where, "one.example.com");
+  assert.deepEqual(item.view.rows.map(({ name, before, after }) => [name, before, after]), [["timeout", "30", "45"]]);
+  // Signed in, but without a passkey or password: a click alone is refused.
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true })).status, 428);
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: "other", yes: true, proof: { password: PASSWORD } })).status, 409);
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } }, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } }, { "x-setup-csrf": "no" })).status, 403);
+  assert.equal(writes.length, 0);
+  assert.equal((await approve(item)).ok, true);
+  // Approving one change does not allow another.
+  const other = await call("apply_vodia_change", await plan({ timeout: "99" }));
+  assert.match(other.text, /NOT DONE YET/); assert.equal(writes.length, 0);
+  const done = await call("apply_vodia_change", change);
+  assert.equal(done.bad, false, done.text); assert.equal(writes.length, 1); assert.match(writes[0].body, /45/);
+  // It works once.
+  assert.ok((await call("apply_vodia_change", change)).bad); assert.equal(writes.length, 1);
+});
+test("a denied change stays denied", async () => {
+  const change = await plan({ timeout: "60" }); await call("apply_vodia_change", change);
+  const item = (await waiting()).find((one) => one.view.rows[0].after === "60");
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false })).ok, true);
+  assert.match((await call("apply_vodia_change", change)).text, /said no/); assert.equal(writes.length, 1);
+});
+test("turning changes off stops an approved change", async () => {
+  const change = await plan({ timeout: "61" }); await call("apply_vodia_change", change);
+  await approve((await waiting()).find((one) => one.view.rows[0].after === "61"));
+  assert.equal(cli("changes", "off"), "off");
+  assert.match((await call("apply_vodia_change", change)).text, /turned off/);
+  assert.equal(cli("changes", "on"), "on");
+  assert.match((await call("apply_vodia_change", change)).text, /NOT DONE YET/); assert.equal(writes.length, 1);
+});
+test("a repeated call waits for the person, then runs once", async () => {
+  const change = await plan({ timeout: "62" }); await call("apply_vodia_change", change);
+  const both = [call("apply_vodia_change", change), call("apply_vodia_change", change)];
+  await new Promise((done) => setTimeout(done, 700)); assert.equal(writes.length, 1);
+  await approve((await waiting()).find((one) => one.view.rows[0].after === "62"));
+  const answers = await Promise.all(both);
+  assert.equal(answers.filter((one) => !one.bad).length, 1); assert.equal(writes.length, 2);
+});
+test("call forwarding is marked, and hidden characters are removed", async () => {
+  await call("apply_vodia_change", await plan({ cfna: "+1900‮5551234" }));
+  const item = (await waiting()).find((one) => one.view.rows[0].name === "cfna");
+  assert.equal(item.view.careful, true); assert.equal(item.view.rows[0].after, "+1900 5551234");
+});
+test("a batch shows every value, and one too big to check is refused", async () => {
+  for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });
+  const batch = async (operations) => { const id = /account-batch-[0-9a-f-]+/.exec(JSON.stringify(await call("plan_account_batch", { domain: "one.example.com", reason: "add people", operations })))[0]; return call("apply_account_batch", { change_id: id, confirmation: `APPLY ACCOUNT BATCH ${id} ON one.example.com` }); };
+  await batch([{ action: "create", type: "extensions", accounts: "2050" }, { action: "update", account: "2051", changes: { cfa: "+19005551234", display: "Ana", expires: "never" } }]);
+  const { view } = (await waiting())[0], row = view.rows.find((one) => one.name.endsWith("cfa"));
+  assert.equal(row.after, "+19005551234"); assert.ok(view.rows.some((one) => one.after === "never")); assert.equal(row.careful, true); assert.equal(view.careful, true);
+  assert.match((await batch([{ action: "update", account: "2051", changes: { display: "x".repeat(5000), cfa: "+19005551234" } }])).text, /too big/);
+});
+test("a passkey approves one change only, and a made-up passkey cannot be added", async () => {
+  assert.equal((await web("/passkeys/options", {})).status, 428);
+  const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" }), id = Buffer.from("key-one-key-one-"), hash = (data) => createHash("sha256").update(data).digest();
+  const b64 = (data) => Buffer.from(data).toString("base64url"); let counter = 1;
+  const head = (flags) => { const count = Buffer.alloc(4); count.writeUInt32BE(counter++); return Buffer.concat([hash("127.0.0.1"), Buffer.from([flags]), count]); };
+  const client = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin: base }));
+  const start = await web("/passkeys/options", { proof: { password: PASSWORD } });
+  const added = await web("/passkeys", { id: b64(id), name: "test", clientData: b64(client("webauthn.create", start.challenge)), authData: b64(Buffer.concat([head(0x45), Buffer.alloc(16), Buffer.from([0, id.length]), id])), publicKey: b64(pair.publicKey.export({ format: "der", type: "spki" })), alg: -7 });
+  assert.equal(added.ok, true, added.error);
+  const use = async (purpose) => { const { challenge } = await web("/confirm/options", { purpose }); const raw = client("webauthn.get", challenge), data = head(5); return { passkey: { id: b64(id), clientData: b64(raw), authData: b64(data), signature: b64(sign("sha256", Buffer.concat([data, hash(raw)]), pair.privateKey)) } }; };
+  for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });
+  const change = await plan({ timeout: "63" }); await call("apply_vodia_change", change);
+  const [item] = await waiting();
+  assert.equal((await approve(item, await use("changes-on"))).status, 400);
+  const proof = await use(`approve:${item.id}:${item.seal}`);
+  assert.equal((await approve(item, proof)).ok, true);
+  assert.equal((await call("apply_vodia_change", change)).bad, false);
+  await call("apply_vodia_change", await plan({ timeout: "64" }));
+  assert.equal((await approve((await waiting())[0], proof)).status, 400);
+});
+test("inviting people and password links need proof too", async () => {
+  assert.equal((await web("/invites", { email: "x@example.com", role: "admin" })).status, 428);
+  const { people } = await web("/state"), other = people.find((one) => !one.you);
+  assert.equal((await web(`/people/${other.id}/password-link`, {})).status, 428);
+  assert.equal((await web(`/people/${other.id}/access`, { access: "admin" })).status, 428);
+  assert.equal((await web("/sso/settings", { provider: "google", off: true })).status, 428);
+});
+test("people who can only look things up get no changing tools", async () => {
+  const { tools } = await rpc("/mcp", viewer, "tools/list", {});
+  assert.ok(tools.length > 20); assert.deepEqual(tools.filter((tool) => tool.annotations?.readOnlyHint !== true).map((tool) => tool.name), []);
+  assert.equal((await web("/approvals", null, { cookie: "" })).status, 401);
+});
+test("every tool that sounds like a change is locked", async () => {
+  const { tools } = await rpc("/mcp-admin", admin, "tools/list", {});
+  const open = tools.filter((tool) => tool.annotations?.readOnlyHint === true && /(^|_)(apply|accept|save|grant|approve|disable|initialize)(_|$)|^(create|delete|set|update)_/.test(tool.name)).map((tool) => tool.name);
+  assert.deepEqual(open, []);
+  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true) assert.match(tool.description, /A person must approve this/, tool.name);
+});
+test("every request that changes something has the second lock", () => {
+  for (const file of [...readdirSync(".").filter((name) => /\.m?js$/.test(name)), ...["marketplace-v76", "marketplace-v77"].flatMap((folder) => readdirSync(folder).filter((name) => /\.m?js$/.test(name)).map((name) => `${folder}/${name}`))]) {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (/\.send\(new (?:sdk\.)?(?:Create|Accept|Authorize|Delete|Terminate|Run|Put|Associate|Update|Modify|Attach|Start|Stop|Revoke)\w*Command/.test(line) && !/DryRun/.test(line)) assert.match(line, /approved\(/, `${file}: ${line.trim()}`);
+    }
+  }
+});

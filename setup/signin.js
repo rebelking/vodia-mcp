@@ -7,7 +7,7 @@ window.VodiaSignIn = (() => {
     try { reply = await fetch("/setup-api" + path, { method: "POST", headers: { "content-type": "application/json", "x-setup-csrf": csrf }, body: JSON.stringify(body) }); }
     catch { throw new Error("The server did not answer. Wait a few seconds, then try again."); }
     const data = await reply.json().catch(() => ({}));
-    if (!reply.ok) throw new Error(data.error || "Something went wrong. Try again.");
+    if (!reply.ok) throw Object.assign(new Error(data.error || "Something went wrong. Try again."), { reason: data.reason, purpose: data.purpose, ways: data.ways });
     return data;
   }
   const supported = Boolean(window.PublicKeyCredential && navigator.credentials && window.AuthenticatorAttestationResponse?.prototype.getPublicKey);
@@ -22,8 +22,14 @@ window.VodiaSignIn = (() => {
     const key = await ask(() => navigator.credentials.get({ publicKey: { challenge: toBytes(start.challenge), rpId: start.rpId, userVerification: "required", timeout: 120000 } }));
     return post("/passkey-login", { id: key.id, clientData: toText(key.response.clientDataJSON), authData: toText(key.response.authenticatorData), signature: toText(key.response.signature) });
   }
-  async function addPasskey(name, csrf) {
-    const start = await post("/passkeys/options", {}, csrf);
+  // Proves who is here, right now, for one action only.
+  async function confirm(purpose, csrf) {
+    const start = await post("/confirm/options", { purpose }, csrf);
+    const key = await ask(() => navigator.credentials.get({ publicKey: { challenge: toBytes(start.challenge), rpId: start.rpId, allowCredentials: start.allow.map((id) => ({ type: "public-key", id: toBytes(id) })), userVerification: "required", timeout: 120000 } }));
+    return { passkey: { id: key.id, clientData: toText(key.response.clientDataJSON), authData: toText(key.response.authenticatorData), signature: toText(key.response.signature) } };
+  }
+  async function addPasskey(name, csrf, sure) {
+    const start = await sure("/passkeys/options", {});
     const key = await ask(() => navigator.credentials.create({ publicKey: {
       challenge: toBytes(start.challenge), rp: { id: start.rpId, name: "Vodia MCP" }, user: { id: toBytes(start.userId), name: start.email, displayName: start.name },
       pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key", alg })), excludeCredentials: start.exclude.map((id) => ({ type: "public-key", id: toBytes(id) })),
@@ -45,5 +51,5 @@ window.VodiaSignIn = (() => {
       });
     }
   }
-  return { supported, passkey, addPasskey, go };
+  return { supported, passkey, addPasskey, confirm, go };
 })();

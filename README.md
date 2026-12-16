@@ -1,6 +1,6 @@
 # Vodia MCP
 
-Connect Claude, ChatGPT, Codex and Grok to your Vodia PBX. Ask about phones, calls, queues and trunks in plain words, and make changes with your approval.
+Connect Claude, ChatGPT, Codex and Grok to your Vodia PBX. Ask about phones, calls, queues and trunks in plain words, and make changes that you approve yourself.
 
 > Which phones are offline right now?
 > Why did the last call to 2007 drop?
@@ -61,7 +61,24 @@ Then ask: *List the tenants on my PBX.*
 | | Look things up | Make changes |
 |---|---|---|
 | **Look things up** | Yes | No |
-| **Make changes** | Yes | Yes, after seeing a plan and confirming it |
+| **Make changes** | Yes | Yes, after approving each one |
+
+## No AI can change your PBX by itself
+
+1. You ask for a change. The AI app makes a plan and gives you a link.
+2. You open the link on your own Vodia MCP page. It shows what is set now and what it will become.
+3. You approve it with your passkey or password. It works once, for that one change only.
+
+This check is on your server, not in the AI app. If a message, a caller name or another AI bot tricks your AI app, the change still waits for you.
+
+- **New servers start with changes off.** An administrator turns them on at `/setup`.
+- **To stop all changes right now:** click **Turn off** at `/setup`, or run `sudo vodia-mcp changes off`.
+- **Use a passkey.** Add one under **Your sign-in** at `/setup`.
+- **Don't let an AI control the browser you approve in**, and only approve what you asked for.
+
+This protects changes. An AI app can still *read* everything its user can see.
+
+## Other limits
 
 Deleting things, and system-wide changes such as licenses, certificates and administrators, are **off**. To allow them, set `VODIA_ENABLE_DESTRUCTIVE` or `VODIA_ENABLE_CRITICAL_WRITES` to `"true"` in `/etc/vodia-mcp.env`, then run `sudo systemctl restart vodia-mcp`.
 
@@ -70,7 +87,7 @@ Deleting things, and system-wide changes such as licenses, certificates and admi
 - **Everyone you invite can see every tenant on the PBX.** Invite your own team, not customers. To limit the whole server to some tenants, add `VODIA_ALLOWED_DOMAINS="one.example.com,two.example.com"` to `/etc/vodia-mcp.env`.
 - **One server connects to one PBX.**
 - **What an AI app looks up goes to the company that runs that app.** This can include names, phone numbers and call records.
-- AI apps can make mistakes. Read a plan before you confirm it.
+- AI apps can make mistakes. Read each change before you approve it.
 
 ## Look after it
 
@@ -78,6 +95,7 @@ Deleting things, and system-wide changes such as licenses, certificates and admi
 sudo vodia-mcp status                     # Is everything working?
 sudo vodia-mcp update                     # Get the newest version
 sudo vodia-mcp setup-link ana@example.com # New administrator, or a forgotten password
+sudo vodia-mcp changes off                # Stop all changes right now
 sudo vodia-mcp backup                     # Save accounts and settings
 sudo vodia-mcp logs                       # Recent messages
 sudo vodia-mcp uninstall                  # Remove it, but keep your data

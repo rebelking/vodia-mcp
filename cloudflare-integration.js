@@ -1,3 +1,4 @@
+import { requireApproved } from "./approvals.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
@@ -53,6 +54,7 @@ function db() {
 
 async function cf(path, token, options = {}) {
   const method = String(options.method || "GET").toUpperCase();
+  if (method !== "GET") requireApproved();
   const hasBody = options.body !== undefined;
   const response = await fetch(`${API_BASE}${path}`, {
     method,

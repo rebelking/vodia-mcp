@@ -1,3 +1,4 @@
+import { approved } from "../approvals.js";
 // VODIA_LICENSE_MANAGER_INIT_HELPER_V79_R4
 // Narrow one-time bootstrap for the AWS License Manager core service-linked role.
 // Uses the customer credentials supplied by Vodia MCP. It does not purchase Marketplace
@@ -26,7 +27,7 @@ export async function initializeLicenseManagerServiceRole({credentials, sdk}) {
   sdk ||= await import("@aws-sdk/client-iam");
   const client=new sdk.IAMClient({region:"us-east-1",credentials});
   try {
-    const out=await client.send(new sdk.CreateServiceLinkedRoleCommand({
+    const out=await approved(client).send(new sdk.CreateServiceLinkedRoleCommand({
       AWSServiceName:SERVICE_NAME,
       Description:"AWS License Manager core service-linked role initialized by Vodia MCP."
     }));

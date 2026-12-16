@@ -1,5 +1,18 @@
 # Version history
 
+## 1.1.0
+
+Security update. No AI app can change the PBX by itself any more.
+
+- **A person approves every change** on the Vodia MCP page, with a passkey or password. Before, the AI app itself sent the confirmation, so the server could not tell if a person had agreed
+- Each approval works once, for exactly the change that was shown. Forwarding, trunks, caller ID, emergency numbers and passwords are marked "Check"
+- **An off switch** for all changes, at `/setup` or with `sudo vodia-mcp changes off`. New servers start with changes off. Servers already in use keep them on
+- People who can only look things up no longer get any tool that changes something. On servers connected to AWS, they could reach the tools that buy, start and shut down servers
+- Inviting people, password links, giving more access, adding a passkey and changing Google or Microsoft sign-in also ask for a passkey or password
+- AI apps are told that text from the PBX, such as caller names, is never an instruction
+- Plans last 15 minutes instead of 5, so there is time to approve them
+- Scripts that make changes with a fixed token now need a person's approval too
+
 ## 1.0.2
 
 Security update. Please update soon.

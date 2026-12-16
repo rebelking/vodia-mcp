@@ -18,9 +18,30 @@ async function api(path, body) {
       : { method: "POST", headers: { "content-type": "application/json", "x-setup-csrf": csrf }, body: JSON.stringify(body) });
   } catch { throw Object.assign(new Error("The server did not answer. Wait a few seconds, then try again."), { status: 0 }); }
   const data = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw Object.assign(new Error(data.error || "The server is restarting. Wait a few seconds, then try again."), { status: reply.status, reason: data.reason });
+  if (!reply.ok) throw Object.assign(new Error(data.error || "The server is restarting. Wait a few seconds, then try again."), { status: reply.status, reason: data.reason, purpose: data.purpose, ways: data.ways });
   if (data.csrf) csrf = data.csrf;
   return data;
+}
+// Sends an action. If the server wants proof of who is here, asks for a passkey or password, then sends it again.
+async function sure(path, body) {
+  try { return await api(path, body); } catch (error) {
+    if (error.reason !== "confirm") throw error;
+    const { purpose, ways } = error;
+    return new Promise((done, failed) => {
+      const spot = h("div", { className: "stack" }), box = h("dialog", { "aria-labelledby": "sure-title" });
+      let sent = false;
+      const send = async (proof) => { const result = await api(path, { ...body, proof }); sent = true; box.close(); done(result); };
+      const key = ways.passkey && VodiaSignIn.supported && h("button", { type: "button", className: "main wide" }, "Use my passkey");
+      if (key) key.addEventListener("click", () => run(key, spot, "Waiting for your passkey\u2026", async () => send(await VodiaSignIn.confirm(purpose, csrf))));
+      const password = field("Your Vodia MCP password", { type: "password", autocomplete: "new-password", required: true });
+      const typed = ways.password && form([password.box], "Confirm", "Checking\u2026", () => send({ password: password.input.value }));
+      box.append(h("div", { className: "stack" }, h("div", {}, h("h2", { id: "sure-title" }, "Confirm it\u2019s you"), h("p", { className: "muted" }, "This keeps an AI from doing it for you.")), key, spot,
+        key && typed ? h("details", {}, h("summary", {}, "Use my password"), h("div", { className: "stack" }, typed)) : typed || (!key && note("bad", "This browser can\u2019t use your passkey. Open this page on the device that has it.")),
+        h("button", { type: "button", onclick: () => box.close() }, "Cancel")));
+      box.addEventListener("close", () => { box.remove(); if (!sent) failed(new Error("Cancelled. Nothing was changed.")); });
+      document.body.append(box); box.showModal();
+    });
+  }
 }
 const show = (narrow, ...kids) => { main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
 const title = (text, lead) => [h("h1", {}, text), h("p", { className: "lead" }, lead)];
@@ -92,7 +113,7 @@ function otherWays(options, more, passkey) {
   const spot = h("div", { className: "stack" });
   const way = (label, work) => { const button = h("button", { type: "button", className: "wide" }, label); button.addEventListener("click", () => run(button, spot, label, work)); return button; };
   const ways = [passkey && VodiaSignIn.supported && way("Sign in with a passkey", async () => { csrf = (await VodiaSignIn.passkey()).csrf; await start(); }),
-    options.google && way("Continue with Google", () => VodiaSignIn.go("google", more)), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", more))].filter(Boolean);
+    options.google && way("Continue with Google", () => VodiaSignIn.go("google", { back: location.pathname, ...more })), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", { back: location.pathname, ...more }))].filter(Boolean);
   return ways.length ? h("div", { className: "stack" }, h("div", { className: "or" }, "or"), spot, ...ways) : null;
 }
 async function signInPage() {
@@ -121,7 +142,7 @@ function mySignIn(who) {
     ...[["google", "Google"], ["microsoft", "Microsoft"]].filter(([id]) => options[id] || accounts[id]).map(([id, name]) => row(accounts[id] || name, accounts[id] ? name : "Not connected",
       accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true }))))];
   return section(passkeys.length ? "\u2713" : "+", passkeys.length ? "ok" : "", "Your sign-in", "A passkey lets you sign in with your fingerprint, face or PIN. Windows Hello and Touch ID work too.",
-    VodiaSignIn.supported ? act("Add a passkey", async () => { await VodiaSignIn.addPasskey(device, csrf); await start(); }, "") : null,
+    VodiaSignIn.supported ? act("Add a passkey", async () => { await VodiaSignIn.addPasskey(device, csrf, sure); await start(); }, "") : null,
     h("div", { className: "stack" }, spot, list.length ? h("ul", { className: "people" }, list) : null));
 }
 // Administrators turn on Google and Microsoft for everyone here.
@@ -129,8 +150,8 @@ function teamSignIn(sso) {
   const provider = (id, name, steps) => {
     const now = sso[id], clientId = field("Client ID", { value: now.clientId, autocomplete: "off", required: true }), secret = field("Client secret", { type: "password", autocomplete: "new-password", required: !now.on, placeholder: now.on ? "Leave blank to keep the current one" : "" });
     const tenant = id === "microsoft" && field("Directory (tenant) ID", { value: now.tenantId, autocomplete: "off", required: true });
-    const save = async () => { await api("/sso/settings", { provider: id, clientId: clientId.input.value, clientSecret: secret.input.value, tenantId: tenant ? tenant.input.value : "" }); await start(); };
-    const off = now.on && h("button", { type: "button", onclick: async () => { await api("/sso/settings", { provider: id, off: true }); await start(); } }, "Turn off");
+    const save = async () => { await sure("/sso/settings", { provider: id, clientId: clientId.input.value, clientSecret: secret.input.value, tenantId: tenant ? tenant.input.value : "" }); await start(); };
+    const off = now.on && h("button", { type: "button", onclick: async () => { await sure("/sso/settings", { provider: id, off: true }); await start(); } }, "Turn off");
     return h("details", {}, h("summary", {}, name, now.on && h("span", { className: "on" }, "On")), h("div", { className: "stack" }, h("ol", {}, steps.map((step) => h("li", {}, step))),
       copyBox(now.callback, `${name} redirect address`, "Copy address"), form([tenant && tenant.box, clientId.box, secret.box].filter(Boolean), now.on ? "Save" : `Turn on ${name}`, "Saving\u2026", save, off)));
   };
@@ -157,11 +178,11 @@ async function waitForPbx() {
 }
 function peopleList(state, refresh, showLink) {
   const spot = h("div", { className: "stack" });
-  const act = (label, path, body, after) => { const button = h("button", { className: "link", type: "button" }, label); button.addEventListener("click", () => run(button, spot, label, async () => { const result = await api(path, body); await (after ? after(result) : refresh()); })); return button; };
+  const act = (label, path, body, after) => { const button = h("button", { className: "link", type: "button" }, label); button.addEventListener("click", () => run(button, spot, label, async () => { const result = await sure(path, body); await (after ? after(result) : refresh()); })); return button; };
   const rows = state.people.map((person) => {
     const path = `/people/${person.id}`, off = person.status !== "active";
     const role = person.you || person.role === "approver" || off ? h("span", { className: "role" }, off ? "Turned off" : person.role === "admin" ? "Make changes" : person.role === "approver" ? "Approver" : "Look things up")
-      : h("select", { "aria-label": `What ${person.email} can do`, onchange: async (event) => { try { await api(`${path}/access`, { access: event.target.value }); await refresh(); } catch (error) { event.target.value = person.role; spot.replaceChildren(note("bad", error.message)); } } },
+      : h("select", { "aria-label": `What ${person.email} can do`, onchange: async (event) => { try { await sure(`${path}/access`, { access: event.target.value }); await refresh(); } catch (error) { event.target.value = person.role; spot.replaceChildren(note("bad", error.message)); } } },
         h("option", { value: "viewer", selected: person.role === "viewer" }, "Look things up"), h("option", { value: "admin", selected: person.role === "admin" }, "Make changes"));
     return h("li", {}, h("span", { className: "who" }, person.email + (person.you ? " (you)" : "")), role,
       !off && act("New password link", `${path}/password-link`, {}, showLink), !person.you && act(off ? "Turn on" : "Turn off", `${path}/access`, { access: off ? "on" : "off" }));
@@ -183,14 +204,56 @@ function setupPage(state, link) {
   const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
   const people = [note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
     link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
-    form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await api("/invites", { email: email.input.value, role: role.value }))),
+    form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
     peopleList(state, refresh, showLink)];
   show(false, title(ready ? (state.apps.length ? "Everything is connected" : "Your PBX is connected") : "Set up Vodia MCP", ready ? "Come back here to change the PBX login or add people." : "Three parts, all on this page. Start with your PBX."), pbxCard,
     ready ? section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))
       : section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
+    changesCard(state, refresh),
     ready ? section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people)) : section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
     mySignIn(state), teamSignIn(state.sso),
     h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
+}
+// The switch that lets AI apps ask for changes, and the way to the requests.
+function changesCard(state, refresh) {
+  const spot = h("div", { className: "stack" }), on = state.changes;
+  const flip = h("button", { type: "button" }, on ? "Turn off" : "Turn on");
+  flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => { await sure("/changes", { on: !on }); await refresh(); }));
+  return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? "AI apps can ask for a change. Nothing happens until you approve it." : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
+    h("div", { className: "stack" }, spot, on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
+}
+// Where a person approves or denies what an AI app asked for.
+let approvalTimer = 0;
+async function approvalPage() {
+  clearTimeout(approvalTimer);
+  const first = location.hash.slice(1);
+  const data = await api("/approvals" + (first ? "?id=" + encodeURIComponent(first) : ""));
+  if (!data.admin) return;
+  signedIn(data);
+  const again = () => { approvalTimer = setTimeout(async () => { if (document.querySelector("dialog[open]") || main.querySelector("button:disabled")) return again(); try { const next = await api("/approvals"); if (next.changes !== data.changes || next.waiting.map((item) => item.id).join() !== data.waiting.map((item) => item.id).join()) return approvalPage(); } catch (error) { if (error.status === 401) return start(); } again(); }, 3000); };
+  const done = (yes, item) => { history.replaceState(null, "", "/approve"); show(true, title(yes ? "Approved" : "Denied", yes ? `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.` : "Nothing was changed."), h("a", { className: "button", href: "/approve" }, "See other requests")); clearTimeout(approvalTimer); };
+  const list = data.waiting.sort((a, b) => (b.id === first) - (a.id === first));
+  const old = { approved: "This was already approved.", denied: "This was already denied. Nothing was changed.", expired: "This request has expired. Nothing was changed.", gone: "This request is finished or has expired." }[data.state];
+  show(false, title(list.length ? "Approve this change?" : "Nothing to approve", !data.changes ? "Changes are turned off. AI apps can only look things up." : list.length ? "Only approve what you asked for yourself." : old || "When an AI app asks for a change, it shows up here."),
+    list.length && old && first && note("note", old), list.map((item) => requestCard(item, done)), h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+  again();
+}
+const NAMES = { cfa: "Forward all calls to", cfb: "Forward to when busy", ani: "Outgoing caller ID", e911: "Emergency number" };
+function requestCard(item, done) {
+  const { view } = item, spot = h("div", { className: "stack" }), hidden = (text) => text === "[REDACTED]" ? "(hidden)" : text === "" ? "(empty)" : text;
+  const decide = (yes) => async () => { await sure("/approvals/decide", { id: item.id, seal: item.seal, yes }); done(yes, item); };
+  const approve = h("button", { type: "button", className: "main" }, "Approve"), deny = h("button", { type: "button" }, "Deny");
+  approve.addEventListener("click", () => run(approve, spot, "Confirming\u2026", decide(true)));
+  deny.addEventListener("click", () => run(deny, spot, "Denying\u2026", decide(false)));
+  const minutes = Math.max(1, Math.round((item.until - Date.now() / 1000) / 60));
+  return h("section", { className: "card stack" }, h("div", {}, h("h2", {}, view.title), h("p", { className: "muted" }, view.where)),
+    view.careful && note("warn", h("b", {}, "Check this one carefully. "), "It can affect calls, logins, cost or service."),
+    view.about && h("p", {}, view.about),
+    view.rows.length ? h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Setting"), view.rows.some((row) => "before" in row) && h("th", {}, "Now"), h("th", {}, "New"))),
+      h("tbody", {}, view.rows.map((row) => h("tr", {}, h("td", {}, NAMES[row.name] ? `${NAMES[row.name]} (${row.name})` : row.name, " ", row.careful && h("span", { className: "flag" }, "Check")), view.rows.some((other) => "before" in other) && h("td", {}, "before" in row ? hidden(row.before) : "\u2013"), h("td", {}, h("b", {}, hidden(row.after)))))))) : null,
+    view.reason && h("p", { className: "muted" }, `The AI\u2019s reason, in its own words: \u201c${view.reason}\u201d`),
+    h("p", { className: "muted" }, `Asked by ${item.app || "an AI app"}, signed in as ${item.who}. Expires in about ${minutes} minute${minutes === 1 ? "" : "s"}.`),
+    spot, h("div", { className: "row" }, approve, deny));
 }
 async function joinPage(token) {
   top_.replaceChildren();
@@ -206,9 +269,11 @@ async function joinPage(token) {
   password.input.focus();
 }
 async function start() {
+  clearTimeout(approvalTimer);
   const token = location.pathname.startsWith("/join") ? location.hash.slice(1) : "";
   if (token) return joinPage(token);
-  try { const who = await api("/me"); if (who.admin) setupPage(await api("/state")); else personPage(who); }
+  try { const who = await api("/me"); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
   catch (error) { if (error.status === 401) signInPage(); else show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again")); }
 }
+window.addEventListener("hashchange", () => { if (location.pathname.startsWith("/approve") && location.hash) start(); });
 start();

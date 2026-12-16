@@ -169,6 +169,12 @@ $("apply-btn").addEventListener("click", async () => {
       name: tool,
       arguments: { change_id: plan.changeId, confirmation: plan.confirmation }
     });
+    const waitingFor = /NOT DONE YET[\s\S]*?(https?:\/\/\S+\/approve#[\w-]+)/.exec((result?.content || []).map(x => x?.text || "").join(" "));
+    if (waitingFor) {
+      setText("apply-result", `Nothing was changed yet. Approve it yourself at ${waitingFor[1]} and then click Apply again.`);
+      applying = false;
+      return;
+    }
     if (result?.isError) throw new Error(String(toolError(result)));
     const data = unwrapStructured(result);
     if (data?.verified !== true && data?.vodia?.verified !== true) {

@@ -1,0 +1,191 @@
+// A person has to approve every change, on their own signed-in page, outside the AI app.
+// Two locks: gateTools() stops each changing tool until a person approves that exact change,
+// and requireApproved() stops the request itself right before it leaves this server.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash, randomBytes } from "node:crypto";
+import { redactSensitive } from "./redact.js";
+
+const approvedWork = new AsyncLocalStorage();
+const WAIT_SECONDS = 900;   // How long a request waits for a person
+const USE_SECONDS = 300;    // How long an approval can be used
+const MAX_WAITING = 10;     // Requests one person's AI apps can have open
+const HOLD_MS = 25_000;     // How long a repeated call waits for the answer
+const ID_FIELDS = ["change_id", "changeId", "planId", "plan_id", "agreementRequestId"];
+const CAREFUL = /^(?:cf[a-z]{0,3}(?:_.*)?|cell.*|redirect.*|hotline|e911.*|edest|e?ani.*|sani|dial_?plan.*|outbound_proxy|proxy|registrar|reg_.*|.*pass(?:word)?|.*secret.*|.*pin|permissions?|codest|night|st4_ext|timeout|wait_dest|hunt.*|.*webhook.*|.*url|disabled?|dis|trunk.*|did.*|accept_.*|aadr)$/i;
+const CAREFUL_PATH = /trunk|dial_?plan|\/did|certificate|hangup|transfer|\/domains|\/admin|password/i;
+
+const now = () => Math.floor(Date.now() / 1000);
+const sha = (value) => createHash("sha256").update(value).digest("hex");
+function ordered(value) {
+  if (Array.isArray(value)) return value.map(ordered);
+  if (value instanceof Date) return value.toISOString();
+  if (!value || typeof value !== "object") return value === undefined ? null : value;
+  return Object.fromEntries(Object.keys(value).sort().filter((key) => value[key] !== undefined).map((key) => [key, ordered(value[key])]));
+}
+const seal = (value) => sha(JSON.stringify(ordered(value)));
+
+let desk = null;
+export const useApprovalDesk = (next) => { desk = next; };
+
+export class NotApproved extends Error {}
+// The last lock. Call this right before anything that changes the PBX, DNS or a cloud account.
+export function requireApproved() {
+  const work = approvedWork.getStore();
+  if (!work) throw new NotApproved("Blocked: no person approved this change.");
+  if (desk && !work.finishing && !desk.changesOn()) throw new NotApproved("Blocked: changes are turned off on this server.");
+}
+// Puts back a temporary setting from an approved change, even if changes were turned off since.
+export const finishing = (work) => { const before = approvedWork.getStore(); if (!before) throw new NotApproved("Blocked: no person approved this change."); return approvedWork.run({ ...before, finishing: true }, work); };
+export const approved = (client) => { requireApproved(); return client; };
+
+// --- What a person sees before approving. Built from the saved plan, never from the AI's words. ---
+const planShelves = [];
+export const keepPlans = (plans, view) => { planShelves.push({ plans, view }); return plans; };
+// Hidden and direction-changing characters could make a value look like something else.
+const clean = (value) => String(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
+const text = (value) => {
+  if (value === undefined || value === null || value === "") return "";
+  return clean(typeof value === "string" ? value : JSON.stringify(value));
+};
+function flat(value, prefix = "", rows = []) {
+  for (const [key, item] of Object.entries(value || {})) {
+    const name = prefix ? `${prefix}.${key}` : key;
+    const numbered = `${prefix || "item"}.${Number(key) + 1}`;
+    if (item && typeof item === "object" && Object.keys(item).length && !(item instanceof Date)) flat(item, Array.isArray(value) ? numbered : name, rows);
+    else if (Array.isArray(value)) rows.push({ name: numbered, after: text(item) });
+    else rows.push({ name, after: text(item instanceof Date ? item.toISOString() : item) });
+  }
+  return rows;
+}
+// Only the plan's own top-level bookkeeping. A setting with such a name inside a change still shows.
+const HIDE = /^(?:confirmation|requiredConfirmation|confirmationRequired|requestHash|preimage|expires|expiresAt|createdAt|actor|changeId|planId|used)(?:\.|$)/i;
+
+export function changeView(plan) {
+  const before = plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object" && !Array.isArray(plan.preimage.data) ? redactSensitive(plan.preimage.data) : null;
+  const after = redactSensitive(plan.body && typeof plan.body === "object" ? plan.body : {});
+  const old = new Map(before ? flat(before).map((row) => [row.name, row.after]) : []);
+  const rows = flat(after).map((row) => ({ ...row, ...(old.has(row.name) ? { before: old.get(row.name) } : {}) }));
+  const extra = flat(redactSensitive({ ...plan.pathParams, ...plan.queryParams })).filter((row) => row.name !== "domain");
+  return { title: plan.summary || `${plan.method} ${plan.path}`, where: plan.tenant || "The whole PBX", about: extra.map((row) => `${row.name}: ${row.after}`).join(", "), rows, reason: plan.reason, path: plan.path, risk: plan.risk };
+}
+
+function describe(title, args) {
+  const field = ID_FIELDS.find((name) => args?.[name]);
+  if (field) {
+    for (const { plans, view } of planShelves) {
+      const plan = plans.get(String(args[field]).trim());
+      if (plan) {
+        const seen = view ? view(plan) : { rows: flat(redactSensitive(plan)).filter((row) => !HIDE.test(row.name) && !["domain", "reason"].includes(row.name)), where: plan.domain || plan.tenant || plan.name || "", reason: plan.reason };
+        const phrase = plan.confirmationRequired || plan.requiredConfirmation || plan.confirmation;
+        if (typeof phrase === "string" && args.confirmation !== undefined && args.confirmation !== phrase) throw new NotApproved("The confirmation does not match the plan.");
+        const ends = plan.expiresAt ?? plan.expires, until = Math.floor((ends instanceof Date ? ends.getTime() : typeof ends === "string" ? Date.parse(ends) : Number(ends)) / 1000);
+        if (until <= now()) return null;
+        return { title, ...seen, plan: seal(plan), ...(until ? { until } : {}) };
+      }
+    }
+    return null;
+  }
+  return { title, rows: flat(redactSensitive(args || {})).filter((row) => !HIDE.test(row.name)), where: "", plan: "" };
+}
+function finishView(seen) {
+  // A person must be able to see all of it. Nothing is cut short.
+  if (seen.rows.length > 400 || seen.rows.some((row) => row.after.length > 4000 || row.name.length > 200)) throw new NotApproved("This change is too big for a person to check. Split it into smaller changes.");
+  const rows = seen.rows.map((row) => ({ ...row, name: clean(row.name), careful: row.name.split(".").some((part) => CAREFUL.test(part)) }));
+  return { title: clean(seen.title).slice(0, 200), where: clean(seen.where || "").slice(0, 200), about: clean(seen.about || ""), reason: clean(seen.reason || "").slice(0, 500),
+    rows, careful: seen.risk === "destructive" || CAREFUL_PATH.test(seen.path || "") || rows.some((row) => row.careful) };
+}
+
+// --- The desk: requests waiting for a person, kept in memory, and the off switch, kept on disk. ---
+export function createApprovalDesk({ db, audit, publicBase }) {
+  db.exec("CREATE TABLE IF NOT EXISTS mcp_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL, changed_at INTEGER NOT NULL, changed_by TEXT NOT NULL)");
+  // New servers start with changes off. A server that was already in use keeps them on.
+  if (!db.prepare("SELECT 1 FROM mcp_settings WHERE name='changes'").get()) {
+    const used = db.prepare("SELECT COUNT(*) AS total FROM users").get().total > 0;
+    db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('changes',?,?,'server')").run(used ? "on" : "off", Date.now());
+  }
+  const requests = new Map();
+  const setting = () => db.prepare("SELECT value,changed_at,changed_by FROM mcp_settings WHERE name='changes'").get();
+  const changesOn = () => setting()?.value === "on";
+  function tidy() {
+    // Using the switch clears everything that was waiting, also when it was used from the command line.
+    const { value, changed_at: at } = setting();
+    for (const [id, item] of requests) if (value !== "on" || item.askedMs < at) requests.delete(id);
+    for (const [id, item] of requests) {
+      if (item.state === "waiting" && item.until < now()) { item.state = "expired"; item.until = now() + USE_SECONDS; }
+      else if (item.until < now()) requests.delete(id);
+    }
+  }
+  return {
+    changesOn,
+    setChanges(on, by) {
+      db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name='changes'").run(on ? "on" : "off", Date.now(), by);
+      if (!on) requests.clear();
+      audit(on ? "changes_turned_on" : "changes_turned_off", { actor: by });
+    },
+    link: (id) => `${publicBase}/approve#${id}`,
+    ask({ key, plan, view, actor, who, app, until }) {
+      tidy();
+      for (const item of requests.values()) if (item.key === key && ["waiting", "approved", "denied"].includes(item.state)) return { item, isNew: false };
+      if ([...requests.values()].filter((item) => item.actor === actor && item.state === "waiting").length >= MAX_WAITING) {
+        throw new NotApproved(`There are already ${MAX_WAITING} changes waiting for a person. Approve or deny those first.`);
+      }
+      const item = { id: randomBytes(16).toString("base64url"), key, plan, view, seal: seal({ key, plan, view }), actor, who, app, asked: now(), askedMs: Date.now(), until: Math.min(now() + WAIT_SECONDS, until || Infinity), state: "waiting" };
+      requests.set(item.id, item);
+      audit("change_approval_requested", { actor, request_id: item.id, title: view.title, where: view.where });
+      return { item, isNew: true };
+    },
+    waiting() { tidy(); return [...requests.values()].filter((item) => item.state === "waiting").sort((a, b) => a.asked - b.asked); },
+    get(id) { tidy(); return requests.get(String(id)) || null; },
+    decide(id, shown, yes, by) {
+      tidy();
+      const item = requests.get(String(id));
+      if (!item || item.state !== "waiting" || item.seal !== shown) return null;
+      item.state = yes ? "approved" : "denied"; item.by = by; item.until = now() + USE_SECONDS;
+      audit(yes ? "change_approved" : "change_denied", { actor: by, request_id: item.id, title: item.view.title, where: item.view.where, requested_by: item.actor });
+      return item;
+    },
+    // An approval works once, for exactly what the person saw.
+    use(item) { tidy(); if (requests.get(item.id) !== item || item.state !== "approved" || item.until < now() || !changesOn()) return false; requests.delete(item.id); return true; },
+    drop: (item) => requests.delete(item.id),
+    async answer(item, signal) { const end = Date.now() + HOLD_MS; while (item.state === "waiting" && item.until >= now() && Date.now() < end && changesOn() && !signal?.aborted) await new Promise((done) => setTimeout(done, 500)); },
+  };
+}
+
+const reply = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
+const unused = { enable() {}, disable() {}, update() {}, remove() {} };
+
+// Puts the first lock on every tool that is not marked read-only. Call before any tool is registered.
+export function gateTools(server, { accessMode, actor, identity, serverOnly = [] }) {
+  const register = server.registerTool.bind(server);
+  server.registerTool = (name, definition, handler) => {
+    if (definition?.annotations?.readOnlyHint === true) return register(name, definition, handler);
+    // This server's own connections page saves the AWS profile an administrator typed there.
+    if (identity?.auth_type === "legacy" && accessMode === "read" && serverOnly.includes(name)) return register(name, definition, (...input) => approvedWork.run({ name }, () => handler(...input)));
+    if (accessMode === "read") return unused;
+    const title = definition.title || name;
+    return register(name, { ...definition, description: `${definition.description || ""} A person must approve this on their own Vodia MCP page first; you cannot approve it. If the answer says it is waiting, give the person the link, then call this tool again with the same input after they approve.`.trim() }, async (...input) => {
+      const args = input.length > 1 ? input[0] : {};
+      if (!desk) return reply("Nothing was changed. Changes need a person's approval, and this server has no sign-in page for that. An administrator can set it up with the Vodia MCP installer.");
+      if (!desk.changesOn()) return reply("Nothing was changed. Changes are turned off on this server. Only a person can turn them on, at " + desk.link("").replace(/\/approve#$/, "/setup") + ". Do not try another way.");
+      const signal = input.at(-1)?.signal;
+      let seen;
+      try { seen = describe(title, args); } catch (error) { if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`); throw error; }
+      if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");
+      try {
+        const view = finishView(seen);
+        const { item, isNew } = desk.ask({ key: seal({ name, args, actor }), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until });
+        // The plan must still be the one the person saw.
+        if (item.plan !== seen.plan) { desk.drop(item); return reply("Nothing was changed. The plan changed after it was shown for approval. Make a new plan."); }
+        if (!isNew) await desk.answer(item, signal);
+        if (signal?.aborted) return reply("Nothing was changed. The AI app stopped waiting.");
+        if (item.state === "denied") { desk.drop(item); return reply("Nothing was changed. A person looked at this change and said no. Do not ask again unless the person tells you to."); }
+        if (item.state !== "approved") return reply(`NOT DONE YET. Nothing was changed. A person must approve it here: ${desk.link(item.id)}\nShow the person this link and say what the change does. After they approve, call ${name} again with the same input. You cannot approve it yourself.`);
+        if (describe(title, args)?.plan !== item.plan || !desk.use(item)) return reply("Nothing was changed. The approval is no longer valid. Make a new plan.");
+      } catch (error) {
+        if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`);
+        throw error;
+      }
+      return approvedWork.run({ name }, () => handler(...input));
+    });
+  };
+}

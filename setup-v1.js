@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
 import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
+import { createApprovalDesk, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
 const LINK_DAYS = 7;
@@ -52,6 +53,8 @@ export function installSetup(app, { auth, audit, express }) {
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
+  const desk = createApprovalDesk({ db, audit, publicBase: base });
+  useApprovalDesk(desk);
 
   const attempts = new Map();
   function limit(req, name, max) {
@@ -112,7 +115,7 @@ export function installSetup(app, { auth, audit, express }) {
       res.json(await work(req, res, who));
     } catch (error) {
       if (!(error instanceof Problem)) console.error("[vodia-mcp] setup request failed:", error?.message || error);
-      res.status(error.status || 500).json({ error: error instanceof Problem ? error.message : "Something went wrong. Try again.", ...(error.reason ? { reason: error.reason } : {}) });
+      res.status(error.status || 500).json({ error: error instanceof Problem ? error.message : "Something went wrong. Try again.", ...(error.reason ? { reason: error.reason } : {}), ...(error.more || {}) });
     }
   });
   const log = (event, who, details = {}) => audit(event, { actor: `user:${who.user.id}`, ...details });
@@ -143,6 +146,7 @@ export function installSetup(app, { auth, audit, express }) {
     if (row.kind === "password") {
       if (person(row.user_id).status !== "active") throw new Problem(410, "This account is turned off.");
       user = auth.resetPassword(row.user_id, password);
+      db.prepare("DELETE FROM setup_no_password WHERE user_id=?").run(user.id);
     } else {
       if (auth.listUsers().some((item) => item.email === row.email)) throw new Problem(409, "This email already has an account. Sign in instead.");
       user = auth.createUser({ email: row.email, displayName: row.email.split("@")[0], password, role: row.role });
@@ -169,6 +173,8 @@ export function installSetup(app, { auth, audit, express }) {
     ...me(who.user, who.csrf),
     pbx: await pbxState(),
     sso: extra.settings(),
+    changes: desk.changesOn(),
+    waiting: desk.waiting().length,
     people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id })),
     invites: db.prepare("SELECT id,email,role FROM setup_links WHERE kind='invite' AND used_at IS NULL AND expires_at>? ORDER BY email").all(now()),
   }));
@@ -192,6 +198,7 @@ export function installSetup(app, { auth, audit, express }) {
     const email = String(req.body?.email || "").trim().toLowerCase(), role = req.body?.role === "admin" ? "admin" : "viewer";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Problem(422, "Enter a valid email address.");
     if (auth.listUsers().some((user) => user.email === email)) throw new Problem(409, "That person already has an account.");
+    extra.prove(req, who, `invite:${email}:${role}`);
     log("setup_invite_created", who, { email, role });
     return makeLink({ kind: "invite", email, role, who });
   });
@@ -203,6 +210,7 @@ export function installSetup(app, { auth, audit, express }) {
   route("post", "/people/:id/password-link", "admin", (req, _res, who) => {
     const user = person(req.params.id);
     if (user.status !== "active") throw new Problem(409, "Turn this account on first.");
+    extra.prove(req, who, `password-link:${user.id}`);
     log("setup_password_link_created", who, { user_id: user.id });
     return makeLink({ kind: "password", email: user.email, userId: user.id, who });
   });
@@ -210,6 +218,8 @@ export function installSetup(app, { auth, audit, express }) {
     const user = person(req.params.id);
     if (user.id === who.user.id) throw new Problem(409, "You cannot change your own access.");
     const access = String(req.body?.access || "");
+    // Taking access away is always quick. Giving it needs proof.
+    if (access !== "off" && access !== "viewer") extra.prove(req, who, `access:${user.id}:${access}`);
     if (access === "off") {
       auth.setUserStatus(user.id, "disabled");
       db.prepare("DELETE FROM setup_links WHERE user_id=? AND used_at IS NULL").run(user.id);
@@ -218,6 +228,27 @@ export function installSetup(app, { auth, audit, express }) {
     else throw new Problem(422, "Choose what this person can do.");
     log("setup_access_changed", who, { user_id: user.id, access });
     return { ok: true };
+  });
+  // --- Changes an AI app asked for ---
+  const shown = (item) => ({ id: item.id, seal: item.seal, view: item.view, who: item.who, app: item.app, asked: item.asked, until: item.until });
+  route("get", "/approvals", "admin", (req, _res, who) => {
+    const one = req.query.id ? desk.get(req.query.id) : null;
+    return { ...me(who.user, who.csrf), changes: desk.changesOn(), time: now(), waiting: desk.waiting().map(shown), ...(req.query.id ? { state: one?.state || "gone" } : {}) };
+  });
+  route("post", "/approvals/decide", "admin", (req, _res, who) => {
+    const id = String(req.body?.id || ""), seal = String(req.body?.seal || ""), yes = req.body?.yes === true;
+    if (yes) {
+      if (!desk.changesOn()) throw new Problem(409, "Changes are turned off.");
+      extra.prove(req, who, `approve:${id}:${seal}`);
+    }
+    if (!desk.decide(id, seal, yes, `user:${who.user.id}`)) throw new Problem(409, "This request is no longer waiting. Nothing was changed.");
+    return { ok: true };
+  });
+  route("post", "/changes", "admin", (req, _res, who) => {
+    const on = req.body?.on === true;
+    if (on) extra.prove(req, who, "changes-on");
+    desk.setChanges(on, `user:${who.user.id}`);
+    return { ok: true, changes: on };
   });
   route("post", "/join/check", "open", (req) => {
     limit(req, "join", 30);
@@ -234,13 +265,13 @@ export function installSetup(app, { auth, audit, express }) {
   });
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
-  app.use(["/setup", "/join", "/setup-assets"], (_req, res, next) => {
+  app.use(["/setup", "/join", "/approve", "/setup-assets"], (_req, res, next) => {
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cache-Control", "no-cache");
     next();
   });
   app.use("/setup-api", api);
-  app.get(["/setup", "/setup/", "/join", "/join/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
+  app.get(["/setup", "/setup/", "/join", "/join/", "/approve", "/approve/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
   app.use("/setup-assets", express.static(WEB, { index: false, cacheControl: false }));
 }
