@@ -1,0 +1,129 @@
+// The permission switches on the setup page: env gives the starting state, a person flips them
+// with proof, timers turn them off, and the policy follows them live, also at apply time.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dir = mkdtempSync(join(tmpdir(), "vodia-perms-")), port = 37100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const PASSWORD = "a long password", deletes = [];
+// Accounts on the stand-in PBX. 2046-2050 have a bulk-import name; 3000 is a phone that keeps re-registering.
+const accounts = new Map([
+  ...[2046, 2047, 2048, 2049, 2050].map((n) => [String(n), { alias: [String(n)], first_name: `Person ${n}\tp${n}@example.net\t+1202555${n}` }]),
+  ["3000", { alias: ["3000"], first_name: "Desk", display_name: "Phone" }],
+]);
+let reg = 0;
+const pbx = createServer((req, res) => {
+  let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
+    const at = new URL(req.url, "http://pbx");
+    const del = /^\/rest\/domain\/one\.example\.com\/addacc\/([^/]+)$/.exec(at.pathname);
+    if (req.method === "DELETE" && del) { const ext = decodeURIComponent(del[1]); deletes.push(ext); accounts.delete(ext); res.setHeader("content-type", "application/json"); return res.end("{}"); }
+    const read = /^\/rest\/domain\/one\.example\.com\/user_settings\/([^/]+)$/.exec(at.pathname);
+    if (req.method === "GET" && read) {
+      const row = accounts.get(decodeURIComponent(read[1]));
+      if (!row) { res.statusCode = 404; return res.end(""); }
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ ...row, last_adr: `tcp:10.0.0.1:${reg++}` }));
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
+  });
+});
+let env, server, admin, cookie, csrf;
+const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const webAs = (who) => async (path, body) => { const reply = await fetch(base + "/setup-api" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, cookie: who()?.cookie || "", "x-setup-csrf": who()?.csrf || "" }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: reply.status, cookie: reply.headers.get("set-cookie"), ...(await reply.json()) }; };
+async function rpc(token, method, params) {
+  const reply = await fetch(base + "/mcp-admin", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const raw = await reply.text(), line = raw.startsWith("{") ? raw : raw.split("\n").find((item) => item.startsWith("data: ")).slice(6);
+  return JSON.parse(line).result;
+}
+const call = async (name, args) => { const result = await rpc(admin, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent?.data }; };
+const web = webAs(() => ({ cookie, csrf }));
+const waiting = async () => (await web("/approvals")).waiting;
+const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } });
+
+test.before(async () => {
+  await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
+  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
+    VODIA_ADMIN_PROFILE: "full", VODIA_ENABLE_DESTRUCTIVE: "true",
+    VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
+    VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
+  server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
+  for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
+  admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
+  const signedIn = await web("/login", { email: "owner@example.com", password: PASSWORD });
+  cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
+  assert.equal((await web("/changes", { on: true, proof: { password: PASSWORD } })).changes, true);
+});
+test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
+
+
+const flip = (name, on, extra = {}) => web("/permissions", { name, on, ...extra, ...(on ? { proof: { password: PASSWORD } } : {}) });
+const state = async (name) => (await web("/permissions")).permissions.find((item) => item.name === name);
+const sql = (query) => execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", `const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(process.argv[1]);d.exec(process.argv[2]);d.close()`, join(dir, "auth.db"), query]);
+
+test("the env file gives the starting state, once", async () => {
+  const list = (await web("/permissions")).permissions;
+  assert.deepEqual(list.map((item) => [item.name, item.on]), [["sensitive", true], ["deletes", true], ["bigdeletes", false], ["system", false]]);
+  const info = await call("get_connector_info", {});
+  assert.equal(info.data.admin.destructiveEnabled, true); assert.equal(info.data.admin.permissions.bigdeletes.on, false);
+});
+
+test("turning a switch on needs proof; turning it off does not", async () => {
+  const bare = await web("/permissions", { name: "system", on: true });
+  assert.equal(bare.status, 428);
+  assert.equal((await web("/permissions", { name: "system", on: true, proof: { password: "wrong wrong wrong" } })).status, 403);
+  assert.equal((await state("system")).on, false);
+  assert.equal((await flip("system", true)).ok, true);
+  const on = await state("system"); assert.equal(on.on, true); assert.equal(on.changedBy, "owner@example.com");
+  assert.equal((await web("/permissions", { name: "system", on: false })).ok, true);
+  assert.equal((await state("system")).on, false);
+});
+
+test("with Deletes off, nothing can be planned or deleted, and the AI is told where the switch is", async () => {
+  await web("/permissions", { name: "deletes", on: false });
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2046", reason: "remove" });
+  assert.ok(made.bad); assert.match(made.text, /"Deletes" is turned off/); assert.match(made.text, /setup page/);
+  assert.equal(deletes.length, 0);
+  assert.equal((await flip("deletes", true)).ok, true);
+});
+
+test("turning a switch off stops a plan that was already approved", async () => {
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2047", reason: "remove" });
+  assert.equal(made.bad, false, made.text);
+  const change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
+  await call("apply_delete_accounts", change);
+  const [item] = await waiting();
+  assert.deepEqual(item.view.allowedBy.map((sw) => [sw.name, sw.on]), [["deletes", true]]);
+  await approve(item);
+  await web("/permissions", { name: "deletes", on: false });
+  const done = await call("apply_delete_accounts", change);
+  assert.ok(done.bad); assert.match(done.text, /"Deletes" is turned off/); assert.equal(deletes.length, 0);
+  assert.equal((await flip("deletes", true)).ok, true);
+});
+
+test("a timer turns the switch off by itself, and it stays off", async () => {
+  assert.equal((await web("/permissions", { name: "bigdeletes", on: true, minutes: 7, proof: { password: PASSWORD } })).status, 422);
+  assert.equal((await flip("bigdeletes", true, { minutes: 15 })).ok, true);
+  const on = await state("bigdeletes"); assert.equal(on.on, true); assert.ok(on.until > Date.now() + 14 * 60_000);
+  // Pretend the 15 minutes have passed.
+  sql(`UPDATE mcp_settings SET value='{"on":true,"until":${Date.now() - 1000}}' WHERE name='perm:bigdeletes'`);
+  const off = await state("bigdeletes"); assert.equal(off.on, false); assert.equal(off.changedBy, "the timer");
+  assert.equal((await call("get_connector_info", {})).data.admin.permissions.bigdeletes.on, false);
+});
+
+test("whole-tenant deletes need their own switch, not just Deletes", async () => {
+  const made = await call("plan_vodia_change", { operation_id: "delete__rest_system_domains", body: { domain: "one.example.com" }, reason: "test" });
+  assert.ok(made.bad); assert.match(made.text, /"Tenant and history deletes" is turned off/);
+});
+
+test("the command line shows and flips the switches", async () => {
+  const run = (...args) => execFileSync(process.execPath, ["auth-cli.js", "allow", ...args], { env: { ...env }, encoding: "utf8" });
+  assert.match(run(), /deletes\s+ON/);
+  assert.match(run("system", "on", "--minutes", "60"), /system\s+ON .*until/);
+  assert.equal((await state("system")).on, true); assert.equal((await state("system")).changedBy, "the server command line");
+  assert.match(run("system", "off"), /system\s+off/);
+});

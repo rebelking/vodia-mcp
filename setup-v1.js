@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
 import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
-import { createApprovalDesk, useApprovalDesk } from "./approvals.js";
+import { createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
 const LINK_DAYS = 7;
@@ -53,7 +53,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
-  const desk = createApprovalDesk({ db, audit, publicBase: base });
+  const desk = createApprovalDesk({ db, audit, publicBase: base, seedPermissions: true });
   useApprovalDesk(desk);
 
   const attempts = new Map();
@@ -175,6 +175,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     pbx: await pbxState(),
     sso: extra.settings(),
     changes: desk.changesOn(),
+    permissions: permissionList(),
     waiting: desk.waiting().length,
     people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id })),
     invites: db.prepare("SELECT id,email,role FROM setup_links WHERE kind='invite' AND used_at IS NULL AND expires_at>? ORDER BY email").all(now()),
@@ -231,7 +232,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     return { ok: true };
   });
   // --- Changes an AI app asked for ---
-  const shown = (item) => ({ id: item.id, seal: item.seal, view: item.view, who: item.who, app: item.app, asked: item.asked, until: item.until });
+  // Names who turned a switch on, by email, as it is right now.
+  const byName = (by) => { const id = /^user:(.+)$/.exec(by || ""); const user = id && auth.listUsers().find((one) => one.id === id[1]); return user ? user.email : by === "timer" ? "the timer" : by === "server" ? "the server command line" : "the server settings"; };
+  const shown = (item) => ({ id: item.id, seal: item.seal, view: { ...item.view, allowedBy: (item.view.allowedBy || []).map((sw) => ({ ...sw, ...permissionNow(sw.name), by: byName(permissionNow(sw.name).changedBy) })) }, who: item.who, app: item.app, asked: item.asked, until: item.until });
+  const permissionNow = (name) => desk.permission(name);
   route("get", "/approvals", "admin", (req, _res, who) => {
     const one = req.query.id ? desk.get(req.query.id) : null;
     return { ...me(who.user, who.csrf), changes: desk.changesOn(), time: now(), waiting: desk.waiting().map(shown), ...(req.query.id ? { state: one?.state || "gone" } : {}) };
@@ -244,6 +248,36 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     }
     if (!desk.decide(id, seal, yes, `user:${who.user.id}`)) throw new Problem(409, "This request is no longer waiting. Nothing was changed.");
     return { ok: true };
+  });
+  // --- What AI apps may do: one switch per kind of risky change. ---
+  const TIMERS = [15, 60, 240, 1440];
+  function permissionList() {
+    const states = desk.permissions();
+    return Object.entries(PERMISSIONS).map(([name, item]) => {
+      const state = states[name], by = /^user:(.+)$/.exec(state.changedBy || "");
+      const person = by ? auth.listUsers().find((user) => user.id === by[1]) : null;
+      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, changedAt: state.changedAt,
+        changedBy: person ? person.email : state.changedBy === "timer" ? "the timer" : state.changedBy === "server" ? "the server command line" : state.changedBy || "server settings",
+        allowedByProfile: profileAllows(name), profileNeeded: item.profile };
+    });
+  }
+  route("get", "/permissions", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), permissions: permissionList(), timers: TIMERS }));
+  route("post", "/permissions", "admin", (req, _res, who) => {
+    const name = String(req.body?.name || ""), on = req.body?.on === true;
+    if (!PERMISSIONS[name]) throw new Problem(422, "Choose a switch.");
+    let minutes = null;
+    if (on) {
+      if (!profileAllows(name)) throw new Problem(409, `The server settings do not allow this. Set VODIA_ADMIN_PROFILE=${PERMISSIONS[name].profile} on the server first.`);
+      if (req.body?.minutes !== undefined && req.body?.minutes !== null) {
+        minutes = Number(req.body.minutes);
+        if (!TIMERS.includes(minutes)) throw new Problem(422, "Choose how long it stays on.");
+      }
+      // Turning a switch on needs a passkey or password. Turning it off is always quick.
+      extra.prove(req, who, `permission:${name}:on:${minutes ?? "always"}`);
+    }
+    desk.setPermission(name, on, minutes, `user:${who.user.id}`);
+    log(on ? "setup_permission_on" : "setup_permission_off", who, { permission: name, minutes });
+    return { ok: true, permissions: permissionList() };
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;

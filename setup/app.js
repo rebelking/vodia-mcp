@@ -210,6 +210,7 @@ function setupPage(state, link) {
     ready ? section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))
       : section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
     changesCard(state, refresh),
+    state.changes && permissionsCard(state, refresh),
     ready ? section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people)) : section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
     ready && section("\u2193", "", "Call captures", "Download the PCAP file of a call, for Wireshark.", h("a", { className: "button", href: "/pcap" }, "See calls")),
     mySignIn(state), teamSignIn(state.sso),
@@ -222,6 +223,32 @@ function changesCard(state, refresh) {
   flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => { await sure("/changes", { on: !on }); await refresh(); }));
   return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? "AI apps can ask for a change. Nothing happens until you approve it." : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
     h("div", { className: "stack" }, spot, on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
+}
+// What AI apps may do: one switch per kind of risky change, with an optional timer.
+const TIMER_NAMES = { 15: "15 minutes", 60: "1 hour", 240: "4 hours", 1440: "1 day" };
+const whenText = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+function permissionsCard(state, refresh) {
+  const rows = (state.permissions || []).map((item) => {
+    const spot = h("div", { className: "stack" }), id = "p" + ++ids;
+    const timer = h("select", { id }, h("option", { value: "" }, "Until I turn it off"), Object.entries(TIMER_NAMES).map(([value, text]) => h("option", { value }, `For ${text}`)));
+    const flip = h("button", { type: "button", className: item.on ? "" : "main" }, item.on ? "Turn off" : "Turn on");
+    flip.disabled = !item.on && !item.allowedByProfile;
+    flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => {
+      await sure("/permissions", item.on ? { name: item.name, on: false } : { name: item.name, on: true, ...(timer.value ? { minutes: Number(timer.value) } : {}) });
+      await refresh();
+    }));
+    const status = item.on
+      ? `On${item.until ? `, turns off ${whenText(item.until)}` : ""}. ${item.changedBy === "server settings" ? "Set by the server settings" : `Turned on by ${item.changedBy}${item.changedAt ? `, ${whenText(item.changedAt)}` : ""}`}.`
+      : `Off${item.changedAt && item.changedBy !== "server settings" ? `. Turned off by ${item.changedBy}, ${whenText(item.changedAt)}` : ""}.`;
+    return h("li", { className: "perm" + (item.on ? " is-on" : "") },
+      h("div", { className: "perm-text" }, h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), item.title), h("p", { className: "muted" }, item.covers),
+        h("p", { className: "perm-state" }, status),
+        !item.allowedByProfile && h("p", { className: "muted small" }, `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${item.profileNeeded}.`)),
+      h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip), spot);
+  });
+  return section("\u26BF", "", "What AI apps may do", "Each kind of risky change has its own switch. Every change still waits for a person to approve it.", null,
+    h("ul", { className: "perms" }, rows),
+    note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."));
 }
 // Where a person approves or denies what an AI app asked for.
 let approvalTimer = 0;
@@ -252,6 +279,7 @@ function requestCard(item, done) {
     view.about && h("p", {}, view.about),
     view.rows.length ? h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Setting"), view.rows.some((row) => "before" in row) && h("th", {}, "Now"), h("th", {}, "New"))),
       h("tbody", {}, view.rows.map((row) => h("tr", {}, h("td", {}, NAMES[row.name] ? `${NAMES[row.name]} (${row.name})` : row.name, " ", row.careful && h("span", { className: "flag" }, "Check")), view.rows.some((other) => "before" in other) && h("td", {}, "before" in row ? hidden(row.before) : "\u2013"), h("td", {}, h("b", {}, hidden(row.after)))))))) : null,
+    view.allowedBy?.length && h("p", { className: "muted small allowed" }, "Allowed by: ", view.allowedBy.flatMap((sw, i) => [i ? ", " : "", h("b", {}, sw.title), sw.on ? ` (turned on by ${sw.by}${sw.until ? `, until ${whenText(sw.until)}` : ""})` : " (now off, so this can\u2019t run)"])),
     view.reason && h("p", { className: "muted" }, `The AI\u2019s reason, in its own words: \u201c${view.reason}\u201d`),
     h("p", { className: "muted" }, `Asked by ${item.app || "an AI app"}, signed in as ${item.who}. Expires in about ${minutes} minute${minutes === 1 ? "" : "s"}.`),
     spot, h("div", { className: "row" }, approve, deny));

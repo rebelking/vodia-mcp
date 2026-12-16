@@ -58,7 +58,7 @@ function flat(value, prefix = "", rows = []) {
   return rows;
 }
 // Only the plan's own top-level bookkeeping. A setting with such a name inside a change still shows.
-const HIDE = /^(?:confirmation|requiredConfirmation|confirmationRequired|requestHash|preimage|expires|expiresAt|createdAt|actor|changeId|planId|used)(?:\.|$)/i;
+const HIDE = /^(?:confirmation|requiredConfirmation|confirmationRequired|requestHash|preimage|expires|expiresAt|createdAt|actor|changeId|planId|used|needs)(?:\.|$)/i;
 
 export function changeView(plan) {
   const before = plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object" && !Array.isArray(plan.preimage.data) ? redactSensitive(plan.preimage.data) : null;
@@ -66,7 +66,7 @@ export function changeView(plan) {
   const old = new Map(before ? flat(before).map((row) => [row.name, row.after]) : []);
   const rows = flat(after).map((row) => ({ ...row, ...(old.has(row.name) ? { before: old.get(row.name) } : {}) }));
   const extra = flat(redactSensitive({ ...plan.pathParams, ...plan.queryParams })).filter((row) => row.name !== "domain");
-  return { title: plan.summary || `${plan.method} ${plan.path}`, where: plan.tenant || "The whole PBX", about: extra.map((row) => `${row.name}: ${row.after}`).join(", "), rows, reason: plan.reason, path: plan.path, risk: plan.risk };
+  return { title: plan.summary || `${plan.method} ${plan.path}`, where: plan.tenant || "The whole PBX", about: extra.map((row) => `${row.name}: ${row.after}`).join(", "), rows, reason: plan.reason, path: plan.path, risk: plan.risk, needs: plan.needs || [] };
 }
 
 function describe(title, args) {
@@ -75,7 +75,7 @@ function describe(title, args) {
     for (const { plans, view } of planShelves) {
       const plan = plans.get(String(args[field]).trim());
       if (plan) {
-        const seen = view ? view(plan) : { rows: flat(redactSensitive(plan)).filter((row) => !HIDE.test(row.name) && !["domain", "reason"].includes(row.name)), where: plan.domain || plan.tenant || plan.name || "", reason: plan.reason };
+        const seen = view ? view(plan) : { rows: flat(redactSensitive(plan)).filter((row) => !HIDE.test(row.name) && !["domain", "reason"].includes(row.name)), where: plan.domain || plan.tenant || plan.name || "", reason: plan.reason, needs: plan.needs };
         const phrase = plan.confirmationRequired || plan.requiredConfirmation || plan.confirmation;
         if (typeof phrase === "string" && args.confirmation !== undefined && args.confirmation !== phrase) throw new NotApproved("The confirmation does not match the plan.");
         const ends = plan.expiresAt ?? plan.expires, until = Math.floor((ends instanceof Date ? ends.getTime() : typeof ends === "string" ? Date.parse(ends) : Number(ends)) / 1000);
@@ -91,13 +91,78 @@ function finishView(seen) {
   // A person must be able to see all of it. Nothing is cut short.
   if (seen.rows.length > 400 || seen.rows.some((row) => row.after.length > 4000 || row.name.length > 200)) throw new NotApproved("This change is too big for a person to check. Split it into smaller changes.");
   const rows = seen.rows.map((row) => ({ ...row, name: clean(row.name), careful: row.name.split(".").some((part) => CAREFUL.test(part)) }));
+  const allowedBy = (Array.isArray(seen.needs) ? seen.needs : []).filter((name) => PERMISSIONS[name]).map((name) => {
+    const state = permissionState(name);
+    return { name, title: SWITCH_NAMES[name], on: state.on, by: state.changedBy, at: state.changedAt, until: state.until };
+  });
   return { title: clean(seen.title).slice(0, 200), where: clean(seen.where || "").slice(0, 200), about: clean(seen.about || ""), reason: clean(seen.reason || "").slice(0, 500),
-    rows, careful: seen.risk === "destructive" || CAREFUL_PATH.test(seen.path || "") || rows.some((row) => row.careful) };
+    rows, careful: seen.risk === "destructive" || CAREFUL_PATH.test(seen.path || "") || rows.some((row) => row.careful), allowedBy };
 }
 
+// --- What AI apps may do. Each switch is kept on disk next to the changes switch, can turn
+// itself off after a set time, and needs a passkey or password to turn on. The env file only
+// gives the starting state on the first start; after that the switches decide.
+const truthy = (value) => /^true$/i.test(String(value || "").trim());
+const profile = () => { const value = String(process.env.VODIA_ADMIN_PROFILE || "operator").toLowerCase(); return ["diagnostic", "operator", "full"].includes(value) ? value : "operator"; };
+export const PERMISSIONS = {
+  sensitive: {
+    title: "Sensitive settings",
+    covers: "Call forwarding, trunks, dial plans, tenant settings, aliases, greetings and auto attendant settings.",
+    profile: "operator",
+    start: () => profile() === "full" || truthy(process.env.VODIA_ENABLE_ELEVATED_WRITES),
+  },
+  deletes: {
+    title: "Deletes",
+    covers: "Deleting accounts, trunks, dial plans, address books, recordings, call history, voicemail, fax and chat.",
+    profile: "full",
+    start: () => truthy(process.env.VODIA_ENABLE_DESTRUCTIVE),
+  },
+  bigdeletes: {
+    title: "Tenant and history deletes",
+    covers: "Deleting a whole tenant, all call records (CDRs) or system snapshots.",
+    profile: "full",
+    start: () => false,
+  },
+  system: {
+    title: "System-wide changes",
+    covers: "License, certificates, system settings, PBX administrators, logins and sessions, software updates, scripts and billing.",
+    profile: "full",
+    start: () => truthy(process.env.VODIA_ENABLE_CRITICAL_WRITES),
+  },
+};
+const LEVEL = { diagnostic: 0, operator: 1, full: 2 };
+export const profileAllows = (name) => LEVEL[profile()] >= LEVEL[PERMISSIONS[name].profile];
+// Whether a switch is on right now. Without a desk (no setup page), the env file decides, as before.
+export function permissionOn(name) {
+  if (!PERMISSIONS[name]) return false;
+  return desk?.permission ? desk.permission(name).on : PERMISSIONS[name].start();
+}
+export function permissionState(name) {
+  return desk?.permission ? desk.permission(name) : { on: PERMISSIONS[name].start(), until: null, changedAt: null, changedBy: "server settings" };
+}
+const SWITCH_NAMES = Object.fromEntries(Object.entries(PERMISSIONS).map(([key, value]) => [key, value.title]));
+
 // --- The desk: requests waiting for a person, kept in memory, and the off switch, kept on disk. ---
-export function createApprovalDesk({ db, audit, publicBase }) {
+export function createApprovalDesk({ db, audit, publicBase, seedPermissions = false }) {
   db.exec("CREATE TABLE IF NOT EXISTS mcp_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL, changed_at INTEGER NOT NULL, changed_by TEXT NOT NULL)");
+  // First start with switches: take the starting state from the env file, once.
+  if (seedPermissions) for (const [name, item] of Object.entries(PERMISSIONS)) {
+    if (!db.prepare("SELECT 1 FROM mcp_settings WHERE name=?").get(`perm:${name}`)) {
+      db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES (?,?,?,'server settings')").run(`perm:${name}`, JSON.stringify({ on: item.start(), until: null }), Date.now());
+    }
+  }
+  function permission(name) {
+    const row = db.prepare("SELECT value,changed_at,changed_by FROM mcp_settings WHERE name=?").get(`perm:${name}`);
+    if (!row) return { on: PERMISSIONS[name].start(), until: null, changedAt: null, changedBy: "server settings" };
+    let value; try { value = JSON.parse(row.value); } catch { value = { on: false }; }
+    if (value.on && value.until && value.until <= Date.now()) {
+      // The timer ran out: turn it off for good, so it stays off after a restart.
+      db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name=?").run(JSON.stringify({ on: false, until: null }), value.until, "timer", `perm:${name}`);
+      audit("permission_timer_ended", { actor: "timer", permission: name });
+      return { on: false, until: null, changedAt: value.until, changedBy: "timer" };
+    }
+    return { on: Boolean(value.on), until: value.on ? value.until || null : null, changedAt: row.changed_at, changedBy: row.changed_by };
+  }
   // New servers start with changes off. A server that was already in use keeps them on.
   if (!db.prepare("SELECT 1 FROM mcp_settings WHERE name='changes'").get()) {
     const used = db.prepare("SELECT COUNT(*) AS total FROM users").get().total > 0;
@@ -117,6 +182,16 @@ export function createApprovalDesk({ db, audit, publicBase }) {
   }
   return {
     changesOn,
+    permission,
+    permissions: () => Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, permission(name)])),
+    setPermission(name, on, minutes, by) {
+      if (!PERMISSIONS[name]) throw new Error("Unknown switch.");
+      const until = on && minutes ? Date.now() + Math.round(minutes) * 60_000 : null;
+      db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES (?,?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by")
+        .run(`perm:${name}`, JSON.stringify({ on: Boolean(on), until }), Date.now(), by);
+      audit(on ? "permission_turned_on" : "permission_turned_off", { actor: by, permission: name, until: until ? new Date(until).toISOString() : null });
+      return permission(name);
+    },
     setChanges(on, by) {
       db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name='changes'").run(on ? "on" : "off", Date.now(), by);
       if (!on) requests.clear();

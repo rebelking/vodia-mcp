@@ -16,6 +16,12 @@ Security update. No AI app can change the PBX by itself any more.
 - **A tenant can be created without DNS.** When no DNS provider is set up, the AI app now asks whether to create the tenant without DNS instead of stopping. The approval says "WITHOUT DNS", and you point the name at the PBX later
 - **Delete many accounts at once**, such as a range like 2046-2100 (up to 100). Every account is read first, a person approves the whole list once, and each one is checked as gone afterward. Deletes still need the delete switch (`VODIA_ENABLE_DESTRUCTIVE=true`)
 - **Every update is checked field by field.** After a change, each field that was sent is compared with what the PBX now has. A field the PBX quietly ignored is named ("These fields did not take: ...") instead of passing as success. Batches list them too
+- **"What AI apps may do" on the setup page.** Four switches, each with its own passkey or password check to turn on, and an optional timer (15 minutes to 1 day) that turns it off again by itself:
+  - **Sensitive settings**: forwarding, trunks, dial plans, tenant settings, aliases, greetings
+  - **Deletes**: accounts, trunks, dial plans, address books, recordings, call history, voicemail
+  - **Tenant and history deletes** (new, separate): a whole tenant, all CDRs, system snapshots. Before, these came with the ordinary delete switch
+  - **System-wide changes**: license, certificates, system settings, PBX administrators, software update, scripts, billing
+  The env file now only sets the starting state on the first start; after that the switches decide, and turning one off also stops changes that were already approved. `VODIA_ADMIN_PROFILE` stays the ceiling. The approval page shows which switch allows the change and who turned it on. Also on the command line: `sudo vodia-mcp allow deletes on --for 60`
 - **Operators can change names.** An account change is rated by its fields: name, email, position, department, building, room, location, comment, time zone and DND are operator changes. Forwarding, dial plan, recording, passwords and everything else still need full admin, and a change that mixes both needs full admin
 - **Download a call's PCAP file** for Wireshark at `/pcap`, or ask your AI app for the link. The file goes straight to your computer. Administrators only
 - Plans last 15 minutes instead of 5, so there is time to approve them

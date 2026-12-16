@@ -68,10 +68,10 @@ test("an operator can change a name, and the result is checked field by field", 
   assert.equal(ext.first_name, "Salem");
 });
 
-test("forwarding still needs full admin, alone or mixed with a name", async () => {
+test("forwarding needs the Sensitive settings switch, alone or mixed with a name", async () => {
   for (const changes of [{ cfa: "+19005551234" }, { first_name: "Salem", cfa: "+19005551234" }]) {
     const made = await plan(changes);
-    assert.ok(made.bad, JSON.stringify(changes)); assert.match(made.text, /VODIA_ADMIN_PROFILE=full/);
+    assert.ok(made.bad, JSON.stringify(changes)); assert.match(made.text, /"Sensitive settings" is turned off/);
   }
   assert.equal(writes.some((one) => "cfa" in one), false);
 });

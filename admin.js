@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted } from "./redact.js";
-import { changeView, finishing, keepPlans, requireApproved } from "./approvals.js";
+import { changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
@@ -87,9 +87,8 @@ const PBX_USER = String(process.env.VODIA_USER || "");
 const PBX_PASS = String(process.env.VODIA_PASS || "");
 const PLAN_TTL_MS = Math.max(60_000, Math.min(Number(process.env.VODIA_CHANGE_PLAN_TTL_MS || 900_000), 900_000));
 const PCAP_LIMIT_BYTES = Math.max(100_000, Math.min(Number(process.env.VODIA_PCAP_LIMIT_BYTES || 20_000_000), 100_000_000));
-const DESTRUCTIVE_ENABLED = /^true$/i.test(process.env.VODIA_ENABLE_DESTRUCTIVE || "");
-const ELEVATED_ENABLED = /^true$/i.test(process.env.VODIA_ENABLE_ELEVATED_WRITES || "");
-const CRITICAL_ENABLED = /^true$/i.test(process.env.VODIA_ENABLE_CRITICAL_WRITES || "");
+// Deleting a whole tenant, all call records or system snapshots has its own switch.
+const BIG_DELETE_OPERATIONS = new Set(["delete__rest_system_domains", "delete_rest_system_cdrs", "delete_rest_system_snapshot"]);
 const ADMIN_PROFILE = ["diagnostic", "operator", "full"].includes(String(process.env.VODIA_ADMIN_PROFILE || "operator").toLowerCase())
   ? String(process.env.VODIA_ADMIN_PROFILE || "operator").toLowerCase()
   : "operator";
@@ -228,27 +227,27 @@ function operationPolicy(operation, { safeWrapper = false, riskOverride } = {}) 
   }
   if (safeWrapper) return { allowed: true, policy: "dedicated-safe-wrapper" };
 
+  // Which switches on the setup page this change needs. The admin profile in the env file is the ceiling.
+  const needs = [];
   if (operation.adminTier === "critical") {
-    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full) return { allowed: false, reason: "Critical changes require VODIA_ADMIN_PROFILE=full." };
-    if (!CRITICAL_ENABLED) return { allowed: false, reason: "Critical changes require the separate VODIA_ENABLE_CRITICAL_WRITES=true break-glass switch." };
-    if (operation.risk === "destructive" && !DESTRUCTIVE_ENABLED) return { allowed: false, reason: "Critical DELETE operations also require VODIA_ENABLE_DESTRUCTIVE=true." };
-    return { allowed: true, policy: "break-glass-critical" };
-  }
-  if (operation.risk === "destructive") {
-    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full) return { allowed: false, reason: "DELETE operations require VODIA_ADMIN_PROFILE=full." };
-    if (!DESTRUCTIVE_ENABLED) return { allowed: false, reason: "DELETE operations require VODIA_ENABLE_DESTRUCTIVE=true." };
-    return { allowed: true, policy: "destructive" };
-  }
-  if (operation.risk === "elevated") {
-    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.operator || (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full && !ELEVATED_ENABLED)) {
-      return { allowed: false, reason: "Elevated writes require VODIA_ADMIN_PROFILE=full." };
-    }
-    return { allowed: true, policy: "full-admin" };
-  }
-  if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.operator) {
+    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full) return { allowed: false, reason: "System-wide changes need VODIA_ADMIN_PROFILE=full in the server settings." };
+    needs.push("system");
+    if (operation.risk === "destructive") needs.push("deletes");
+  } else if (operation.risk === "destructive") {
+    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.full) return { allowed: false, reason: "Deletes need VODIA_ADMIN_PROFILE=full in the server settings." };
+    needs.push(BIG_DELETE_OPERATIONS.has(operation.operationId) ? "bigdeletes" : "deletes");
+  } else if (operation.risk === "elevated") {
+    if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.operator) return { allowed: false, reason: "Sensitive settings need VODIA_ADMIN_PROFILE=operator or full in the server settings." };
+    needs.push("sensitive");
+  } else if (PROFILE_LEVEL[ADMIN_PROFILE] < PROFILE_LEVEL.operator) {
     return { allowed: false, reason: "Configuration writes require VODIA_ADMIN_PROFILE=operator or full." };
   }
-  return { allowed: true, policy: "operator" };
+  const off = needs.filter((name) => !permissionOn(name));
+  if (off.length) {
+    const where = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+    return { allowed: false, needs, reason: `${off.map((name) => `"${PERMISSIONS[name].title}"`).join(" and ")} ${off.length > 1 ? "are" : "is"} turned off on this server. Only a person can turn ${off.length > 1 ? "them" : "it"} on, on the Vodia MCP setup page${where ? ` (${where}/setup)` : ""}. Do not try another way.` };
+  }
+  return { allowed: true, needs, policy: needs.length ? needs.join("+") : "operator" };
 }
 
 function validateWriteBody(body) {
@@ -710,6 +709,9 @@ async function makePlan({
     risk: riskOverride || operation.risk,
     adminTier: operation.adminTier,
     policy: policy.policy,
+    needs: policy.needs || [],
+    safeWrapper,
+    riskOverride,
     confirmationRequired: confirmationRequired || confirmationFor(operation, pathParams),
     tenant,
     pathParams,
@@ -841,6 +843,7 @@ const bulkDeletePlans = keepPlans(new Map(), (plan) => ({
   reason: plan.reason,
   path: "/rest/domain/{domain}/addacc/{ext}",
   risk: "destructive",
+  needs: ["deletes"],
 }));
 
 const NEW_ACCOUNT_PREIMAGE = { available: false, data: null, note: "New accounts have no earlier state. They are read back after the create." };
@@ -1345,10 +1348,12 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const changeId = `account-batch-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
       const expiresAt = new Date(Date.now() + ACCOUNT_BATCH_PLAN_TTL_MS);
       const requiredConfirmation = `APPLY ACCOUNT BATCH ${changeId} ON ${domain}`;
+      const needs = [...new Set(normalized.flatMap((item) => operationPolicy(accountBatchOperation(item), { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined }).needs || []))];
       const plan = {
         changeId,
         actor: String(actor || "unknown"),
         domain: tenant || String(domain || "").trim(),
+        needs,
         operations: normalized,
         reason: String(reason || "").trim(),
         expiresAt,
@@ -2125,6 +2130,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           throw new Error("PBX state changed after the plan was created. Nothing was written; create and review a new plan.");
         }
       }
+      // A switch may have been turned off since the plan was made.
+      const policyNow = operationPolicy(operation, { safeWrapper: plan.safeWrapper, riskOverride: plan.riskOverride });
+      if (!policyNow.allowed) throw new Error(`Nothing was changed. ${policyNow.reason}`);
       const result = await rawRequest(operation, plan);
       if (plan.autoRestoreSeconds && plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object") {
         const source = Array.isArray(plan.preimage.data) ? plan.preimage.data[0] : plan.preimage.data;
@@ -2327,9 +2335,10 @@ export function getAdminRuntimeInfo() {
     counts: apiCatalog.counts,
     adminProfile: ADMIN_PROFILE,
     standardWritesAllowed: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.operator,
-    elevatedWritesAllowed: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.full || ELEVATED_ENABLED,
-    destructiveEnabled: DESTRUCTIVE_ENABLED,
-    criticalWritesEnabled: CRITICAL_ENABLED,
+    elevatedWritesAllowed: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.operator && permissionOn("sensitive"),
+    destructiveEnabled: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.full && permissionOn("deletes"),
+    criticalWritesEnabled: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.full && permissionOn("system"),
+    permissions: Object.fromEntries(Object.keys(PERMISSIONS).map((name) => { const state = permissionState(name); return [name, { title: PERMISSIONS[name].title, on: state.on, until: state.until ? new Date(state.until).toISOString() : null }]; })),
     allowedWriteOperationCount: writes.filter((operation) => operationPolicy(operation).allowed).length,
     deniedWriteOperationCount: writes.filter((operation) => !operationPolicy(operation).allowed).length,
     directCallableOperationCount: apiCatalog.operations.filter((operation) => operation.callable).length,

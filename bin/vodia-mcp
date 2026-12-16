@@ -9,6 +9,8 @@ Use: sudo vodia-mcp COMMAND
   status              Is everything working?
   setup-link EMAIL    Make a one-time link for a new administrator, or a forgotten password
   changes on|off      Let AI apps ask for changes, or stop all changes right now
+  allow               Show what AI apps may do (sensitive, deletes, bigdeletes, system)
+  allow NAME on|off   Turn one on or off. Add --for 60 to turn it off again after 60 minutes
   update              Get the newest version. Puts the old one back if anything fails
   backup              Save accounts and settings to /var/backups/vodia-mcp
   logs                Show recent messages
@@ -48,6 +50,13 @@ case "$command" in
     state="$(setpriv --reuid=vodiamcp --regid=vodiamcp --init-groups env -i PATH="$PATH" DB_PATH="$(setting DB_PATH)" PUBLIC_BASE_URL="$BASE" SESSION_SECRET="$(setting SESSION_SECRET)" \
       node --disable-warning=ExperimentalWarning "$APP/auth-cli.js" changes ${1/status/})"
     if [[ "$state" == on ]]; then echo "Changes are ON. A person still has to approve each one at $BASE/approve"; else echo "Changes are OFF. AI apps can only look things up."; fi;;
+  allow)
+    name="${1:-}"; want="${2:-}"; minutes=""
+    [[ -z "$name" || "$name" =~ ^(sensitive|deletes|bigdeletes|system)$ ]] || fail "Use: sudo vodia-mcp allow deletes on   (sensitive, deletes, bigdeletes or system)"
+    [[ -z "$want" || "$want" =~ ^(on|off)$ ]] || fail "Use on or off."
+    if [[ "${3:-}" == --for ]]; then [[ "${4:-}" =~ ^(15|60|240|1440)$ ]] || fail "Use --for 15, 60, 240 or 1440 (minutes)."; minutes="--minutes $4"; fi
+    setpriv --reuid=vodiamcp --regid=vodiamcp --init-groups env -i PATH="$PATH" DB_PATH="$(setting DB_PATH)" PUBLIC_BASE_URL="$BASE" SESSION_SECRET="$(setting SESSION_SECRET)" \
+      node --disable-warning=ExperimentalWarning "$APP/auth-cli.js" allow $name $want $minutes;;
   update)
     file="$(mktemp)"; trap 'rm -f "$file"' EXIT
     ref=main; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --ref ]] && { j=$((i + 1)); ref="${!j:-main}"; }; done

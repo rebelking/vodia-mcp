@@ -50,6 +50,20 @@ try {
       process.stdout.write(`${desk.changesOn() ? "on" : "off"}\n`);
       break;
     }
+    case "allow": {
+      const { PERMISSIONS } = await import("./approvals.js");
+      const desk = createApprovalDesk({ db: service.db, audit() {}, publicBase: service.config.publicBase });
+      const name = process.argv[3], want = process.argv[4], minutes = Number(argument("minutes", "0")) || null;
+      if (name && !PERMISSIONS[name]) throw new Error(`Use one of: ${Object.keys(PERMISSIONS).join(", ")}.`);
+      if (want && !["on", "off"].includes(want)) throw new Error("Use on or off.");
+      if (name && want) desk.setPermission(name, want === "on", want === "on" ? minutes : null, "server");
+      for (const [key, item] of Object.entries(PERMISSIONS)) {
+        if (name && key !== name) continue;
+        const state = desk.permission(key);
+        process.stdout.write(`${key.padEnd(11)} ${state.on ? "ON " : "off"} ${item.title}${state.until ? ` (until ${new Date(state.until).toLocaleString()})` : ""}\n`);
+      }
+      break;
+    }
     case "list-users":
       output(service.listUsers());
       break;
