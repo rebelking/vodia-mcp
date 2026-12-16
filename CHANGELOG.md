@@ -1,5 +1,13 @@
 # Version history
 
+## 1.0.2
+
+Security update. Please update soon.
+
+- Passwords and keys inside packed settings are now hidden, including the video meeting (Jitsi) app secret in the tenant and extension settings
+- Saved password hashes, SIP login answers and WebRTC connection passwords are hidden
+- A change that contains a hidden value is refused, so a real password can't be overwritten with "[REDACTED]"
+
 ## 1.0.1
 
 - SIP traces now work: the messages in a saved PCAP are read correctly

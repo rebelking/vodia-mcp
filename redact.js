@@ -1,0 +1,79 @@
+// Hides passwords, keys and tokens in everything the PBX returns, before it reaches an AI app.
+
+const SENSITIVE_KEY = /(?:^|_)(?:pass(?:word|phrase|wd)?|pwd|secret|token|credential|authorization|auth|session|cookie|pin|psk|private_key|api_key|access_key|secret_key|shared_key|signing_key|encryption_key|voice2text_key|client_secret|oauth|jwt|csrf)(?:$|_)/i;
+// Stored password hashes
+const PASSWORD_HISTORY = /^(?:sip_hist|web_hist)$/;
+const MAX_JSON_TEXT = 2_000_000;
+
+function normalizeKey(key) {
+  return String(key)
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^a-z0-9]+/gi, "_")
+    .toLowerCase();
+}
+
+export function isSensitiveKey(key) {
+  const normalized = normalizeKey(key);
+  return SENSITIVE_KEY.test(normalized) || PASSWORD_HISTORY.test(normalized);
+}
+
+// "key":"value" pairs in text that is not complete JSON, such as a cut-off or embedded setting
+function redactPairs(text) {
+  return text.replace(/(\\{0,8}["'])([A-Za-z0-9_.-]{2,64})\1(\s*:\s*)(\\{0,8}["'])((?:(?!\4)[\s\S])+)(?:\4|$)/g, (match, _open, key, colon, quote) =>
+    isSensitiveKey(key) ? `${_open}${key}${_open}${colon}${quote}[REDACTED]${quote}` : match);
+}
+
+function redactString(value, depth, context) {
+  const trimmed = value.trim();
+  // Some settings are JSON saved as text: look inside, and keep them valid JSON
+  if (/^[[{"]/.test(trimmed) && trimmed.length <= MAX_JSON_TEXT) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && (typeof parsed === "object" || typeof parsed === "string")) {
+        const before = JSON.stringify(parsed), after = JSON.stringify(redactSensitive(parsed, depth + 1, context));
+        return before === after ? value : after;
+      }
+    } catch {}
+  }
+  if (/-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|\b(?:Basic|Bearer|Digest)\s+[A-Za-z0-9+/=_:.-]{8,}/i.test(value)) {
+    return "[REDACTED]";
+  }
+  if (/^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(trimmed)) return "[REDACTED_MAC]";
+  const ip = trimmed.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ip) {
+    const [, a, b] = ip.map(Number);
+    if (a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) {
+      return "[REDACTED_PRIVATE_IP]";
+    }
+  }
+  return redactPairs(value)
+    // Audio encryption keys in SDP
+    .replace(/\binline:[A-Za-z0-9+/=]{16,}/g, "inline:[REDACTED]")
+    .replace(/\ba=ice-pwd:[^\s\\]+/g, "a=ice-pwd:[REDACTED]")
+    // Digest answer in a SIP login, which can be used to guess the password
+    .replace(/\bresponse="[0-9a-f]{32,}"/gi, 'response="[REDACTED]"');
+}
+
+export function redactSensitive(value, depth = 0, context = {}) {
+  if (depth > 30) return "[MAX_DEPTH]";
+  if (typeof value === "string") return redactString(value, depth, context);
+  if (Array.isArray(value)) return value.map((item) => redactSensitive(item, depth + 1, context));
+  if (!value || typeof value !== "object") return value;
+
+  const output = {};
+  for (const [key, item] of Object.entries(value)) {
+    const normalized = normalizeKey(key);
+    const operationSensitive =
+      /^(?:mac|macs|mac_address|mac_addresses|license_key|licensekey)$/.test(normalized) ||
+      (context.operationId === "get_rest_system_license" && /^(?:key|serial|license_key)$/.test(normalized));
+    output[key] = isSensitiveKey(key) || operationSensitive
+      ? "[REDACTED]"
+      : redactSensitive(item, depth + 1, context);
+  }
+  return output;
+}
+
+// A hidden value sent back in a change would overwrite the real one
+export function containsRedacted(value) {
+  return /\[REDACTED(?:_[A-Z_]+|-[A-Z]+)?\]/.test(JSON.stringify(value ?? null));
+}

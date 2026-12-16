@@ -32,6 +32,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
 import { resolveCallRecordId } from "./calls.js";
+import { redactSensitive } from "./redact.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
   getAwsChimeConfig,
@@ -129,7 +130,6 @@ const toolOutputSchema = {
   meta: z.record(z.string(), z.any()),
 };
 
-const SENSITIVE_KEY = /(?:^|_)(?:pass(?:word|phrase)?|secret|token|credential|authorization|auth|session|cookie|pin|private_key|api_key|access_key|client_secret|oauth|jwt|csrf)(?:$|_)/i;
 const TENANT_SAFE_SYSTEM_READS = new Set([
   "get_rest_system_status",
   "get_rest_system_stats_5",
@@ -137,13 +137,6 @@ const TENANT_SAFE_SYSTEM_READS = new Set([
   "get_rest_system_swupdate",
   "get_rest_system_domains",
 ]);
-
-function isSensitiveKey(key) {
-  const normalized = String(key)
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[^a-z0-9]+/gi, "_");
-  return SENSITIVE_KEY.test(normalized);
-}
 
 function readPositiveInteger(name, fallback, minimum, maximum) {
   const raw = Number(process.env[name] || fallback);
@@ -156,41 +149,7 @@ function readPositiveInteger(name, fallback, minimum, maximum) {
   return raw;
 }
 
-export function redactSensitive(value, depth = 0, context = {}) {
-  if (depth > 30) return "[MAX_DEPTH]";
-  if (typeof value === "string") {
-    if (/-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|\b(?:Basic|Bearer|Digest)\s+[A-Za-z0-9+/=_:.-]{8,}/i.test(value)) {
-      return "[REDACTED]";
-    }
-    if (/^(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/i.test(value.trim())) return "[REDACTED_MAC]";
-    const ip = value.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (ip) {
-      const [, a, b] = ip.map(Number);
-      if (a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) {
-        return "[REDACTED_PRIVATE_IP]";
-      }
-    }
-    // Audio encryption keys in SDP
-    return value.replace(/\binline:[A-Za-z0-9+/=]{16,}/g, "inline:[REDACTED]");
-  }
-  if (Array.isArray(value)) return value.map((item) => redactSensitive(item, depth + 1, context));
-  if (!value || typeof value !== "object") return value;
-
-  const output = {};
-  for (const [key, item] of Object.entries(value)) {
-    const normalized = String(key)
-      .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-      .replace(/[^a-z0-9]+/gi, "_")
-      .toLowerCase();
-    const operationSensitive =
-      /^(?:mac|macs|mac_address|mac_addresses|license_key|licensekey)$/.test(normalized) ||
-      (context.operationId === "get_rest_system_license" && /^(?:key|serial|license_key)$/.test(normalized));
-    output[key] = isSensitiveKey(key) || operationSensitive
-      ? "[REDACTED]"
-      : redactSensitive(item, depth + 1, context);
-  }
-  return output;
-}
+export { redactSensitive };
 
 export function audit(tool, details = {}) {
   const cleanDetails = redactSensitive(details);

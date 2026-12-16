@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
+import { containsRedacted } from "./redact.js";
 import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
@@ -643,6 +644,7 @@ async function makePlan({
   const policy = operationPolicy(operation, { safeWrapper });
   if (!policy.allowed) throw new Error(`Operation is blocked by administrator policy: ${policy.reason}`);
   validateWriteBody(body);
+  if (containsRedacted(body)) throw new Error("The change contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out, or ask the administrator for its value.");
   const tenant = enforceTenant(pathParams);
   const preimage = preimageOverride === undefined
     ? await preimageFor(operation, pathParams, queryParams, callOperation)
