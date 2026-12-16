@@ -848,20 +848,71 @@ const bulkDeletePlans = keepPlans(new Map(), (plan) => ({
 
 const NEW_ACCOUNT_PREIMAGE = { available: false, data: null, note: "New accounts have no earlier state. They are read back after the create." };
 
-// Some account fields only take a value from a list kept on the PBX. Check them before planning,
-// so an unknown value is refused with the real choices instead of being silently dropped.
-async function resolveListFields(callOperation, domain, changes) {
-  if (!changes || typeof changes !== "object" || !Object.hasOwn(changes, "location")) return changes;
-  const wanted = String(changes.location ?? "").trim();
-  if (!wanted || /^none$/i.test(wanted)) return { ...changes, location: "" };
-  const result = await callOperation("get_rest_domain_domain_locations", { pathParams: { domain } });
-  const rows = Array.isArray(result?.data) ? result.data : Object.values(result?.data || {});
-  const found = rows.find((row) => String(row?.id) === wanted) || rows.find((row) => String(row?.name || "").trim().toLowerCase() === wanted.toLowerCase());
-  if (!found) {
-    const choices = rows.map((row) => `${row.name} (id ${row.id})`).join(", ");
-    throw new Error(`Location "${wanted}" does not exist on ${domain}. ${choices ? `Choose one of: ${choices}, or "None".` : "This tenant has no locations yet; add one on the PBX first."} Nothing was planned.`);
+// Account fields that are dropdowns on the PBX page. The value must come from a list kept on the
+// PBX, and the PBX silently ignores anything else. Each entry says where the choices come from.
+const listRows = (data) => (Array.isArray(data) ? data : Array.isArray(data?.list) ? data.list : Object.values(data || {}));
+const FIELD_LISTS = {
+  location: { title: "Location", scope: "domain", operationId: "get_rest_domain_domain_locations", empty: "None",
+    choices: (data) => listRows(data).map((row) => ({ value: String(row.id), label: String(row.name || "") })) },
+  dial_plan: { title: "Dial plan", scope: "domain", operationId: "get_rest_domain_domain_dialplans", empty: "Tenant default",
+    choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? row.id), label: String(row.name || "") })) },
+  tz: { title: "Time zone", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_timezones", empty: "Tenant default",
+    choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "").replace(/\s+-\s+\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}$/, "") })) },
+  lang_audio: { title: "IVR language", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_languages_lang_audio_languages_audio_def_audio_dom_conf", empty: "System default",
+    choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
+  lang_web: { title: "Web language", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_languages_lang_web_languages_web_def_web_usr_core_settings_htm", empty: "System default",
+    choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
+  moh: { title: "Music on hold", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_moh_extensions_moh_user_moh_moh_def_dom_acd_htm_1", empty: "Tenant default",
+    choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
+};
+
+// Reads the real choices for one dropdown field. For per-account lists, a new account that does
+// not exist yet uses the list of any existing account in the tenant (the choices are the same).
+async function fieldChoices(callOperation, domain, field, account) {
+  const spec = FIELD_LISTS[field];
+  if (!spec) return null;
+  let data;
+  if (spec.scope === "domain") data = (await callOperation(spec.operationId, { pathParams: { domain } })).data;
+  else {
+    try { data = (await callOperation(spec.operationId, { pathParams: { domain, ext: account } })).data; }
+    catch (error) {
+      if (!/HTTP 404/.test(String(error?.message || error))) throw error;
+      const users = listRows((await callOperation("get_rest_domain_domain_extensions_3", { pathParams: { domain } })).data);
+      const other = users.map((row) => String(row?.name ?? "")).find(Boolean);
+      if (!other) return null;
+      data = (await callOperation(spec.operationId, { pathParams: { domain, ext: other } })).data;
+    }
   }
-  return { ...changes, location: String(found.id) };
+  const choices = spec.choices(data).filter((row) => row.value !== "" && (row.label || row.value));
+  return { field, title: spec.title, empty: spec.empty, choices };
+}
+
+// Accepts the value, or the name as shown on the PBX page (any case), or a part of the name that
+// matches only one choice. Anything else is refused with the real choices.
+function pickChoice(list, wanted) {
+  const text = String(wanted ?? "").trim(), low = text.toLowerCase();
+  if (!text || ["none", "default", list.empty.toLowerCase()].includes(low)) return { value: "" };
+  const exact = list.choices.find((row) => row.value.toLowerCase() === low) || list.choices.find((row) => row.label.toLowerCase() === low);
+  if (exact) return { value: exact.value };
+  const partial = list.choices.filter((row) => row.label.toLowerCase().includes(low));
+  if (partial.length === 1) return { value: partial[0].value };
+  const shown = (rows) => rows.map((row) => `${row.label || row.value} (${row.value})`).join(", ");
+  if (partial.length > 1) return { error: `"${text}" matches more than one ${list.title.toLowerCase()}: ${shown(partial.slice(0, 15))}. Say which one.` };
+  return { error: `${list.title} "${text}" does not exist here. Choose one of: ${shown(list.choices.slice(0, 40))}${list.choices.length > 40 ? `, and ${list.choices.length - 40} more (use get_field_choices)` : ""}, or "${list.empty}".` };
+}
+
+async function resolveListFields(callOperation, domain, changes, account) {
+  if (!changes || typeof changes !== "object") return changes;
+  const out = { ...changes };
+  for (const field of Object.keys(FIELD_LISTS)) {
+    if (!Object.hasOwn(out, field)) continue;
+    const list = await fieldChoices(callOperation, domain, field, account);
+    if (!list) continue;
+    const picked = pickChoice(list, out[field]);
+    if (picked.error) throw new Error(`${picked.error} Nothing was planned.`);
+    out[field] = picked.value;
+  }
+  return out;
 }
 
 function accountBatchOperation(item) {
@@ -1315,16 +1366,32 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     } catch (error) { return failure(error, "plan"); }
   });
 
+  server.registerTool("get_field_choices", {
+    title: "Get the choices for a dropdown field",
+    description: `Show the real choices for an account field that is a dropdown on the PBX page: ${Object.entries(FIELD_LISTS).map(([key, spec]) => `${key} (${spec.title})`).join(", ")}. Use it before setting one of these, and set the field to a value or name from this list. Read-only.`,
+    inputSchema: { domain: z.string().min(1), field: z.enum(Object.keys(FIELD_LISTS)), account: z.string().min(1).max(128).optional().describe("Extension number; needed for per-account lists such as tz, lang_audio, lang_web and moh") },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, field, account }) => {
+    audit("get_field_choices", { actor, domain, field, account });
+    try {
+      enforceTenant({ domain });
+      const list = await fieldChoices(callOperation, domain, field, account || "");
+      if (!list) throw new Error("No choices could be read for this field.");
+      return success(list, { domain, field }, `${list.choices.length} choices for ${list.title}, plus "${list.empty}".`);
+    } catch (error) { return failure(error, "field choices"); }
+  });
+
   server.registerTool("plan_update_account", {
     title: "Plan account configuration update",
-    description: "Plan an extension or other account update. Use this for names, permissions, redirection, mailbox, device, and supported account settings.",
+    description: "Plan an extension or other account update. Use this for names, permissions, redirection, mailbox, device, and supported account settings. Dropdown fields (location, dial_plan, tz, lang_audio, lang_web, moh) only take a value from the PBX's list: call get_field_choices first, or give the name as shown on the PBX page.",
     inputSchema: { domain: z.string().min(1), account: z.string().min(1).max(128), changes: nonEmptyChanges, reason: z.string().min(3).max(500) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, account, changes, reason }) => {
     audit("plan_update_account", { actor, domain, account, changes, reason });
     try {
-      changes = await resolveListFields(callOperation, domain, changes);
+      changes = await resolveListFields(callOperation, domain, changes, account);
       const rating = accountChangeRisk(changes);
       const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
       return success({ ...publicPlan(plan, redactSensitive), fieldRisk: rating }, { expiresAt: plan.expiresAt }, rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`);
@@ -1353,7 +1420,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       const normalized = normalizeAccountBatchOperations(operations);
       const tenant = enforceTenant({ domain });
-      for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes);
+      for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes, item.account);
       // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
       for (const [index, item] of normalized.entries()) {
         const operation = accountBatchOperation(item);

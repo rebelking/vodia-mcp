@@ -21,6 +21,12 @@ const pbx = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    const lists = {
+      "/rest/domain/one.example.com/account/7000/list/list_timezones": { list: [{ name: "", value: "" }, { name: "Eastern Time Zone - 12/16 12:08", value: "EDT" }, { name: "Eastern Time Zone (No DST) - 12/16 12:08", value: "EST" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] },
+      "/rest/domain/one.example.com/account/7000/list/list_moh,extensions:moh:user,moh,moh_def,dom_acd.htm": { list: [{ name: "Domain Default", value: "" }, { name: "moh.wav", value: "1" }, { name: "moh2.wav", value: "2" }] },
+      "/rest/domain/one.example.com/dialplans": [{ name: "Default", value: "1" }, { name: "Malachi", value: "4" }],
+    };
+    if (lists[decodeURIComponent(at.pathname)]) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(lists[decodeURIComponent(at.pathname)])); }
     if (at.pathname === "/rest/domain/one.example.com/locations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ id: "1", name: "Northridge" }])); }
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
@@ -98,11 +104,28 @@ test("in a batch, a field that did not take is listed", async () => {
 
 test("a location must be one the tenant has; a name becomes its id", async () => {
   const bad = await plan({ location: "Remote Office" });
-  assert.ok(bad.bad); assert.match(bad.text, /Location "Remote Office" does not exist/); assert.match(bad.text, /Northridge \(id 1\)/);
+  assert.ok(bad.bad); assert.match(bad.text, /Location "Remote Office" does not exist/); assert.match(bad.text, /Northridge \(1\)/);
   const good = await plan({ location: "northridge" });
   assert.equal(good.bad, false, good.text); assert.equal(good.data.request.body.location, "1");
   const done = await applyApproved(good);
   assert.equal(done.bad, false, done.text); assert.equal(ext.location, "1"); assert.deepEqual(done.data.fieldCheck.notApplied, []);
   const none = await plan({ location: "None" });
   assert.equal(none.data.request.body.location, "");
+});
+
+test("dropdown fields take a value or a name from the PBX's list", async () => {
+  const tz = await plan({ tz: "pacific time zone" });
+  assert.equal(tz.bad, false, tz.text); assert.equal(tz.data.request.body.tz, "PDT");
+  const exact = await plan({ tz: "Eastern Time Zone (No DST)" });
+  assert.equal(exact.data.request.body.tz, "EST");
+  const vague = await plan({ tz: "Eastern" });
+  assert.ok(vague.bad); assert.match(vague.text, /matches more than one time zone/); assert.match(vague.text, /EDT/); assert.match(vague.text, /EST/);
+  const wrong = await plan({ tz: "Mars Time" });
+  assert.ok(wrong.bad); assert.match(wrong.text, /Time zone "Mars Time" does not exist/); assert.match(wrong.text, /Pacific Time Zone \(PDT\)/);
+  const moh = await call("get_field_choices", { domain: "one.example.com", field: "moh", account: "7000" });
+  assert.deepEqual(moh.data.choices.map((row) => [row.label, row.value]), [["moh.wav", "1"], ["moh2.wav", "2"]]);
+  const choices = await call("get_field_choices", { domain: "one.example.com", field: "tz", account: "7000" });
+  assert.equal(choices.bad, false, choices.text);
+  assert.deepEqual(choices.data.choices.map((row) => row.value), ["EDT", "EST", "PDT"]);
+  assert.equal(choices.data.choices[0].label, "Eastern Time Zone");
 });
