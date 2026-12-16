@@ -775,6 +775,27 @@ async function verifyAccountsCreated(callOperation, domain, accounts) {
   };
 }
 
+const BULK_DELETE_LIMIT = 100;
+function accountLabel(data) {
+  const row = Array.isArray(data) ? data[0] : data;
+  const name = [row?.first_name, row?.display_name].map((v) => String(v ?? "").trim()).filter(Boolean).join(" ") || String(row?.name ?? row?.display ?? "").trim();
+  return name.replace(/[\t\r\n]+/g, " ").slice(0, 120);
+}
+// Only who the account is, not live fields like registration state, so a phone re-registering does not block the delete.
+function accountIdentity(data) {
+  const row = Array.isArray(data) ? data[0] : data;
+  return stateHash({ alias: row?.alias ?? null, label: accountLabel(row) });
+}
+const bulkDeletePlans = keepPlans(new Map(), (plan) => ({
+  title: `Delete ${plan.accounts.length} accounts`,
+  where: plan.domain,
+  about: "Permanent. Each account below is removed with its settings.",
+  rows: plan.accounts.map((item) => ({ name: item.account, before: item.label || "(no name)", after: "deleted" })),
+  reason: plan.reason,
+  path: "/rest/domain/{domain}/addacc/{ext}",
+  risk: "destructive",
+}));
+
 const NEW_ACCOUNT_PREIMAGE = { available: false, data: null, note: "New accounts have no earlier state. They are read back after the create." };
 
 function accountBatchOperation(item) {
@@ -1871,6 +1892,117 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const plan = await makePlan({ operationId: "delete_rest_domain_domain_addacc_ext", pathParams: { domain, ext: account }, body: {}, reason, actor, callOperation });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account deletion planned. This action is permanent.");
     } catch (error) { return failure(error, "plan"); }
+  });
+
+  // Bulk account delete: one plan and one approval for a list or range of accounts.
+  // Still needs the destructive switch (VODIA_ENABLE_DESTRUCTIVE); this only removes the one-at-a-time limit.
+  server.registerTool("plan_delete_accounts", {
+    title: "Plan deletion of several accounts",
+    description: `Plan permanent deletion of up to ${BULK_DELETE_LIMIT} accounts in one tenant, given as a list or range such as "2046-2100" or "7101,7102". Every account is read first; a number that does not exist stops the plan. Requires the destructive policy switch. A person approves the whole list once, then apply_delete_accounts deletes them.`,
+    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(2000), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
+  }, async ({ domain, accounts, reason }) => {
+    audit("plan_delete_accounts", { actor, domain, accounts, reason });
+    try {
+      const tenant = enforceTenant({ domain });
+      const operation = operationsById.get("delete_rest_domain_domain_addacc_ext");
+      const policy = operationPolicy(operation);
+      if (!policy.allowed) throw new Error(`Deleting accounts is blocked by administrator policy: ${policy.reason}`);
+      if (!/^[A-Za-z0-9*#._,\s-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
+      const wanted = [...new Set(requestedAccounts(accounts))];
+      if (!wanted.length) throw new Error("No accounts to delete.");
+      if (wanted.length > BULK_DELETE_LIMIT) throw new Error(`At most ${BULK_DELETE_LIMIT} accounts can be deleted in one plan. Split the list.`);
+      const found = [];
+      const missing = [];
+      for (const account of wanted) {
+        try {
+          const current = await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: tenant, ext: account } });
+          found.push({ account, label: accountLabel(current.data), snapshot: accountIdentity(current.data) });
+        } catch (error) {
+          if (/HTTP 404/.test(String(error?.message || error))) missing.push(account);
+          else throw new Error(`Could not read account ${account} before planning: ${String(error?.message || error).slice(0, 200)}`);
+        }
+      }
+      if (missing.length) throw new Error(`These accounts do not exist, so nothing was planned: ${missing.join(", ")}. Leave them out and plan again.`);
+      for (const [id, existing] of bulkDeletePlans) if (existing.expiresAt.getTime() <= Date.now()) bulkDeletePlans.delete(id);
+      const changeId = `delete-accounts-${randomUUID()}`;
+      const expiresAt = new Date(Date.now() + ACCOUNT_BATCH_PLAN_TTL_MS);
+      const plan = {
+        changeId,
+        actor: String(actor || "unknown"),
+        domain: tenant,
+        accounts: found,
+        reason: String(reason || "").trim(),
+        expiresAt,
+        requiredConfirmation: `DELETE ${found.length} ACCOUNTS ON ${tenant}`,
+        used: false,
+      };
+      bulkDeletePlans.set(changeId, plan);
+      return success({
+        changeId,
+        operation: "DeleteAccounts",
+        domain: tenant,
+        count: found.length,
+        accounts: found.map(({ account, label }) => ({ account, label })),
+        reason: plan.reason,
+        expiresAt: expiresAt.toISOString(),
+        requiredConfirmation: plan.requiredConfirmation,
+        destructive: true,
+        changesPbx: false,
+      }, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, `Deletion of ${found.length} accounts planned. This is permanent. A person must approve the whole list.`);
+    } catch (error) { return failure(error, "plan account deletion"); }
+  });
+
+  server.registerTool("apply_delete_accounts", {
+    title: "Apply a planned deletion of several accounts",
+    description: "Permanently delete the accounts in one unchanged, unexpired plan from plan_delete_accounts, after exact confirmation. Each account is checked again first; one that changed since planning is skipped. Stops at the first failed delete.",
+    inputSchema: { change_id: z.string().min(1), confirmation: z.string().min(1).max(512) },
+    outputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  }, async ({ change_id, confirmation }) => {
+    audit("apply_delete_accounts", { actor, change_id, confirmation: "[REDACTED_CONFIRMATION]" });
+    try {
+      const plan = bulkDeletePlans.get(String(change_id || "").trim());
+      if (!plan || plan.used) throw new Error("Delete plan was not found, expired, or was already used.");
+      if (Date.now() > plan.expiresAt.getTime()) { bulkDeletePlans.delete(plan.changeId); throw new Error("Delete plan expired. Plan it again."); }
+      if (String(actor || "unknown") !== plan.actor) throw new Error("Delete plan belongs to a different administrator identity.");
+      if (String(confirmation || "") !== plan.requiredConfirmation) throw new Error(`This plan requires confirmation exactly ${plan.requiredConfirmation}.`);
+      const operation = operationsById.get("delete_rest_domain_domain_addacc_ext");
+      const policy = operationPolicy(operation);
+      if (!policy.allowed) throw new Error(`Deleting accounts is blocked by administrator policy: ${policy.reason}`);
+      plan.used = true;
+      const results = [];
+      let failedAt = null;
+      for (const item of plan.accounts) {
+        let current;
+        try {
+          current = await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: plan.domain, ext: item.account } });
+        } catch (error) {
+          results.push({ account: item.account, deleted: false, skipped: /HTTP 404/.test(String(error?.message || error)) ? "already gone" : `could not be read: ${String(error?.message || error).slice(0, 200)}` });
+          continue;
+        }
+        if (accountIdentity(current.data) !== item.snapshot) { results.push({ account: item.account, deleted: false, skipped: "changed after the plan was approved" }); continue; }
+        try {
+          await rawRequest(operation, { pathParams: { domain: plan.domain, ext: item.account }, body: undefined });
+        } catch (error) {
+          results.push({ account: item.account, deleted: false, error: String(error?.message || error).slice(0, 300) });
+          failedAt = item.account;
+          break;
+        }
+        let gone = null;
+        try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: plan.domain, ext: item.account } }); gone = false; }
+        catch (error) { gone = /HTTP 404/.test(String(error?.message || error)) ? true : null; }
+        results.push({ account: item.account, deleted: gone !== false, verifiedGone: gone });
+      }
+      bulkDeletePlans.delete(plan.changeId);
+      const deleted = results.filter((row) => row.deleted).length;
+      const notAttempted = plan.accounts.length - results.length;
+      audit("accounts_deleted", { actor, change_id: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted });
+      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted, results },
+        { changesMade: deleted > 0, partial: deleted !== plan.accounts.length },
+        failedAt ? `Stopped at ${failedAt}. ${deleted} of ${plan.accounts.length} accounts were deleted; the rest were not touched.` : `${deleted} of ${plan.accounts.length} accounts deleted.`);
+    } catch (error) { return failure(error, "apply account deletion"); }
   });
 
   server.registerTool("plan_delete_sip_trunk", {

@@ -188,6 +188,11 @@ test("a tenant can be created without DNS, after a person approves it", async ()
   assert.equal(done.data.data.publicDnsVerified, false); assert.equal(done.data.data.dns, "none");
   tenants.delete("window.vodia-test.net");
 });
+test("deleting several accounts is refused while the delete switch is off", async () => {
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2046-2050", reason: "remove bad import" });
+  assert.ok(made.bad); assert.match(made.text, /VODIA_ENABLE_DESTRUCTIVE|VODIA_ADMIN_PROFILE=full/);
+  assert.ok(!writes.some((one) => one.method === "DELETE"));
+});
 test("a batch with a hidden value is refused when it is planned", async () => {
   const made = await call("plan_account_batch", { domain: "one.example.com", reason: "set a password", operations: [{ action: "update", account: "7000", changes: { password: "[REDACTED]" } }] });
   assert.ok(made.bad); assert.match(made.text, /hidden value/);
