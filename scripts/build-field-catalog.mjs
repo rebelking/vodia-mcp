@@ -19,6 +19,7 @@ const OBJECTS = {
   srvflag: { title: "Service flag", plan: "plan_update_account", fields: "audio1 audio2 ctrlflag fri hol holiday invert menu mode mon sat sound sun thu today tue wed time" },
   callingcard: { title: "Calling card", plan: "plan_update_account", fields: "autodial balthres block_cid callback intern num_id" },
   paging: { title: "Paging group", plan: "plan_update_account", fields: "attach call_first call_mode cdr codec emailstart end_page_audio mode p2p playback record start_page_audio transfer" },
+  trunk: { title: "SIP trunk", plan: "plan_update_sip_trunk", fields: "aadr allow_ssrc_change analog ani_emergency ani_regular auth bcp behind_nat cid_update cobusy code codec_count codecs codest concurrent_registration contact_hdr dial_extension dir dtmf dtmf_mode earlymedia failover fraction from_source from_user hcv hd hf hpai hppi hpr hrpi hru ht ice icid identity ignore_18x_sdp info_agent interoffice minimum minor other_headers outbound_proxy pcap pidflo prack prefix reg_account reg_display reg_keep reg_registrar reg_user reinvite remote_party request_timeout require reregister_dns rfcrtp ring180 rtcpmode rtcpxr rtp_begin rtp_end send_email sip_port spam staadr status stir teams tel trusted use_epid use_history use_uuid user_defined_hdr uuid wrtc_dest_name wrtc_dest_number" },
   tenant: { title: "Tenant settings", plan: "plan_update_tenant_settings", fields: "contact_format max_blf redirect_annoucement usage use_rates truecnam_provider truecnam_hostname truecnam_username truecnam_password truecnam_timeout" },
 };
 
@@ -53,9 +54,14 @@ const LABELS = {
   call_mode: ["Paging call mode", "page intercom"], codec: ["Paging codec", "page audio"],
   truecnam_hostname: ["TrueCNAM server", "caller name lookup cnam"], truecnam_username: ["TrueCNAM user", "caller name lookup cnam"],
   truecnam_password: ["TrueCNAM password", "caller name lookup cnam"], truecnam_provider: ["TrueCNAM provider", "caller name lookup cnam"],
+  reg_registrar: ["Trunk registrar", "sip trunk register provider server"], outbound_proxy: ["Trunk outbound proxy", "sip trunk proxy"],
+  reg_account: ["Trunk registration account", "sip trunk register username"], reg_user: ["Trunk registration user", "sip trunk register username"],
+  auth: ["Trunk password", "sip trunk register password secret"], codecs: ["Trunk codecs", "sip trunk audio codec"],
+  dtmf_mode: ["Trunk DTMF mode", "sip trunk dtmf rfc2833 inband info"], dial_extension: ["Trunk dial extension", "sip trunk destination"],
+  prefix: ["Trunk dial prefix", "sip trunk digits"], behind_nat: ["Trunk behind NAT", "sip trunk nat"], stir: ["Trunk STIR/SHAKEN", "sip trunk caller id attestation"],
   max_blf: ["Most BLF buttons", "busy lamp field"], use_rates: ["Use call rates", "billing"], usage: ["Usage tracking", "billing"],
 };
-const SECRET = /pass|(^|_)pin$|token|secret|(^|_)key$|pwd/i;
+const SECRET = /pass|(^|_)pin$|token|secret|(^|_)key$|pwd|^auth$/i;
 const pretty = (name) => name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 const fields = {};

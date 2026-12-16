@@ -15,3 +15,9 @@ test("secret fields are marked and tenant fields point at the tenant planner", (
   assert.deepEqual(findSettingFields("truecnam hostname")[0].howToChange, ["plan_update_tenant_settings"]);
   assert.ok(fieldCatalog.fields.every((f) => f.objects.length > 0 && f.label));
 });
+
+test("trunk settings are found and the trunk password is secret", () => {
+  assert.equal(findSettingFields("trunk registrar")[0].field, "reg_registrar");
+  assert.deepEqual(findSettingFields("trunk dtmf")[0].howToChange, ["plan_update_sip_trunk"]);
+  assert.equal(fieldCatalog.fields.find((f) => f.field === "auth").secret, true);
+});

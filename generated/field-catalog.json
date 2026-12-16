@@ -2,6 +2,20 @@
  "generatedFrom": "PBX 70.10 test system, objects read 2026-12-16",
  "fields": [
   {
+   "field": "aadr",
+   "label": "Aadr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "abandoned_duration",
    "label": "Abandoned duration",
    "words": "",
@@ -287,6 +301,48 @@
    ]
   },
   {
+   "field": "allow_ssrc_change",
+   "label": "Allow ssrc change",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "analog",
+   "label": "Analog",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "ani_emergency",
+   "label": "Ani emergency",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "ani_policy",
    "label": "Caller ID used for queue calls",
    "words": "ani caller id policy",
@@ -297,6 +353,20 @@
      "type": "queue",
      "title": "Call queue (ACD)",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ani_regular",
+   "label": "Ani regular",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -357,6 +427,20 @@
    ]
   },
   {
+   "field": "auth",
+   "label": "Trunk password",
+   "words": "sip trunk register password secret",
+   "secret": true,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "autodial",
    "label": "Autodial",
    "words": "",
@@ -395,6 +479,34 @@
      "type": "callingcard",
      "title": "Calling card",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "bcp",
+   "label": "Bcp",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "behind_nat",
+   "label": "Trunk behind NAT",
+   "words": "sip trunk nat",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -553,6 +665,48 @@
    ]
   },
   {
+   "field": "cid_update",
+   "label": "Cid update",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "cobusy",
+   "label": "Cobusy",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "code",
+   "label": "Code",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "codec",
    "label": "Paging codec",
    "words": "page audio",
@@ -563,6 +717,48 @@
      "type": "paging",
      "title": "Paging group",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "codec_count",
+   "label": "Codec count",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "codecs",
+   "label": "Trunk codecs",
+   "words": "sip trunk audio codec",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "codest",
+   "label": "Codest",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -647,6 +843,20 @@
      "type": "conference",
      "title": "Conference room",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "concurrent_registration",
+   "label": "Concurrent registration",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -759,6 +969,20 @@
      "type": "tenant",
      "title": "Tenant settings",
      "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "contact_hdr",
+   "label": "Contact hdr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -964,6 +1188,20 @@
    ]
   },
   {
+   "field": "dial_extension",
+   "label": "Trunk dial extension",
+   "words": "sip trunk destination",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "dial_plan",
    "label": "Dial plan",
    "words": "",
@@ -974,6 +1212,20 @@
      "type": "attendant",
      "title": "Auto attendant",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "dir",
+   "label": "Dir",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -1016,6 +1268,48 @@
      "type": "queue",
      "title": "Call queue (ACD)",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "dtmf",
+   "label": "Dtmf",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "dtmf_mode",
+   "label": "Trunk DTMF mode",
+   "words": "sip trunk dtmf rfc2833 inband info",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "earlymedia",
+   "label": "Earlymedia",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -1147,6 +1441,20 @@
      "type": "queue",
      "title": "Call queue (ACD)",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "failover",
+   "label": "Failover",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -1324,6 +1632,20 @@
    ]
   },
   {
+   "field": "fraction",
+   "label": "Fraction",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "fri",
    "label": "Fri",
    "words": "",
@@ -1334,6 +1656,34 @@
      "type": "srvflag",
      "title": "Service flag",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "from_source",
+   "label": "From source",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "from_user",
+   "label": "From user",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -1380,6 +1730,48 @@
    ]
   },
   {
+   "field": "hcv",
+   "label": "Hcv",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "hd",
+   "label": "Hd",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "hf",
+   "label": "Hf",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "hol",
    "label": "Hol",
    "words": "",
@@ -1408,6 +1800,90 @@
    ]
   },
   {
+   "field": "hpai",
+   "label": "Hpai",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "hppi",
+   "label": "Hppi",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "hpr",
+   "label": "Hpr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "hrpi",
+   "label": "Hrpi",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "hru",
+   "label": "Hru",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "ht",
+   "label": "Ht",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "hunt_anonymous_dest",
    "label": "Hunt anonymous dest",
    "words": "",
@@ -1418,6 +1894,62 @@
      "type": "huntgroup",
      "title": "Hunt group (ring group)",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ice",
+   "label": "Ice",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "icid",
+   "label": "Icid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "identity",
+   "label": "Identity",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "ignore_18x_sdp",
+   "label": "Ignore 18x sdp",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -1450,6 +1982,20 @@
    ]
   },
   {
+   "field": "info_agent",
+   "label": "Info agent",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "intern",
    "label": "Intern",
    "words": "",
@@ -1460,6 +2006,20 @@
      "type": "callingcard",
      "title": "Calling card",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "interoffice",
+   "label": "Interoffice",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -1870,6 +2430,34 @@
    ]
   },
   {
+   "field": "minimum",
+   "label": "Minimum",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "minor",
+   "label": "Minor",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "minstaff",
    "label": "Minimum agents needed",
    "words": "queue staffing",
@@ -2090,6 +2678,34 @@
    ]
   },
   {
+   "field": "other_headers",
+   "label": "Other headers",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "outbound_proxy",
+   "label": "Trunk outbound proxy",
+   "words": "sip trunk proxy",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "p2p",
    "label": "P2p",
    "words": "",
@@ -2258,6 +2874,34 @@
    ]
   },
   {
+   "field": "pcap",
+   "label": "Pcap",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "pidflo",
+   "label": "Pidflo",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "playback",
    "label": "Playback",
    "words": "",
@@ -2352,6 +2996,34 @@
      "type": "queue",
      "title": "Call queue (ACD)",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "prack",
+   "label": "Prack",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "prefix",
+   "label": "Trunk dial prefix",
+   "words": "sip trunk digits",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -2576,6 +3248,76 @@
    ]
   },
   {
+   "field": "reg_account",
+   "label": "Trunk registration account",
+   "words": "sip trunk register username",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "reg_display",
+   "label": "Reg display",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "reg_keep",
+   "label": "Reg keep",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "reg_registrar",
+   "label": "Trunk registrar",
+   "words": "sip trunk register provider server",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "reg_user",
+   "label": "Trunk registration user",
+   "words": "sip trunk register username",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "reggrp",
    "label": "Reggrp",
    "words": "",
@@ -2586,6 +3328,20 @@
      "type": "attendant",
      "title": "Auto attendant",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "reinvite",
+   "label": "Reinvite",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -2618,6 +3374,48 @@
    ]
   },
   {
+   "field": "remote_party",
+   "label": "Remote party",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "request_timeout",
+   "label": "Request timeout",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "require",
+   "label": "Require",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "require_wuc",
    "label": "Require wuc",
    "words": "",
@@ -2632,6 +3430,20 @@
    ]
   },
   {
+   "field": "reregister_dns",
+   "label": "Reregister dns",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "rf",
    "label": "Rf",
    "words": "",
@@ -2642,6 +3454,34 @@
      "type": "attendant",
      "title": "Auto attendant",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rfcrtp",
+   "label": "Rfcrtp",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "ring180",
+   "label": "Ring180",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -2674,6 +3514,62 @@
    ]
   },
   {
+   "field": "rtcpmode",
+   "label": "Rtcpmode",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "rtcpxr",
+   "label": "Rtcpxr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "rtp_begin",
+   "label": "Rtp begin",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "rtp_end",
+   "label": "Rtp end",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "sani",
    "label": "Sani",
    "words": "",
@@ -2698,6 +3594,20 @@
      "type": "srvflag",
      "title": "Service flag",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "send_email",
+   "label": "Send email",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -2735,6 +3645,20 @@
    ]
   },
   {
+   "field": "sip_port",
+   "label": "Sip port",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "soap_welcome",
    "label": "Soap welcome",
    "words": "",
@@ -2759,6 +3683,20 @@
      "type": "srvflag",
      "title": "Service flag",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "spam",
+   "label": "Spam",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -2917,6 +3855,20 @@
    ]
   },
   {
+   "field": "staadr",
+   "label": "Staadr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "stage_behavior",
    "label": "Stage behavior",
    "words": "",
@@ -2945,6 +3897,34 @@
    ]
   },
   {
+   "field": "status",
+   "label": "Status",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "stir",
+   "label": "Trunk STIR/SHAKEN",
+   "words": "sip trunk caller id attestation",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "sun",
    "label": "Sun",
    "words": "",
@@ -2959,6 +3939,20 @@
    ]
   },
   {
+   "field": "teams",
+   "label": "Teams",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "teams_number",
    "label": "Teams number",
    "words": "",
@@ -2969,6 +3963,20 @@
      "type": "attendant",
      "title": "Auto attendant",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "tel",
+   "label": "Tel",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -3099,6 +4107,20 @@
    ]
   },
   {
+   "field": "trusted",
+   "label": "Trusted",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "tue",
    "label": "Tue",
    "words": "",
@@ -3127,6 +4149,34 @@
    ]
   },
   {
+   "field": "use_epid",
+   "label": "Use epid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "use_history",
+   "label": "Use history",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
    "field": "use_rates",
    "label": "Use call rates",
    "words": "billing",
@@ -3137,6 +4187,48 @@
      "type": "tenant",
      "title": "Tenant settings",
      "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "use_uuid",
+   "label": "Use uuid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "user_defined_hdr",
+   "label": "User defined hdr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "uuid",
+   "label": "Uuid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   },
@@ -3333,6 +4425,34 @@
      "type": "srvflag",
      "title": "Service flag",
      "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wrtc_dest_name",
+   "label": "Wrtc dest name",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
+    }
+   ]
+  },
+  {
+   "field": "wrtc_dest_number",
+   "label": "Wrtc dest number",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "trunk",
+     "title": "SIP trunk",
+     "plan": "plan_update_sip_trunk"
     }
    ]
   }
