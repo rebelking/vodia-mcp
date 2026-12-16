@@ -13,6 +13,7 @@ const PASSWORD = "a long password", writes = [];
 const CAPTURE = Buffer.concat([Buffer.from("d4c3b2a1", "hex"), Buffer.alloc(200_000, 5)]);
 const CALLS = [{ id: 7, call_id: "abc@app", from: "\"Ana\" <sip:2017@one.example.com>", to: "<sip:+15551234567@one.example.com>", start: "1797415660.3", connect: "1797415660.4", end: "1797415675.9", pcap: true }, { id: 8, call_id: "def@app", from: "x", to: "y", start: "1", connect: "", end: "2", pcap: false }];
 let settings = { name: "one.example.com", timeout: "30", cfna: "" };
+const tenants = new Map([["one.example.com", { country_code: "1", display: "one" }]]);
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     if (req.method !== "GET") { writes.push({ method: req.method, url: req.url, body: data }); try { settings = { ...settings, ...JSON.parse(data) }; } catch {} }
@@ -20,6 +21,24 @@ const pbx = createServer((req, res) => {
     if (at.pathname === "/rest/system/pcap") { if (id !== "7") { res.setHeader("content-type", "text/html"); return res.end("<html>no such file</html>"); } return res.end(CAPTURE); }
     if (/\/cdr$/.test(at.pathname)) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(["7", "8"].includes(id) ? [CALLS.find((call) => String(call.id) === id)] : [])); }
     if (/\/cdrs$/.test(at.pathname)) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(at.searchParams.get("page") === "1" ? CALLS : [])); }
+    // Tenants: a small stand-in for the PBX tenant list, tenant config and tenant info.
+    if (at.pathname === "/rest/system/domains") {
+      if (req.method === "POST") for (const name of JSON.parse(data || "[]")) tenants.set(name, { country_code: "", display: "" });
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify(Object.fromEntries([...tenants.keys()].map((name, i) => [i + 1, { name }]))));
+    }
+    const tenantConfig = /^\/rest\/domain\/([^/]+)\/config$/.exec(at.pathname);
+    if (tenantConfig && tenants.has(decodeURIComponent(tenantConfig[1]))) {
+      const name = decodeURIComponent(tenantConfig[1]);
+      if (req.method === "POST") tenants.set(name, { ...tenants.get(name), ...JSON.parse(data) });
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ primary: name, ...tenants.get(name) }));
+    }
+    if (at.pathname === "/rest/system/domaininfo") {
+      const names = [...tenants.keys()], id = at.searchParams.get("id");
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify(id ? { id, country: tenants.get(names[Number(id) - 1])?.country_code } : names.map((name, i) => ({ id: i + 1, name }))));
+    }
     // 7999 stands for an account the PBX said it made but does not have.
     if (req.method === "GET" && /\/user_settings\/7999$/.test(at.pathname)) { res.statusCode = 404; return res.end(""); }
     res.setHeader("content-type", "application/json");
@@ -147,6 +166,27 @@ test("a single account create is read back after it is applied", async () => {
   assert.equal(done.bad, false, done.text);
   const verification = done.data.data.verification;
   assert.equal(verification.available, true); assert.equal(verification.allPresent, true); assert.deepEqual(verification.accounts.map((row) => row.account), ["7103"]);
+});
+test("a tenant can be created without DNS, after a person approves it", async () => {
+  for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });
+  // No DNS provider is set up here, so the choices must still offer creating it without DNS.
+  const choices = await call("get_tenant_dns_provider_choices", { tenant: "window.vodia-test.net" });
+  assert.equal(choices.bad, false, choices.text);
+  assert.equal(choices.data.data.noProvider, true); assert.equal(choices.data.data.withoutDns.id, "none"); assert.match(choices.data.data.question, /without DNS/);
+  // The default (Vodia DNS) still refuses, and says to ask about no DNS.
+  assert.match((await call("plan_create_tenant", { tenant: "window.vodia-test.net", country_code: "1" })).text, /without DNS/);
+  const made = await call("plan_create_tenant", { tenant: "window.vodia-test.net", country_code: "1", dns: "none", reason: "test tenant" });
+  assert.equal(made.bad, false, made.text);
+  const plan = made.data.data;
+  assert.equal(plan.dns, "none"); assert.match(plan.requiredConfirmation, / WITHOUT DNS$/);
+  const change = { change_id: plan.changeId, confirmation: plan.requiredConfirmation };
+  assert.match((await call("apply_tenant_change", change)).text, /NOT DONE YET/); assert.equal(tenants.has("window.vodia-test.net"), false);
+  await approve((await waiting())[0]);
+  const done = await call("apply_tenant_change", change);
+  assert.equal(done.bad, false, done.text);
+  assert.equal(tenants.has("window.vodia-test.net"), true); assert.equal(tenants.get("window.vodia-test.net").country_code, "1"); assert.equal(tenants.get("window.vodia-test.net").display, "window");
+  assert.equal(done.data.data.publicDnsVerified, false); assert.equal(done.data.data.dns, "none");
+  tenants.delete("window.vodia-test.net");
 });
 test("a batch with a hidden value is refused when it is planned", async () => {
   const made = await call("plan_account_batch", { domain: "one.example.com", reason: "set a password", operations: [{ action: "update", account: "7000", changes: { password: "[REDACTED]" } }] });

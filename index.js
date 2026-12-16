@@ -740,13 +740,15 @@ async function getAdminDnsProviderChoices() {
     noProvider,
     vodiaDns,
     cloudflare,
+    withoutDns:{ id:"none", label:"Create the tenant without DNS", available:true, detail:"Always possible. No DNS record is made; the administrator points the name at the PBX later." },
     question:noProvider
-      ? "No DNS provider is currently available for tenant creation."
+      ? "No DNS provider is set up. Do you want to create the tenant without DNS, or set up Cloudflare or Vodia DNS first?"
       : providers.length>1
-        ? "Which DNS provider do you want to use for this tenant: Vodia DNS or Cloudflare?"
-        : `Only ${providers[0].label} is currently available. Continue with that provider?`,
+        ? "Which DNS provider do you want to use for this tenant: Vodia DNS or Cloudflare? Or create it without DNS?"
+        : `${providers[0].label} is available. Use it, or create the tenant without DNS?`,
     workflow:{
-      first:"Administrator selects the DNS provider before the tenant FQDN is finalized.",
+      first:"Administrator selects the DNS provider, or no DNS, before the tenant FQDN is finalized.",
+      none:"If no DNS is selected, any tenant name works: call plan_create_tenant with dns 'none'. Do not stop because no DNS provider is set up.",
       vodia:"If Vodia DNS is selected, choose/build the tenant FQDN inside one of the returned Vodia managed wildcards, then validate it with get_tenant_dns_provider_choices before planning the tenant.",
       cloudflare:"If Cloudflare is selected, choose/build the tenant FQDN inside the returned Cloudflare zone, then validate it with get_tenant_dns_provider_choices before planning the combined DNS+tenant change.",
       fallback:"Never silently switch to a different provider after the administrator explicitly selected one.",
@@ -800,6 +802,13 @@ async function getTenantDnsProviderChoices(tenant) {
   const requiresProviderChoice=providers.length > 1;
   const selectedProvider=providers.length === 1 ? providers[0].id : null;
   const noProvider=providers.length === 0;
+  // Creating a tenant never needs DNS. Always offer it, so a missing DNS provider never blocks the tenant.
+  const withoutDns={
+    id:"none",
+    label:"Create the tenant without DNS",
+    available:true,
+    detail:"The tenant is created on the PBX now. No DNS record is made; the administrator points the name at the PBX later. Phones, certificates and Teams need that record before they work with this name.",
+  };
 
   return {
     tenant: normalizedTenant,
@@ -807,6 +816,7 @@ async function getTenantDnsProviderChoices(tenant) {
     vodiaCheckedFirst:true,
     providers,
     providerIds:providers.map((p)=>p.id),
+    withoutDns,
     requiresProviderChoice,
     autoSelected:Boolean(selectedProvider),
     selectedProvider,
@@ -814,13 +824,14 @@ async function getTenantDnsProviderChoices(tenant) {
     vodiaDns,
     cloudflare,
     question: requiresProviderChoice
-      ? "Which DNS provider do you want to use for this tenant?"
+      ? `Which DNS provider do you want to use for this tenant: ${providers.map((p)=>p.label).join(" or ")}? Or create the tenant without DNS?`
       : noProvider
-        ? "No eligible DNS provider can safely handle this tenant FQDN."
-        : `Only ${providers[0].label} is eligible for this tenant; use that provider.`,
+        ? "No DNS provider is set up for this name. Ask the administrator: create the tenant without DNS now (plan_create_tenant with dns none), or set up Cloudflare or Vodia DNS first?"
+        : `${providers[0].label} can make the DNS record for this tenant. Ask the administrator: use ${providers[0].label}, or create the tenant without DNS?`,
     routing: {
       cloudflare:"Use plan_create_tenant_with_dns then apply_tenant_dns_change. Preserve the v0.14.9.9 DNS-FIRST/public-resolver/rollback workflow exactly.",
       vodia:"Use plan_create_tenant then apply_tenant_change. The PBX owns native DNS for the matched Vodia wildcard.",
+      none:"Use plan_create_tenant with dns 'none', then apply_tenant_change. Only after the administrator chose to create the tenant without DNS.",
       fallback:"Never silently switch providers after an explicit provider has been selected and fails.",
     },
   };
@@ -1352,17 +1363,21 @@ async function applyCloudflareDnsCreate({ actor, changeId, confirmation } = {}) 
   }
 }
 
-async function planCreateTenant({ actor, tenant, countryCode, displayName, reason } = {}) {
+async function planCreateTenant({ actor, tenant, countryCode, displayName, reason, dns = "vodia" } = {}) {
   const normalized = normalizeTenantName(tenant);
   const normalizedCountryCode = normalizeTenantCountryCode(countryCode);
   const normalizedDisplayName = resolveTenantDisplayName(normalized, displayName);
-  const dnsProviderCheck = await getTenantDnsProviderChoices(normalized);
-  if (!Array.isArray(dnsProviderCheck?.providerIds) || !dnsProviderCheck.providerIds.includes("vodia")) {
-    const why = dnsProviderCheck?.vodiaDns?.readiness?.reason || "Vodia DNS readiness could not be verified.";
-    throw new Error(`VODIA_DNS_NOT_READY: ${why} Tenant '${normalized}' was NOT planned for creation.`);
+  const withoutDns = dns === "none";
+  let expectedDnsIpv4 = null;
+  if (!withoutDns) {
+    const dnsProviderCheck = await getTenantDnsProviderChoices(normalized);
+    if (!Array.isArray(dnsProviderCheck?.providerIds) || !dnsProviderCheck.providerIds.includes("vodia")) {
+      const why = dnsProviderCheck?.vodiaDns?.readiness?.reason || "Vodia DNS readiness could not be verified.";
+      throw new Error(`VODIA_DNS_NOT_READY: ${why} Tenant '${normalized}' was NOT planned. Ask the administrator whether to create it without DNS (dns 'none') or set up DNS first.`);
+    }
+    expectedDnsIpv4 = String(dnsProviderCheck?.vodiaDns?.detected?.sysIp4 || "").trim();
+    if (!expectedDnsIpv4) throw new Error("VODIA_DNS_NOT_READY: PBX sys_ip4 is empty; cannot verify public DNS after tenant creation. Ask the administrator whether to create it without DNS (dns 'none').");
   }
-  const expectedDnsIpv4 = String(dnsProviderCheck?.vodiaDns?.detected?.sysIp4 || "").trim();
-  if (!expectedDnsIpv4) throw new Error("VODIA_DNS_NOT_READY: PBX sys_ip4 is empty; cannot verify public DNS after tenant creation.");
   const before = await vodiaSystemJson({ path: "/rest/system/domains" });
   const visible = extractVisibleTenantNames(before.data);
   if (visible.includes(normalized)) {
@@ -1371,8 +1386,9 @@ async function planCreateTenant({ actor, tenant, countryCode, displayName, reaso
 
   const changeId = `tenant-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
   const expiresAt = new Date(Date.now() + TENANT_CREATE_PLAN_TTL_MS);
-  const requiredConfirmation = `CREATE VODIA TENANT ${normalized} COUNTRY ${normalizedCountryCode} NAME ${normalizedDisplayName}`;
+  const requiredConfirmation = `CREATE VODIA TENANT ${normalized} COUNTRY ${normalizedCountryCode} NAME ${normalizedDisplayName}${withoutDns ? " WITHOUT DNS" : ""}`;
   tenantCreatePlans.set(changeId, {
+    withoutDns,
     changeId,
     actor: String(actor || "unknown"),
     tenant: normalized,
@@ -1396,6 +1412,8 @@ async function planCreateTenant({ actor, tenant, countryCode, displayName, reaso
     country_code: normalizedCountryCode,
     display_name: normalizedDisplayName,
     expected_dns_ipv4: expectedDnsIpv4,
+    dns: withoutDns ? "none" : "vodia",
+    ...(withoutDns ? { dnsNote: `No DNS record will be made. Point ${normalized} at the PBX later; phones, certificates and Teams need it.` } : {}),
     reason: String(reason || "3CX migration tenant creation"),
     expiresAt: expiresAt.toISOString(),
     requiredConfirmation,
@@ -1441,8 +1459,8 @@ async function applyCreateTenant({ actor, changeId, confirmation } = {}) {
   try { await setAndVerifyTenantDisplayName(plan.tenant, plan.displayName); }
   catch (error) { tenantCreatePlans.delete(id); throw new Error(`PARTIAL TENANT CREATION: '${plan.tenant}' was created and country_code '${plan.countryCode}' was applied, but display_name '${plan.displayName}' was not verified. Cause: ${String(error?.message||error)}`); }
 
-  let publicDns;
-  try {
+  let publicDns = null;
+  if (!plan.withoutDns) try {
     publicDns = await waitForPublicDnsA(plan.tenant, plan.expectedDnsIpv4, {
       timeoutMs: Number(process.env.VODIA_MCP_VODIA_DNS_VERIFY_TIMEOUT_MS || process.env.VODIA_MCP_DNS_PROPAGATION_TIMEOUT_MS || 120000),
       intervalMs: Number(process.env.VODIA_MCP_DNS_PROPAGATION_INTERVAL_MS || 3000),
@@ -1472,8 +1490,9 @@ async function applyCreateTenant({ actor, changeId, confirmation } = {}) {
     countryVerified: true,
     display_name: plan.displayName,
     displayVerified: true,
-    publicDnsVerified: true,
+    publicDnsVerified: !plan.withoutDns,
     publicDns,
+    ...(plan.withoutDns ? { dns: "none", dnsNote: `Created without DNS. Point ${plan.tenant} at the PBX before using it for phones, certificates or Teams.` } : {}),
     verified: true,
     verification: "GET /rest/system/domains contains the new tenant",
   };
@@ -2141,7 +2160,7 @@ const server = new McpServer(
     instructions: (approvalMode
       ? "This separate endpoint reviews and approves supervised MCP learning proposals. Approval never executes a PBX request. Inspect all evidence and the redacted request template before using the exact approval confirmation. "
       : adminMode
-      ? "This is the policy-controlled system-administrator endpoint. Customer tenant creation routing: when an administrator asks in natural language to create a new Vodia tenant/domain and the tenant name is inside the configured Cloudflare zone, MUST use plan_create_tenant_with_dns and then apply_tenant_dns_change after the single exact approval. Do not split that request into cloudflare_plan_create_dns_record plus plan_create_tenant unless the administrator explicitly asks for standalone changes or the combined planner reports that it cannot be used. For tenant PLAN tools that expose the Vodia MCP App approval card, treat the card as the primary user-facing presentation. When the host renders the MCP App, do not repeat the tenant plan table, tenant FQDN, DNS provider, country code, display name, risk, Plan ID, expiry, or exact confirmation phrase in assistant prose below the card; respond only with a minimal status such as Plan ready — use the approval card above. When the host does not render the MCP App, present the normal short customer-facing tenant/DNS summary and requiredConfirmation as the fallback. Do not surface internal plan IDs, low-level REST endpoints, record IDs, or unrelated pending plans unless the administrator asks for troubleshooting or implementation details. Use get_account_live_calls or list_tenant_live_calls before any live-call action. Use find_api_capabilities plus read_vodia_api, read_vodia_binary, or plan_vodia_change for the complete documented API surface. Every action or write must be planned, reviewed, and separately applied with the exact confirmation shown in the plan, after a person approves it on the Vodia MCP approval page. "
+      ? "This is the policy-controlled system-administrator endpoint. Customer tenant creation routing: when an administrator asks in natural language to create a new Vodia tenant/domain and the tenant name is inside the configured Cloudflare zone, MUST use plan_create_tenant_with_dns and then apply_tenant_dns_change after the single exact approval. Do not split that request into cloudflare_plan_create_dns_record plus plan_create_tenant unless the administrator explicitly asks for standalone changes or the combined planner reports that it cannot be used. A tenant never needs DNS to be created: when no DNS provider is set up, or the administrator does not want DNS now, ask whether to create the tenant without DNS and, if yes, use plan_create_tenant with dns 'none'. Never stop just because DNS is not set up. For tenant PLAN tools that expose the Vodia MCP App approval card, treat the card as the primary user-facing presentation. When the host renders the MCP App, do not repeat the tenant plan table, tenant FQDN, DNS provider, country code, display name, risk, Plan ID, expiry, or exact confirmation phrase in assistant prose below the card; respond only with a minimal status such as Plan ready — use the approval card above. When the host does not render the MCP App, present the normal short customer-facing tenant/DNS summary and requiredConfirmation as the fallback. Do not surface internal plan IDs, low-level REST endpoints, record IDs, or unrelated pending plans unless the administrator asks for troubleshooting or implementation details. Use get_account_live_calls or list_tenant_live_calls before any live-call action. Use find_api_capabilities plus read_vodia_api, read_vodia_binary, or plan_vodia_change for the complete documented API surface. Every action or write must be planned, reviewed, and separately applied with the exact confirmation shown in the plan, after a person approves it on the Vodia MCP approval page. "
       : "This connector endpoint is strictly read-only. ") +
       "Use focused status and analytics tools first. " +
       "Use find_read_capabilities before read_vodia_resource for less common Vodia data. " +
@@ -3765,21 +3784,22 @@ if (adminMode) {
     "plan_create_tenant",
     {
       title: "Plan Vodia tenant creation",
-      description: "Vodia-managed-DNS tenant planner. Use ONLY after get_tenant_dns_provider_choices has been called and the administrator explicitly selected provider vodia.  Use for a standalone Vodia tenant creation only when managed DNS is intentionally out of scope or the combined plan_create_tenant_with_dns workflow cannot be used. Performs a live duplicate pre-check and makes no PBX change. When the MCP App approval card is rendered, do not repeat the card contents or exact confirmation phrase in prose below it; use only a minimal status line. Keep the normal text summary only as a fallback for clients that do not render MCP Apps.",
+      description: "Tenant planner. With dns 'vodia' (default) use it ONLY after get_tenant_dns_provider_choices and the administrator selected Vodia DNS. With dns 'none' it creates the tenant without any DNS record; offer that whenever DNS is not set up or the administrator does not want DNS now, and use it once they choose it. Use for a standalone Vodia tenant creation only when managed DNS is intentionally out of scope or the combined plan_create_tenant_with_dns workflow cannot be used. Performs a live duplicate pre-check and makes no PBX change. When the MCP App approval card is rendered, do not repeat the card contents or exact confirmation phrase in prose below it; use only a minimal status line. Keep the normal text summary only as a fallback for clients that do not render MCP Apps.",
       inputSchema: {
         tenant: z.string().min(3).max(253),
         country_code: z.string().regex(VODIA_TENANT_COUNTRY_CODE_PATTERN, 'Use digits only, without "+".'),
         display_name: z.string().min(1).max(255).optional(),
         reason: z.string().max(1000).optional(),
+        dns: z.enum(["vodia", "none"]).optional().describe("'vodia' (default) uses Vodia-managed DNS. 'none' creates the tenant without any DNS record; use it only after the administrator chose that."),
       },
       outputSchema: toolOutputSchema,
         _meta: { ui: { resourceUri: TENANT_APPROVAL_UI_URI }, "ui/resourceUri": TENANT_APPROVAL_UI_URI },
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async ({ tenant, country_code, display_name, reason }) => {
-      scopedAudit("plan_create_tenant", { tenant, country_code, display_name, reason });
+    async ({ tenant, country_code, display_name, reason, dns }) => {
+      scopedAudit("plan_create_tenant", { tenant, country_code, display_name, reason, dns });
       try {
-        const data = await planCreateTenant({ actor, tenant, countryCode: country_code, displayName: display_name, reason });
+        const data = await planCreateTenant({ actor, tenant, countryCode: country_code, displayName: display_name, reason, dns });
         return scopedSuccess(
           data,
           { operation: "PLAN_CREATE_TENANT", tenant: data.tenant, country_code: data.country_code, display_name: data.display_name },
@@ -3880,7 +3900,7 @@ if (adminMode) {
             result.requiresProviderChoice
               ? `Choose a DNS provider for ${result.tenant}.`
               : result.noProvider
-                ? `No eligible DNS provider was detected for ${result.tenant}.`
+                ? `No DNS provider is set up for ${result.tenant}. The tenant can still be created without DNS; ask the administrator.`
                 : `${result.selectedProvider} is the only eligible DNS provider for ${result.tenant}.`
           );
         } catch (error) {

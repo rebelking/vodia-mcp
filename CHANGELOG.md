@@ -13,6 +13,7 @@ Security update. No AI app can change the PBX by itself any more.
 - Account batches work again: an approved batch of new accounts and setting changes no longer fails with "Unknown Vodia read operation"
 - Account batches get the same checks as a single change when they are planned: the tenant lock, the administrator write policy, and refusing hidden "[REDACTED]" values
 - New accounts are read back after they are created, one by one, for every account type. Before, the answer said "verification not available" because the PBX answers a create with an empty reply. A number the PBX did not make is now listed as missing
+- **A tenant can be created without DNS.** When no DNS provider is set up, the AI app now asks whether to create the tenant without DNS instead of stopping. The approval says "WITHOUT DNS", and you point the name at the PBX later
 - **Download a call's PCAP file** for Wireshark at `/pcap`, or ask your AI app for the link. The file goes straight to your computer. Administrators only
 - Plans last 15 minutes instead of 5, so there is time to approve them
 - Scripts that make changes with a fixed token now need a person's approval too
