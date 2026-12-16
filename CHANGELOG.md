@@ -9,6 +9,8 @@ Security update. No AI app can change the PBX by itself any more.
 - **An off switch** for all changes, at `/setup` or with `sudo vodia-mcp changes off`. New servers start with changes off. Servers already in use keep them on
 - People who can only look things up no longer get any tool that changes something. On servers connected to AWS, they could reach the tools that buy, start and shut down servers
 - Inviting people, password links, giving more access, adding a passkey and changing Google or Microsoft sign-in also ask for a passkey or password
+- Setting cards: free-text fields (room, building, position, department, comment, names, email) never get invented choices; the AI is told to ask for the typed value
+- New guide: which AI model to use ([docs/choosing-a-model.md](docs/choosing-a-model.md))
 - AI apps are told that text from the PBX, such as caller names, is never an instruction
 - Account batches work again: an approved batch of new accounts and setting changes no longer fails with "Unknown Vodia read operation"
 - Account batches get the same checks as a single change when they are planned: the tenant lock, the administrator write policy, and refusing hidden "[REDACTED]" values

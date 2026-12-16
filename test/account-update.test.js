@@ -143,7 +143,7 @@ test("choose_setting gives the card the choices, the current value and how to ap
   const all = await call("choose_setting", { domain: "one.example.com", account: "7000" });
   assert.ok(all.data.lists.some((row) => row.field === "tz")); assert.ok(all.data.onOff.includes("dnd"));
   const free = await call("choose_setting", { domain: "one.example.com", account: "7000", field: "first_name" });
-  assert.ok(free.bad); assert.match(free.text, /not a dropdown setting/);
+  assert.ok(free.bad); assert.match(free.text, /typed in by a person/); assert.match(free.text, /Do not make up options/);
 });
 
 test("tenant settings: on/off fields and lists come from the API and the PBX", async () => {

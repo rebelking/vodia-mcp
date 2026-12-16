@@ -120,6 +120,7 @@ Start with `sudo vodia-mcp status`.
 - Google and Microsoft sign-in, and passkeys, are on the setup page.
 - Download the PCAP file of a call at `/pcap`, or ask your AI app for the link.
 - AWS, Microsoft 365 and Cloudflare settings are at `/admin-connections/`. Get the key with `sudo vodia-mcp connections-key`.
+- [Which AI model to use](docs/choosing-a-model.md)
 - [PBX changes that have been checked](docs/write-payloads.md)
 - [Teaching it new PBX actions](docs/teaching-new-actions.md)
 

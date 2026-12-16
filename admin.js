@@ -915,6 +915,8 @@ const SETTING_TARGETS = {
     plan: (domain, account, changes, reason) => ({ tool: "plan_vodia_change", args: { operation_id: "post_rest_attendant_account_settings", path_params: { account: `${account}@${domain}` }, body: changes, reason } }),
   },
 };
+// Typed in by a person on the PBX page. The PBX has no list for these, so no choices are offered.
+const FREE_TEXT_FIELDS = new Set(["room", "building", "position", "department", "comment", "first_name", "last_name", "display_name", "email_address", "pronunciation", "shortname", "location_name"]);
 const ON_OFF = { title: "", empty: "", choices: [{ value: "true", label: "On" }, { value: "false", label: "Off" }] };
 const prettyField = (field) => field.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 function schemaEnums(operationId) {
@@ -945,6 +947,7 @@ async function settingChoices(callOperation, { domain, target, account, field })
   if (spec.lists[field]) list = await fieldChoices(callOperation, domain, field, account || "", spec.lists[field]);
   else if (otherEnums.includes(field)) list = { title: prettyField(field), empty: "", choices: enums[field].map((value) => ({ value, label: value })) };
   else if (onOff.has(field)) list = { ...ON_OFF, title: prettyField(field) };
+  if (!list && FREE_TEXT_FIELDS.has(field)) throw new Error(`${prettyField(field)} is typed in by a person; the PBX has no list of choices for it. Do not make up options or show a choice card. Ask the person to type the value, then call ${spec.plan(domain, account || null, {}, "").tool} with {"${field}": "<what they typed>"}. Current value: ${JSON.stringify(String(current[field] ?? ""))}.`);
   if (!list) throw new Error(`"${field}" is not a dropdown setting here. Call choose_setting without a field to see the dropdown settings.`);
   const now = current[field] === true ? "true" : current[field] === false ? "false" : String(current[field] ?? "");
   const match = list.choices.find((row) => row.value === now);
@@ -1474,7 +1477,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("choose_setting", {
     title: "Show a setting's choices as a card",
-    description: `Show the real choices for a dropdown or on/off setting on an extension or other account (target account), the tenant (target tenant) or an auto attendant (target attendant), with the current value. Apps that show cards display radio buttons and an Apply button; the change still goes through the normal plan and approval. In apps without cards (Codex, Grok, a terminal), pass ask_person true and show the person the numbered list from the answer; they reply with a number. Without a field, lists which settings of that target are dropdowns or on/off. Use this whenever a person wants to change a setting that has fixed choices, instead of guessing a value. Read-only.`,
+    description: `Show the real choices for a dropdown or on/off setting on an extension or other account (target account), the tenant (target tenant) or an auto attendant (target attendant), with the current value. Apps that show cards display radio buttons and an Apply button; the change still goes through the normal plan and approval. In apps without cards (Codex, Grok, a terminal), pass ask_person true and show the person the numbered list from the answer; they reply with a number. Without a field, lists which settings of that target are dropdowns or on/off. Use this whenever a person wants to change a setting that has fixed choices, instead of guessing a value. Only real PBX dropdowns and on/off settings get choices. Free-text fields (room, building, position, department, comment, names, email) have no list: never invent options or build your own choice card for them; ask the person to type the value. Read-only.`,
     inputSchema: {
       domain: z.string().min(1),
       target: z.enum(Object.keys(SETTING_TARGETS)).default("account"),
