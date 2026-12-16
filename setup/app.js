@@ -279,7 +279,7 @@ function requestCard(item, done) {
     view.about && h("p", {}, view.about),
     view.rows.length ? h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Setting"), view.rows.some((row) => "before" in row) && h("th", {}, "Now"), h("th", {}, "New"))),
       h("tbody", {}, view.rows.map((row) => h("tr", {}, h("td", {}, NAMES[row.name] ? `${NAMES[row.name]} (${row.name})` : row.name, " ", row.careful && h("span", { className: "flag" }, "Check")), view.rows.some((other) => "before" in other) && h("td", {}, "before" in row ? hidden(row.before) : "\u2013"), h("td", {}, h("b", {}, hidden(row.after)))))))) : null,
-    view.allowedBy?.length && h("p", { className: "muted small allowed" }, "Allowed by: ", view.allowedBy.flatMap((sw, i) => [i ? ", " : "", h("b", {}, sw.title), sw.on ? ` (turned on by ${sw.by}${sw.until ? `, until ${whenText(sw.until)}` : ""})` : " (now off, so this can\u2019t run)"])),
+    view.allowedBy?.length > 0 && h("p", { className: "muted small allowed" }, "Allowed by: ", view.allowedBy.flatMap((sw, i) => [i ? ", " : "", h("b", {}, sw.title), sw.on ? ` (turned on by ${sw.by}${sw.until ? `, until ${whenText(sw.until)}` : ""})` : " (now off, so this can\u2019t run)"])),
     view.reason && h("p", { className: "muted" }, `The AI\u2019s reason, in its own words: \u201c${view.reason}\u201d`),
     h("p", { className: "muted" }, `Asked by ${item.app || "an AI app"}, signed in as ${item.who}. Expires in about ${minutes} minute${minutes === 1 ? "" : "s"}.`),
     spot, h("div", { className: "row" }, approve, deny));
