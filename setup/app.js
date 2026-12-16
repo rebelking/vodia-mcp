@@ -263,7 +263,7 @@ async function approvalPage() {
   const list = data.waiting.sort((a, b) => (b.id === first) - (a.id === first));
   const old = { approved: "This was already approved.", denied: "This was already denied. Nothing was changed.", expired: "This request has expired. Nothing was changed.", gone: "This request is finished or has expired." }[data.state];
   show(false, title(list.length ? "Approve this change?" : "Nothing to approve", !data.changes ? "Changes are turned off. AI apps can only look things up." : list.length ? "Only approve what you asked for yourself." : old || "When an AI app asks for a change, it shows up here."),
-    list.length && old && first && note("note", old), list.map((item) => requestCard(item, done)), h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+    list.length > 0 && old && first && note("note", old), list.map((item) => requestCard(item, done)), h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
   again();
 }
 const NAMES = { cfa: "Forward all calls to", cfb: "Forward to when busy", ani: "Outgoing caller ID", e911: "Emergency number" };
