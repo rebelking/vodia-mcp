@@ -118,6 +118,24 @@ test("a batch shows every value, and one too big to check is refused", async () 
   assert.equal(row.after, "+19005551234"); assert.ok(view.rows.some((one) => one.after === "never")); assert.equal(row.careful, true); assert.equal(view.careful, true);
   assert.match((await batch([{ action: "update", account: "2051", changes: { display: "x".repeat(5000), cfa: "+19005551234" } }])).text, /too big/);
 });
+test("an approved batch reaches the PBX, and only after a person approves it", async () => {
+  for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });
+  const before = writes.length;
+  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "add Salem", operations: [{ action: "create", type: "extensions", accounts: "7000" }, { action: "update", account: "7000", changes: { first_name: "Salem", display_name: "New Hampshire" } }] });
+  const found = JSON.stringify(made.data), change = { change_id: /account-batch-[0-9a-f-]+/.exec(found)[0], confirmation: JSON.parse(`"${/"requiredConfirmation":"((?:[^"\\]|\\.)*)"/.exec(found)[1]}"`) };
+  assert.match((await call("apply_account_batch", change)).text, /NOT DONE YET/); assert.equal(writes.length, before);
+  await approve((await waiting())[0]);
+  const done = await call("apply_account_batch", change);
+  assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /Unknown Vodia read operation/);
+  assert.equal(writes.length, before + 2);
+  assert.match(writes[before].url, /\/rest\/domain\/one\.example\.com\/addacc$/); assert.match(writes[before].body, /"account_ext":"7000"/);
+  assert.match(writes[before + 1].body, /Salem/);
+  assert.ok((await call("apply_account_batch", change)).bad); assert.equal(writes.length, before + 2);
+});
+test("a batch with a hidden value is refused when it is planned", async () => {
+  const made = await call("plan_account_batch", { domain: "one.example.com", reason: "set a password", operations: [{ action: "update", account: "7000", changes: { password: "[REDACTED]" } }] });
+  assert.ok(made.bad); assert.match(made.text, /hidden value/);
+});
 test("a passkey approves one change only, and a made-up passkey cannot be added", async () => {
   assert.equal((await web("/passkeys/options", {})).status, 428);
   const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" }), id = Buffer.from("key-one-key-one-"), hash = (data) => createHash("sha256").update(data).digest();
