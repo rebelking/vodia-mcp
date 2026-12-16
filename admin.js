@@ -21,6 +21,31 @@ import {
 } from "./learned.js";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
+export const fieldCatalog = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "generated/field-catalog.json"), "utf8"));
+
+// Find PBX setting names by what a person calls them, e.g. "voicemail pin" or "queue wait time".
+export function findSettingFields(query, objectType) {
+  const words = String(query || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  if (!words.length) return [];
+  const rows = [];
+  for (const entry of fieldCatalog.fields) {
+    const objects = objectType ? entry.objects.filter((o) => o.type === objectType) : entry.objects;
+    if (!objects.length) continue;
+    const name = entry.field.toLowerCase(), label = entry.label.toLowerCase(), extra = `${entry.words} ${objects.map((o) => o.title).join(" ")}`.toLowerCase();
+    let score = 0;
+    for (const w of words) {
+      if (name === w) score += 6; else if (name.includes(w)) score += 3;
+      if (label.includes(w)) score += 4;
+      if (extra.includes(w)) score += 1;
+    }
+    if (score >= words.length) rows.push({ score, entry, objects });
+  }
+  return rows.sort((a, b) => b.score - a.score || a.entry.field.localeCompare(b.entry.field)).slice(0, 15).map(({ entry, objects }) => ({
+    field: entry.field, label: entry.label, objects: objects.map((o) => o.title), howToChange: [...new Set(objects.map((o) => o.plan))],
+    secret: entry.secret, inApiCatalog: entry.inApiCatalog,
+  }));
+}
+
 export const apiCatalog = JSON.parse(readFileSync(resolve(projectRoot, "generated/api-catalog.json"), "utf8"));
 const verifiedPortalOperations = [
   {
@@ -1516,6 +1541,19 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (!list) throw new Error("No choices could be read for this field.");
       return success(list, { domain, field }, `${list.choices.length} choices for ${list.title}, plus "${list.empty}".`);
     } catch (error) { return failure(error, "field choices"); }
+  });
+
+  server.registerTool("find_setting_field", {
+    title: "Find the name of a PBX setting",
+    description: "Look up the PBX field name for a setting by what it is called, for example \"voicemail pin\", \"queue wait time\" or \"conference moderator\". Covers settings found on a real PBX 70.10 that the API catalog does not describe (queues, hunt groups, park orbits, conference rooms, service flags, paging groups, calling cards, tenant extras). Use the field name with plan_update_account or plan_update_tenant_settings. Passwords and PINs are write-only: never repeat their value in an answer. Read-only.",
+    inputSchema: { query: z.string().min(2).max(120), object_type: z.enum([...new Set(fieldCatalog.fields.flatMap((f) => f.objects.map((o) => o.type)))]).optional() },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ query, object_type }) => {
+    audit("find_setting_field", { actor, query, object_type });
+    const matches = findSettingFields(query, object_type);
+    if (!matches.length) return success({ matches: [] }, {}, `No setting matches "${query}". Try other words, or search the API catalog with find_api_capabilities.`);
+    return success({ matches }, { count: matches.length }, `${matches.length} possible setting${matches.length === 1 ? "" : "s"}. ${matches.some((m) => m.secret) ? "Fields marked secret are write-only: never show their value. " : ""}Change one with the tool in howToChange.`);
   });
 
   server.registerTool("plan_update_account", {

@@ -1,0 +1,3340 @@
+{
+ "generatedFrom": "PBX 70.10 test system, objects read 2026-12-16",
+ "fields": [
+  {
+   "field": "abandoned_duration",
+   "label": "Abandoned duration",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "abandoned_exception",
+   "label": "Abandoned exception",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "acd_anonymous_dest",
+   "label": "Acd anonymous dest",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act0",
+   "label": "Act0",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act1",
+   "label": "Act1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act2",
+   "label": "Act2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act3",
+   "label": "Act3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act4",
+   "label": "Act4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act5",
+   "label": "Act5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act6",
+   "label": "Act6",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act7",
+   "label": "Act7",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act8",
+   "label": "Act8",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "act9",
+   "label": "Act9",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "add_adr",
+   "label": "Add adr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "add_cmc",
+   "label": "Add cmc",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "add_missed",
+   "label": "Add missed",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "algo",
+   "label": "Hunt group ring order",
+   "words": "ring strategy sequential parallel",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "algorithm",
+   "label": "Queue ring strategy",
+   "words": "ring order strategy distribution longest idle",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "all_agents",
+   "label": "All agents",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "allow_redirect",
+   "label": "Allow members to forward calls",
+   "words": "redirect forward",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ani_policy",
+   "label": "Caller ID used for queue calls",
+   "words": "ani caller id policy",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "announce_callback",
+   "label": "Announce callback",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "attach",
+   "label": "Attach",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "audio1",
+   "label": "Audio1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "audio2",
+   "label": "Audio2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "autodial",
+   "label": "Autodial",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "autologout",
+   "label": "Log agents out automatically",
+   "words": "queue agent logout",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "balthres",
+   "label": "Balthres",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "block_cid",
+   "label": "Block cid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "building",
+   "label": "Building",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "call_first",
+   "label": "Call first",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "call_mode",
+   "label": "Paging call mode",
+   "words": "page intercom",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "callback",
+   "label": "Callback",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "callback_dialplan",
+   "label": "Callback dialplan",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "callback_mailbox",
+   "label": "Callback mailbox",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "callback_method",
+   "label": "Callback method",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "callup",
+   "label": "Callup",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cdr",
+   "label": "Cdr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "change_callerid",
+   "label": "Change callerid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "codec",
+   "label": "Paging codec",
+   "words": "page audio",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "color1",
+   "label": "Color1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "color2",
+   "label": "Color2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "color3",
+   "label": "Color3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "color4",
+   "label": "Color4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "color5",
+   "label": "Color5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "compress",
+   "label": "Compress",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cond1",
+   "label": "Cond1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cond2",
+   "label": "Cond2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cond3",
+   "label": "Cond3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cond4",
+   "label": "Cond4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cond5",
+   "label": "Cond5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "conflangs",
+   "label": "Conflangs",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "conn_sym",
+   "label": "Conn sym",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "contact_format",
+   "label": "Contact format",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "contyp",
+   "label": "Contyp",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "crm_account",
+   "label": "Crm account",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ctrlflag",
+   "label": "Ctrlflag",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cuco",
+   "label": "Cuco",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cudis",
+   "label": "Cudis",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cugap",
+   "label": "Cugap",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cuma",
+   "label": "Cuma",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cumt",
+   "label": "Cumt",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cumw",
+   "label": "Cumw",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cuto",
+   "label": "Cuto",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "cwi",
+   "label": "Cwi",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "default_wuc",
+   "label": "Default wuc",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "delay",
+   "label": "Delay",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "destination",
+   "label": "Park orbit timeout destination",
+   "words": "park return",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "orbit",
+     "title": "Park orbit",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "dial_plan",
+   "label": "Dial plan",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "disabled",
+   "label": "Disabled",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "distribution",
+   "label": "Queue call distribution",
+   "words": "ring order strategy",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "dndring",
+   "label": "Dndring",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ecc",
+   "label": "Ecc",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ecf",
+   "label": "Ecf",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "email",
+   "label": "Email",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": true,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "email_added",
+   "label": "Email added",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "emailstart",
+   "label": "Emailstart",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ename",
+   "label": "Ename",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "end_page_audio",
+   "label": "End page audio",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "epid",
+   "label": "Epid",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ext_blink",
+   "label": "Ext blink",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "first_name",
+   "label": "First name",
+   "words": "name",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag0",
+   "label": "Flag0",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag1",
+   "label": "Flag1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag2",
+   "label": "Flag2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag3",
+   "label": "Flag3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag4",
+   "label": "Flag4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag5",
+   "label": "Flag5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag6",
+   "label": "Flag6",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag7",
+   "label": "Flag7",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag8",
+   "label": "Flag8",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "flag9",
+   "label": "Flag9",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "fra",
+   "label": "Fra",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "fri",
+   "label": "Fri",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "gap_time",
+   "label": "Gap time",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "google_calendar",
+   "label": "Google calendar",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "hangup_policy",
+   "label": "Queue hang-up behavior",
+   "words": "queue hangup",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "hol",
+   "label": "Hol",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "holiday",
+   "label": "Service flag holiday",
+   "words": "schedule time",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "hunt_anonymous_dest",
+   "label": "Hunt anonymous dest",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ignore_login",
+   "label": "Ignore login",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "im",
+   "label": "Im",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "intern",
+   "label": "Intern",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "intro",
+   "label": "Conference intro",
+   "words": "conference announcement",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "invert",
+   "label": "Invert",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ipos",
+   "label": "Ipos",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "jump",
+   "label": "Jump",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key0",
+   "label": "Key0",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key1",
+   "label": "Key1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key2",
+   "label": "Key2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key3",
+   "label": "Key3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key4",
+   "label": "Key4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key5",
+   "label": "Key5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key6",
+   "label": "Key6",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key7",
+   "label": "Key7",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key8",
+   "label": "Key8",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "key9",
+   "label": "Key9",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "keyf",
+   "label": "Keyf",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "last_adr",
+   "label": "Last adr",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "last_name",
+   "label": "Last name",
+   "words": "name surname",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "last_state",
+   "label": "Last state",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "lastwait",
+   "label": "Lastwait",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "length",
+   "label": "Length",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "limit",
+   "label": "Conference participant limit",
+   "words": "conference max people",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "location",
+   "label": "Location",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "max_blf",
+   "label": "Most BLF buttons",
+   "words": "busy lamp field",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "max_call_action",
+   "label": "What happens when the queue is full",
+   "words": "queue full overflow",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "max_call_dest",
+   "label": "Where calls go when the queue is full",
+   "words": "queue full overflow destination",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "max_cdrs",
+   "label": "Max cdrs",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "maxcall",
+   "label": "Most calls waiting in the queue",
+   "words": "queue limit capacity",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "mb_pin",
+   "label": "Voicemail PIN",
+   "words": "voicemail pin mailbox code passcode",
+   "secret": true,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "menu",
+   "label": "Service flag menu",
+   "words": "ivr",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "minstaff",
+   "label": "Minimum agents needed",
+   "words": "queue staffing",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "missed_delay",
+   "label": "Missed delay",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "missed_duration",
+   "label": "Missed duration",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "missed_logout",
+   "label": "Missed logout",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "mod_enter",
+   "label": "Moderator enters",
+   "words": "conference moderator",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "mod_exit",
+   "label": "Moderator leaves",
+   "words": "conference moderator",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "mode",
+   "label": "Mode",
+   "words": "manual automatic schedule",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "mon",
+   "label": "Mon",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "msg",
+   "label": "Park message",
+   "words": "park announcement",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "orbit",
+     "title": "Park orbit",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "multicall",
+   "label": "Multicall",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ncf",
+   "label": "Ncf",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "need_license",
+   "label": "Need license",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "num_id",
+   "label": "Num id",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "numbers",
+   "label": "Numbers",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "offer_callback",
+   "label": "Offer callback to waiting callers",
+   "words": "queue callback",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "p2p",
+   "label": "P2p",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "page_account",
+   "label": "Page account",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "orbit",
+     "title": "Park orbit",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "page_duration",
+   "label": "Page duration",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "orbit",
+     "title": "Park orbit",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "parallel_free",
+   "label": "Parallel free",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "parallel_ring",
+   "label": "Parallel ring",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "param1",
+   "label": "Param1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "param2",
+   "label": "Param2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "param3",
+   "label": "Param3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "parm4",
+   "label": "Parm4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "parm5",
+   "label": "Parm5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "passw",
+   "label": "Web login password",
+   "words": "web password login portal",
+   "secret": true,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "password",
+   "label": "SIP password",
+   "words": "sip password register phone",
+   "secret": true,
+   "inApiCatalog": true,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "playback",
+   "label": "Playback",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "pool1",
+   "label": "Pool1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "pool2",
+   "label": "Pool2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "pool3",
+   "label": "Pool3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "pool4",
+   "label": "Pool4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "pool5",
+   "label": "Pool5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "posthres",
+   "label": "Posthres",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "prio",
+   "label": "Prio",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "pronunciation",
+   "label": "Name pronunciation",
+   "words": "say name",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "publish",
+   "label": "Publish",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rac",
+   "label": "Rac",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rat",
+   "label": "Rat",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rate_method",
+   "label": "Rate method",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rate_redirect",
+   "label": "Rate redirect",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rate_trigger",
+   "label": "Rate trigger",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "readpos",
+   "label": "Readpos",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "readrec",
+   "label": "Readrec",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "readwait",
+   "label": "Readwait",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "record",
+   "label": "Record",
+   "words": "recording",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "recover_time",
+   "label": "Recover time",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "redirect",
+   "label": "Redirect",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "redirect_annoucement",
+   "label": "Redirect annoucement",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "reggrp",
+   "label": "Reggrp",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "reject",
+   "label": "Reject",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "reminder",
+   "label": "Park reminder",
+   "words": "park return",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "orbit",
+     "title": "Park orbit",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "require_wuc",
+   "label": "Require wuc",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "rf",
+   "label": "Rf",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "ringback",
+   "label": "Queue ringback",
+   "words": "queue ringing tone music",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "room",
+   "label": "Room",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "sani",
+   "label": "Sani",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "sat",
+   "label": "Sat",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "shared",
+   "label": "Shared",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "shortname",
+   "label": "Short name",
+   "words": "nickname",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "soap_welcome",
+   "label": "Soap welcome",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "sound",
+   "label": "Sound",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "speed_limit",
+   "label": "Speed limit",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st1_dur",
+   "label": "Hunt group step 1 time",
+   "words": "step stage",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st1_ext",
+   "label": "Hunt group step 1 destination",
+   "words": "step stage escalation",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st1_miss",
+   "label": "Hunt group step 1 missed",
+   "words": "step stage",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st2_dur",
+   "label": "St2 dur",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st2_ext",
+   "label": "Hunt group step 2 destination",
+   "words": "step stage escalation",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st2_miss",
+   "label": "St2 miss",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st3_dur",
+   "label": "St3 dur",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st3_ext",
+   "label": "Hunt group step 3 destination",
+   "words": "step stage escalation",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st3_miss",
+   "label": "St3 miss",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "st4_ext",
+   "label": "Hunt group step 4 destination",
+   "words": "step stage escalation",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "stage_behavior",
+   "label": "Stage behavior",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "start_page_audio",
+   "label": "Start page audio",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "sun",
+   "label": "Sun",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "teams_number",
+   "label": "Teams number",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "thu",
+   "label": "Thu",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "time",
+   "label": "Time",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "today",
+   "label": "Today",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "transfer",
+   "label": "Transfer",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "truecnam_hostname",
+   "label": "TrueCNAM server",
+   "words": "caller name lookup cnam",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "truecnam_password",
+   "label": "TrueCNAM password",
+   "words": "caller name lookup cnam",
+   "secret": true,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "truecnam_provider",
+   "label": "TrueCNAM provider",
+   "words": "caller name lookup cnam",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "truecnam_timeout",
+   "label": "Truecnam timeout",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "truecnam_username",
+   "label": "TrueCNAM user",
+   "words": "caller name lookup cnam",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "tue",
+   "label": "Tue",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "usage",
+   "label": "Usage tracking",
+   "words": "billing",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "use_rates",
+   "label": "Use call rates",
+   "words": "billing",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "tenant",
+     "title": "Tenant settings",
+     "plan": "plan_update_tenant_settings"
+    }
+   ]
+  },
+  {
+   "field": "view_settings",
+   "label": "View settings",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wait_dest",
+   "label": "Where callers go after the wait limit",
+   "words": "queue timeout overflow destination",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wait_time",
+   "label": "Longest time a caller waits",
+   "words": "queue wait limit timeout",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile0",
+   "label": "Wavfile0",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile1",
+   "label": "Wavfile1",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile2",
+   "label": "Wavfile2",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile3",
+   "label": "Wavfile3",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile4",
+   "label": "Wavfile4",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile5",
+   "label": "Wavfile5",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile6",
+   "label": "Wavfile6",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile7",
+   "label": "Wavfile7",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile8",
+   "label": "Wavfile8",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wavfile9",
+   "label": "Wavfile9",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "wed",
+   "label": "Wed",
+   "words": "",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    }
+   ]
+  }
+ ]
+}

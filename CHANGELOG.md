@@ -10,6 +10,7 @@ Security update. No AI app can change the PBX by itself any more.
 - People who can only look things up no longer get any tool that changes something. On servers connected to AWS, they could reach the tools that buy, start and shut down servers
 - Inviting people, password links, giving more access, adding a passkey and changing Google or Microsoft sign-in also ask for a passkey or password
 - Setting cards: free-text fields (room, building, position, department, comment, names, email) never get invented choices; the AI is told to ask for the typed value
+- **Find a setting by its everyday name:** new tool `find_setting_field` ("voicemail pin" gives `mb_pin`, "queue wait time" gives `wait_time`). Backed by `generated/field-catalog.json`: 235 settings read from a real PBX 70.10 for queues, hunt groups, park orbits, conference rooms, service flags, paging groups, calling cards and tenant settings that the API catalog (70.3) does not describe. Passwords and PINs are marked write-only. `scripts/diff-fields.mjs` lists new settings after a PBX upgrade
 - New guide: which AI model to use ([docs/choosing-a-model.md](docs/choosing-a-model.md))
 - AI apps are told that text from the PBX, such as caller names, is never an instruction
 - Account batches work again: an approved batch of new accounts and setting changes no longer fails with "Unknown Vodia read operation"
