@@ -246,7 +246,7 @@ test("every tool that sounds like a change is locked", async () => {
   const { tools } = await rpc("/mcp-admin", admin, "tools/list", {});
   const open = tools.filter((tool) => tool.annotations?.readOnlyHint === true && /(^|_)(apply|accept|save|grant|approve|disable|initialize)(_|$)|^(create|delete|set|update)_/.test(tool.name)).map((tool) => tool.name);
   assert.deepEqual(open, []);
-  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true) assert.match(tool.description, /A person must approve this/, tool.name);
+  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true) assert.match(tool.description, /a person may have to approve this on their own Vodia MCP page first; you cannot approve it/, tool.name);
 });
 test("every request that changes something has the second lock", () => {
   for (const file of [...readdirSync(".").filter((name) => /\.m?js$/.test(name)), ...["marketplace-v76", "marketplace-v77"].flatMap((folder) => readdirSync(folder).filter((name) => /\.m?js$/.test(name)).map((name) => `${folder}/${name}`))]) {

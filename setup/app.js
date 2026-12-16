@@ -221,8 +221,19 @@ function changesCard(state, refresh) {
   const spot = h("div", { className: "stack" }), on = state.changes;
   const flip = h("button", { type: "button" }, on ? "Turn off" : "Turn on");
   flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => { await sure("/changes", { on: !on }); await refresh(); }));
-  return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? "AI apps can ask for a change. Nothing happens until you approve it." : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
-    h("div", { className: "stack" }, spot, on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
+  return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? (state.noAskChanges ? "AI apps can make everyday changes right away. Risky ones follow the switches below." : "AI apps can ask for a change. Nothing happens until you approve it.") : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
+    h("div", { className: "stack" }, spot, on && h("p", { className: "muted small" }, "Everyday changes: creating accounts, names, buttons, DIDs and similar."), on && askChoice("changes", state.noAskChanges, spot, refresh),
+      on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
+}
+// "Ask me each time" for one kind of change. Off means the AI app does it without a link.
+function askChoice(name, noAsk, spot, refresh) {
+  const id = "a" + ++ids, box = h("input", { type: "checkbox", id, checked: !noAsk });
+  box.addEventListener("change", () => run(box, spot, "Saving\u2026", async () => {
+    try { await sure("/no-ask", { name, noAsk: !box.checked }); } catch (error) { box.checked = !box.checked; throw error; }
+    await refresh();
+  }));
+  return h("div", { className: "ask" }, box, h("label", { htmlFor: id }, "Ask me on the approval page before each change",
+    h("span", { className: "muted small" }, noAsk ? "Off: AI apps do these changes right away, without a link. Each one is still logged." : "Uncheck to let AI apps do these without asking. Needs your passkey or password.")));
 }
 // What AI apps may do: one switch per kind of risky change, with an optional timer.
 const TIMER_NAMES = { 15: "15 minutes", 60: "1 hour", 240: "4 hours", 1440: "1 day" };
@@ -244,9 +255,10 @@ function permissionsCard(state, refresh) {
       h("div", { className: "perm-text" }, h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), item.title), h("p", { className: "muted" }, item.covers),
         h("p", { className: "perm-state" }, status),
         !item.allowedByProfile && h("p", { className: "muted small" }, `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${item.profileNeeded}.`)),
-      h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip), spot);
+      h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip),
+      item.on && askChoice(item.name, item.noAsk, spot, refresh), spot);
   });
-  return section("\u26BF", "", "What AI apps may do", "Each kind of risky change has its own switch. Every change still waits for a person to approve it.", null,
+  return section("\u26BF", "", "What AI apps may do", "Each kind of risky change has its own switch. While a switch is on, you choose whether you\u2019re asked before each change.", null,
     h("ul", { className: "perms" }, rows),
     note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."));
 }

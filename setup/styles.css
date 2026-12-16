@@ -43,3 +43,4 @@ ul.perms{list-style:none;margin:20px 0 0;padding:0}ul.perms li{display:flex;flex
 .dot{width:10px;height:10px;border-radius:50%;background:var(--edge);flex:none}.perm.is-on .dot{background:var(--ok)}
 .perm-act{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.perm-act select{width:auto;min-width:190px}.perm .stack{flex-basis:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.allowed b{color:var(--ink)}
+.ask{flex-basis:100%;display:flex;gap:12px;align-items:flex-start}.ask input{width:22px;height:22px;margin:2px 0 0;flex:none;accent-color:#d71920}.ask label{margin:0;font-weight:600;display:flex;flex-direction:column;gap:2px}.ask .muted{font-weight:400}

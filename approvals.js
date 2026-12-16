@@ -161,7 +161,19 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       audit("permission_timer_ended", { actor: "timer", permission: name });
       return { on: false, until: null, changedAt: value.until, changedBy: "timer" };
     }
-    return { on: Boolean(value.on), until: value.on ? value.until || null : null, changedAt: row.changed_at, changedBy: row.changed_by };
+    return { on: Boolean(value.on), until: value.on ? value.until || null : null, noAsk: Boolean(value.on && value.noAsk), changedAt: row.changed_at, changedBy: row.changed_by };
+  }
+  // "Don't ask me each time": for everyday changes (name "changes") and for each switch that is on.
+  function noAsk(name) {
+    if (name === "changes") { const row = db.prepare("SELECT value FROM mcp_settings WHERE name='ask:changes'").get(); return row?.value === "no"; }
+    return permission(name).noAsk;
+  }
+  // Whether a person must approve this change on the page. Plans that say what they need
+  // (account and PBX changes) can skip it; anything else (tenants, AWS, DNS) always asks.
+  function mustAsk(needs) {
+    if (!Array.isArray(needs)) return true;
+    if (!needs.length) return !noAsk("changes");
+    return needs.some((name) => !PERMISSIONS[name] || !permission(name).on || !noAsk(name));
   }
   // New servers start with changes off. A server that was already in use keeps them on.
   if (!db.prepare("SELECT 1 FROM mcp_settings WHERE name='changes'").get()) {
@@ -181,9 +193,24 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     }
   }
   return {
+    audit,
     changesOn,
     permission,
     permissions: () => Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, permission(name)])),
+    noAsk,
+    mustAsk,
+    setNoAsk(name, value, by) {
+      if (name === "changes") {
+        db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(value ? "no" : "yes", Date.now(), by);
+      } else {
+        if (!PERMISSIONS[name]) throw new Error("Unknown switch.");
+        const current = permission(name);
+        if (value && !current.on) throw new Error("Turn the switch on first.");
+        db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name=?").run(JSON.stringify({ on: current.on, until: current.until, noAsk: Boolean(value) }), Date.now(), by, `perm:${name}`);
+      }
+      audit(value ? "approval_not_asked_on" : "approval_not_asked_off", { actor: by, permission: name });
+      return noAsk(name);
+    },
     setPermission(name, on, minutes, by) {
       if (!PERMISSIONS[name]) throw new Error("Unknown switch.");
       const until = on && minutes ? Date.now() + Math.round(minutes) * 60_000 : null;
@@ -194,7 +221,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     },
     setChanges(on, by) {
       db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name='changes'").run(on ? "on" : "off", Date.now(), by);
-      if (!on) requests.clear();
+      if (!on) { requests.clear(); db.prepare("DELETE FROM mcp_settings WHERE name='ask:changes'").run(); }
       audit(on ? "changes_turned_on" : "changes_turned_off", { actor: by });
     },
     link: (id) => `${publicBase}/approve#${id}`,
@@ -238,7 +265,7 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
     if (identity?.auth_type === "legacy" && accessMode === "read" && serverOnly.includes(name)) return register(name, definition, (...input) => approvedWork.run({ name }, () => handler(...input)));
     if (accessMode === "read") return unused;
     const title = definition.title || name;
-    return register(name, { ...definition, description: `${definition.description || ""} A person must approve this on their own Vodia MCP page first; you cannot approve it. If the answer says it is waiting, give the person the link, then call this tool again with the same input after they approve.`.trim() }, async (...input) => {
+    return register(name, { ...definition, description: `${definition.description || ""} Depending on this server's settings, a person may have to approve this on their own Vodia MCP page first; you cannot approve it. If the answer says it is waiting, give the person the link, then call this tool again with the same input after they approve.`.trim() }, async (...input) => {
       const args = input.length > 1 ? input[0] : {};
       if (!desk) return reply("Nothing was changed. Changes need a person's approval, and this server has no sign-in page for that. An administrator can set it up with the Vodia MCP installer.");
       if (!desk.changesOn()) return reply("Nothing was changed. Changes are turned off on this server. Only a person can turn them on, at " + desk.link("").replace(/\/approve#$/, "/setup") + ". Do not try another way.");
@@ -246,6 +273,11 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       let seen;
       try { seen = describe(title, args); } catch (error) { if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`); throw error; }
       if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");
+      // The administrator chose not to be asked for this kind of change: run it now, and log it.
+      if (seen.plan && desk.mustAsk && !desk.mustAsk(seen.needs)) {
+        desk.audit?.("change_done_without_asking", { actor, tool: name, title: seen.title, where: seen.where, needs: seen.needs });
+        return approvedWork.run({ name, notAsked: true }, () => handler(...input));
+      }
       try {
         const view = finishView(seen);
         const { item, isNew } = desk.ask({ key: seal({ name, args, actor }), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until });

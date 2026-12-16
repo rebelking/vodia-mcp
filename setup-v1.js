@@ -176,6 +176,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     sso: extra.settings(),
     changes: desk.changesOn(),
     permissions: permissionList(),
+    noAskChanges: desk.noAsk("changes"),
     waiting: desk.waiting().length,
     people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id })),
     invites: db.prepare("SELECT id,email,role FROM setup_links WHERE kind='invite' AND used_at IS NULL AND expires_at>? ORDER BY email").all(now()),
@@ -256,12 +257,24 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     return Object.entries(PERMISSIONS).map(([name, item]) => {
       const state = states[name], by = /^user:(.+)$/.exec(state.changedBy || "");
       const person = by ? auth.listUsers().find((user) => user.id === by[1]) : null;
-      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, changedAt: state.changedAt,
+      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, noAsk: state.noAsk, changedAt: state.changedAt,
         changedBy: person ? person.email : state.changedBy === "timer" ? "the timer" : state.changedBy === "server" ? "the server command line" : state.changedBy || "server settings",
         allowedByProfile: profileAllows(name), profileNeeded: item.profile };
     });
   }
   route("get", "/permissions", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), permissions: permissionList(), timers: TIMERS }));
+  // "Don't ask me each time" for everyday changes or for one switch. Stopping asking needs proof; asking again does not.
+  route("post", "/no-ask", "admin", (req, _res, who) => {
+    const name = String(req.body?.name || ""), value = req.body?.noAsk === true;
+    if (name !== "changes" && !PERMISSIONS[name]) throw new Problem(422, "Choose a switch.");
+    if (value) {
+      if (name === "changes" ? !desk.changesOn() : !desk.permission(name).on) throw new Problem(409, "Turn it on first.");
+      extra.prove(req, who, `no-ask:${name}`);
+    }
+    desk.setNoAsk(name, value, `user:${who.user.id}`);
+    log(value ? "setup_no_ask_on" : "setup_no_ask_off", who, { permission: name });
+    return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes") };
+  });
   route("post", "/permissions", "admin", (req, _res, who) => {
     const name = String(req.body?.name || ""), on = req.body?.on === true;
     if (!PERMISSIONS[name]) throw new Problem(422, "Choose a switch.");

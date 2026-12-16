@@ -127,3 +127,38 @@ test("the command line shows and flips the switches", async () => {
   assert.equal((await state("system")).on, true); assert.equal((await state("system")).changedBy, "the server command line");
   assert.match(run("system", "off"), /system\s+off/);
 });
+
+test("'don't ask me' needs proof, and then everyday changes run without a link", async () => {
+  assert.equal((await web("/no-ask", { name: "changes", noAsk: true })).status, 428);
+  const before = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7300", reason: "test" });
+  const change = { change_id: before.data.changeId, confirmation: before.data.confirmationRequired };
+  assert.match((await call("apply_vodia_change", change)).text, /NOT DONE YET/);
+  assert.equal((await web("/no-ask", { name: "changes", noAsk: true, proof: { password: PASSWORD } })).ok, true);
+  const again = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7301", reason: "test" });
+  const done = await call("apply_vodia_change", { change_id: again.data.changeId, confirmation: again.data.confirmationRequired });
+  assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /NOT DONE YET/);
+});
+
+test("risky changes still ask until their own switch says not to", async () => {
+  // Everyday is no-ask now, but Deletes still asks.
+  let made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2048", reason: "remove" });
+  let change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
+  assert.match((await call("apply_delete_accounts", change)).text, /NOT DONE YET/); assert.ok(!deletes.includes("2048"));
+  assert.equal((await web("/no-ask", { name: "deletes", noAsk: true, proof: { password: PASSWORD } })).ok, true);
+  made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2048", reason: "remove" });
+  change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
+  const done = await call("apply_delete_accounts", change);
+  assert.equal(done.bad, false, done.text); assert.ok(deletes.includes("2048"));
+});
+
+test("turning a switch off and on again brings back the asking", async () => {
+  await web("/permissions", { name: "deletes", on: false });
+  assert.equal((await flip("deletes", true)).ok, true);
+  assert.equal((await state("deletes")).noAsk, false);
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2049", reason: "remove" });
+  assert.match((await call("apply_delete_accounts", { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation })).text, /NOT DONE YET/);
+  assert.ok(!deletes.includes("2049"));
+  // Turning everyday changes off and on also brings back the asking.
+  await web("/changes", { on: false }); await web("/changes", { on: true, proof: { password: PASSWORD } });
+  assert.equal((await (await fetch(base + "/setup-api/state", { headers: { cookie } })).json()).noAskChanges, false);
+});
