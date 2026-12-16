@@ -1003,6 +1003,12 @@ async function resolveListFields(callOperation, domain, changes, account, target
   return out;
 }
 
+// The choices in the order a person sees them, with the empty choice first.
+function settingOptions(data) {
+  const rows = data.choices.map((row) => ({ value: row.value, label: row.label || row.value }));
+  return data.empty ? [{ value: "", label: data.empty }, ...rows] : rows;
+}
+
 export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
 
 function accountBatchOperation(item) {
@@ -1468,23 +1474,28 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("choose_setting", {
     title: "Show a setting's choices as a card",
-    description: `Show the real choices for a dropdown or on/off setting on an extension or other account (target account), the tenant (target tenant) or an auto attendant (target attendant), with the current value. Apps that show cards display radio buttons and an Apply button; the change still goes through the normal plan and approval. Without a field, lists which settings of that target are dropdowns or on/off. Use this whenever a person wants to change a setting that has fixed choices, instead of guessing a value. Read-only.`,
+    description: `Show the real choices for a dropdown or on/off setting on an extension or other account (target account), the tenant (target tenant) or an auto attendant (target attendant), with the current value. Apps that show cards display radio buttons and an Apply button; the change still goes through the normal plan and approval. In apps without cards (Codex, Grok, a terminal), pass ask_person true and show the person the numbered list from the answer; they reply with a number. Without a field, lists which settings of that target are dropdowns or on/off. Use this whenever a person wants to change a setting that has fixed choices, instead of guessing a value. Read-only.`,
     inputSchema: {
       domain: z.string().min(1),
       target: z.enum(Object.keys(SETTING_TARGETS)).default("account"),
       account: z.string().min(1).max(128).optional().describe("Extension or account number; needed for account and attendant"),
       field: z.string().min(1).max(80).optional().describe("Setting name, e.g. tz, location, moh, lang_audio, dial_plan, or an on/off setting"),
+      ask_person: z.boolean().optional().describe("For apps that do not show cards (Codex, Grok, terminals): true means the answer is a numbered list for the person to answer by number"),
     },
     outputSchema,
     _meta: { ui: { resourceUri: SETTING_CARD_URI }, "ui/resourceUri": SETTING_CARD_URI },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, target, account, field }) => {
-    audit("choose_setting", { actor, domain, target, account, field });
+  }, async ({ domain, target, account, field, ask_person }) => {
+    audit("choose_setting", { actor, domain, target, account, field, ask_person });
     try {
       enforceTenant({ domain });
       const data = await settingChoices(callOperation, { domain, target: target || "account", account, field });
       if (!field) return success(data, { domain, target }, `${data.lists.length + data.choices.length + data.onOff.length} dropdown or on/off settings for this ${SETTING_TARGETS[data.target].title.toLowerCase()}.`);
-      return success(data, { domain, target, field }, `${data.title}: now ${data.currentLabel}. ${data.choices.length} choices${data.empty ? `, plus "${data.empty}"` : ""}. To change it, call ${data.apply.planTool} with the chosen value, then apply_vodia_change.`);
+      const numbered = settingOptions(data);
+      const recipe = `To change it, call ${data.apply.planTool} with ${JSON.stringify(data.apply.planArgs).replace('"VALUE"', "the chosen value")}, then apply_vodia_change.`;
+      const list = numbered.map((row, i) => `${i + 1}. ${row.label}${row.value && row.value !== row.label ? ` (${row.value})` : ""}${row.value === data.current ? " \u2190 current" : ""}`).join("\n");
+      const how = ask_person ? "Show the person this numbered list exactly and ask them to reply with a number. Wait for their answer; do not pick for them." : "If no card is shown, show the person this numbered list and ask them to reply with a number.";
+      return success({ ...data, numbered }, { domain, target, field }, `${data.title} for ${data.targetTitle.toLowerCase()} ${data.account || data.domain}: now ${data.currentLabel}.\n${list}\n${how} Then use the value of the number they chose. ${recipe}`);
     } catch (error) { return failure(error, "setting choices"); }
   });
 
