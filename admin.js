@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
+import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
   approveLearnedOperation,
@@ -317,16 +318,25 @@ async function limitedBuffer(response, limit = PCAP_LIMIT_BYTES) {
   return buffer;
 }
 
+function callRecordId({ domain, callId, callOperation }) {
+  return resolveCallRecordId({
+    domain,
+    callId,
+    fetchPage: async ({ page, size }) => (await callOperation("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page, size } })).data,
+  });
+}
+
 export async function retrieveCallPcap({ domain, callId, callOperation }) {
   enforceTenant({ domain });
+  const recordId = await callRecordId({ domain, callId, callOperation });
   const cdr = await callOperation("get_rest_domain_domain_cdr", {
     pathParams: { domain },
-    queryParams: { id: callId },
+    queryParams: { id: recordId },
   });
   const rows = Array.isArray(cdr.data) ? cdr.data : [cdr.data];
   if (!rows.length || !rows.some(Boolean)) throw new Error("Call ID was not found in the requested tenant.");
   const pcapOperation = operationsById.get("get_rest_system_pcap");
-  const { url } = buildUrl(pcapOperation, {}, { id: callId });
+  const { url } = buildUrl(pcapOperation, {}, { id: recordId });
   const response = await fetch(url, {
     headers: {
       Accept: "application/vnd.tcpdump.pcap, application/octet-stream",
@@ -864,7 +874,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       catch (error) { errors[name] = error.message || String(error); }
     };
     await Promise.all([
-      collect("cdr", "get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id: call_id } }),
+      callRecordId({ domain, callId: call_id, callOperation }).then(
+        (id) => collect("cdr", "get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id } }),
+        (error) => { errors.cdr = error.message || String(error); }
+      ),
       collect("tenantLog", "get_rest_domain_domain_log", { pathParams: { domain } }),
       collect("tenantStats", "get_rest_domain_domain_stats_6", { pathParams: { domain } }),
       collect("trunkStats", "get_rest_domain_domain_trunk_stats_1", { pathParams: { domain } }),
@@ -1948,7 +1961,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("get_call_sip_trace", {
     title: "Get a call SIP trace",
-    description: "Validate a call against its tenant, retrieve its size-limited PCAP, and return a redacted chronological SIP dialog.",
+    description: "Validate a call against its tenant, retrieve its size-limited PCAP, and return a redacted chronological SIP dialog. call_id is the record number (id) or the Call-ID from get_tenant_cdrs. Only calls listed there with pcap true have a capture.",
     inputSchema: { domain: z.string().min(1), call_id: z.string().min(1).max(256), include_sdp: z.boolean().default(false), include_raw_messages: z.boolean().default(false) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },

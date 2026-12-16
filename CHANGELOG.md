@@ -1,5 +1,11 @@
 # Version history
 
+## 1.0.1
+
+- SIP traces now work: the messages in a saved PCAP are read correctly
+- Call details, SIP traces and dropped-call checks accept a Call-ID as well as the PBX record number
+- Audio encryption keys are hidden in call details and SIP traces
+
 ## 1.0.0
 
 First public release.

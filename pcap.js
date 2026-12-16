@@ -1,10 +1,12 @@
-const SIP_START = /(?:^|\r?\n)(INVITE|ACK|BYE|CANCEL|OPTIONS|REGISTER|SUBSCRIBE|NOTIFY|REFER|UPDATE|PRACK|INFO|MESSAGE|PUBLISH)\s+sips?:|(?:^|\r?\n)SIP\/2\.0\s+\d{3}/i;
+// A captured packet starts with network headers (link, IP, UDP), so SIP text never begins at the start of it.
+const SIP_START = /(?:INVITE|PRACK|ACK|BYE|CANCEL|OPTIONS|REGISTER|SUBSCRIBE|NOTIFY|REFER|UPDATE|INFO|MESSAGE|PUBLISH) (?:sips?|tel):[^\r\n]* SIP\/2\.0\r?\n|SIP\/2\.0 \d{3}[ \r\n]/;
 
 function redactSip(message, includeSdp) {
   let clean = message
     .replace(/^(Authorization|Proxy-Authorization):.*$/gim, "$1: [REDACTED]")
     .replace(/^(P-Asserted-Identity|Remote-Party-ID):.*$/gim, "$1: [REDACTED]")
-    .replace(/^(X-[^:]*(?:Token|Secret|Password)[^:]*):.*$/gim, "$1: [REDACTED]");
+    .replace(/^(X-[^:]*(?:Token|Secret|Password)[^:]*):.*$/gim, "$1: [REDACTED]")
+    .replace(/\binline:[A-Za-z0-9+/=]{16,}/g, "inline:[REDACTED]");
   if (!includeSdp) {
     const boundary = clean.search(/\r?\n\r?\nv=/);
     if (boundary >= 0) clean = `${clean.slice(0, boundary)}\r\n\r\n[SDP OMITTED]`;
@@ -47,8 +49,7 @@ export function parseSipFromPcap(buffer, { includeSdp = false, maxMessages = 500
     const text = packet.toString("latin1");
     const match = SIP_START.exec(text);
     if (!match) continue;
-    const start = match.index + (match[0].startsWith("\r\n") ? 2 : match[0].startsWith("\n") ? 1 : 0);
-    let sip = text.slice(start).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\xff]+$/g, "");
+    let sip = text.slice(match.index).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\xff]+$/g, "");
     const contentLength = /\r?\nContent-Length:\s*(\d+)/i.exec(sip);
     const separator = sip.search(/\r?\n\r?\n/);
     if (separator >= 0 && contentLength) {

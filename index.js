@@ -31,6 +31,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
+import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
   getAwsChimeConfig,
@@ -169,7 +170,8 @@ export function redactSensitive(value, depth = 0, context = {}) {
         return "[REDACTED_PRIVATE_IP]";
       }
     }
-    return value;
+    // Audio encryption keys in SDP
+    return value.replace(/\binline:[A-Za-z0-9+/=]{16,}/g, "inline:[REDACTED]");
   }
   if (Array.isArray(value)) return value.map((item) => redactSensitive(item, depth + 1, context));
   if (!value || typeof value !== "object") return value;
@@ -2216,7 +2218,7 @@ server.registerTool(
     async (args) => {
       scopedAudit(name, args);
       try {
-        const result = await callOperation(operationId, mapArguments(args || {}));
+        const result = await callOperation(operationId, await mapArguments(args || {}));
         return scopedSuccess(
           transformData(result.data),
           result.meta,
@@ -3054,11 +3056,20 @@ registerPbXReadTool(
   "get_specific_cdr",
   {
     title: "Get one tenant CDR",
-    description: "Read one call detail record by call ID for tenant-scoped troubleshooting.",
+    description: "Read one call detail record for tenant-scoped troubleshooting. call_id is the record number (id) or the Call-ID from get_tenant_cdrs.",
     inputSchema: { domain: z.string().min(1), call_id: z.string().min(1).max(256) },
   },
   "get_rest_domain_domain_cdr",
-  ({ domain, call_id }) => ({ pathParams: { domain }, queryParams: { id: call_id } })
+  async ({ domain, call_id }) => ({
+    pathParams: { domain },
+    queryParams: {
+      id: await resolveCallRecordId({
+        domain,
+        callId: call_id,
+        fetchPage: async ({ page, size }) => (await callOperation("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page, size } })).data,
+      }),
+    },
+  })
 );
 
 registerPbXReadTool(
