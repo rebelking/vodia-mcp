@@ -1,6 +1,6 @@
 {
   "name": "vodia-mcp",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Connect Claude, ChatGPT, Codex and Grok to your Vodia PBX",
   "main": "http.js",
   "scripts": {

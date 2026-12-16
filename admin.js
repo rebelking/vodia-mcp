@@ -727,6 +727,20 @@ function normalizeAccountBatchOperations(operations) {
   });
 }
 
+function accountBatchOperation(item) {
+  const operationId = item.action === 'create' ? 'post_rest_domain_domain_addacc' : 'post_rest_domain_domain_user_settings_ext';
+  const operation = operationsById.get(operationId);
+  if (!operation) throw new Error(`Unknown operation '${operationId}'.`);
+  return operation;
+}
+
+function accountBatchBody(item) {
+  if (item.action === 'create') {
+    return item.type === 'extensions' ? { type: item.type, account_ext: item.accounts } : { type: item.type, account: item.accounts };
+  }
+  return item.changes;
+}
+
 function publicAccountBatchPlan(plan, redactSensitive) {
   return {
     changeId: plan.changeId,
@@ -1199,13 +1213,23 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     audit("plan_account_batch", { actor, domain, operationCount: Array.isArray(operations) ? operations.length : 0, reason });
     try {
       const normalized = normalizeAccountBatchOperations(operations);
+      const tenant = enforceTenant({ domain });
+      // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
+      for (const [index, item] of normalized.entries()) {
+        const operation = accountBatchOperation(item);
+        const policy = operationPolicy(operation);
+        if (!policy.allowed) throw new Error(`operations[${index}] is blocked by administrator policy: ${policy.reason}`);
+        const body = accountBatchBody(item);
+        validateWriteBody(body);
+        if (containsRedacted(body)) throw new Error(`operations[${index}] contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out.`);
+      }
       const changeId = `account-batch-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
       const expiresAt = new Date(Date.now() + ACCOUNT_BATCH_PLAN_TTL_MS);
       const requiredConfirmation = `APPLY ACCOUNT BATCH ${changeId} ON ${domain}`;
       const plan = {
         changeId,
         actor: String(actor || "unknown"),
-        domain: String(domain || "").trim(),
+        domain: tenant || String(domain || "").trim(),
         operations: normalized,
         reason: String(reason || "").trim(),
         expiresAt,
@@ -1239,13 +1263,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       for (let i = 0; i < plan.operations.length; i += 1) {
         const item = plan.operations[i];
         try {
-          let result;
-          if (item.action === 'create') {
-            const body = item.type === 'extensions' ? { type: item.type, account_ext: item.accounts } : { type: item.type, account: item.accounts };
-            result = await callOperation('post_rest_domain_domain_addacc', { pathParams: { domain: plan.domain }, body });
-          } else {
-            result = await callOperation('post_rest_domain_domain_user_settings_ext', { pathParams: { domain: plan.domain, ext: item.account }, body: item.changes });
-          }
+          // Writes must go through rawRequest. callOperation is the read-only GET helper
+          // and rejects POST operations with "Unknown Vodia read operation."
+          const operation = accountBatchOperation(item);
+          const policy = operationPolicy(operation);
+          if (!policy.allowed) throw new Error(`Blocked by administrator policy: ${policy.reason}`);
+          const pathParams = item.action === 'create' ? { domain: plan.domain } : { domain: plan.domain, ext: item.account };
+          const result = await rawRequest(operation, { pathParams, body: accountBatchBody(item) });
           succeeded += 1;
           results.push({ index: i, action: item.action, target: item.action === 'create' ? item.accounts : item.account, success: true, status: result?.meta?.status ?? result?.status ?? null });
         } catch (error) {

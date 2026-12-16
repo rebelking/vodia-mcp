@@ -1,5 +1,10 @@
 # Version history
 
+## 1.0.3
+
+- Account batches work again: applying a batch of new accounts and setting changes no longer fails with "Unknown Vodia read operation"
+- Account batches now get the same safety checks as a single change: the tenant lock, the administrator write policy, and refusing hidden "[REDACTED]" values
+
 ## 1.0.2
 
 Security update. Please update soon.
