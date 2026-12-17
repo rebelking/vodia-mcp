@@ -2,6 +2,7 @@
 
 ## Unreleased (security-1.1.0)
 
+- The setup page's switch timer now starts at "For 1 hour" ("Until I turn it off" is the last choice), so a risky switch does not stay on by accident.
 - `plan_delete_accounts` takes `exact_accounts`, a list of names used exactly as written, for names that contain commas or dashes.
 - `plan_delete_account` reads the account first (a missing one is refused), keeps who it is, names the account in its confirmation (`DELETE ACCOUNT 7500 ON domain`), and re-checks it right before deleting so a different account that took the number is not removed. After the delete it reads the account again and reports an error if it is still there.
 - `get_connector_info` now reports the approval settings as the connector really uses them: for everyday changes and each switch, whether a change **runs now**, **asks first** or is **blocked**, and why; who changed it and when; the timer end; the admin profile; the server address and instance id; and a settings revision.

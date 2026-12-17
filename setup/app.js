@@ -262,7 +262,8 @@ const whenText = (ms) => new Date(ms).toLocaleString([], { month: "short", day: 
 function permissionsCard(state, refresh) {
   const rows = (state.permissions || []).map((item) => {
     const spot = h("div", { className: "stack" }), id = "p" + ++ids;
-    const timer = h("select", { id }, h("option", { value: "" }, "Until I turn it off"), Object.entries(TIMER_NAMES).map(([value, text]) => h("option", { value }, `For ${text}`)));
+    // One hour is the starting choice, so a switch does not stay on by accident. "Until I turn it off" is last.
+    const timer = h("select", { id }, Object.entries(TIMER_NAMES).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
     const flip = h("button", { type: "button", className: item.on ? "" : "main" }, item.on ? "Turn off" : "Turn on");
     flip.disabled = !item.on && !item.allowedByProfile;
     flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => {
