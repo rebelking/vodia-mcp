@@ -23,6 +23,8 @@ function ordered(value) {
   return Object.fromEntries(Object.keys(value).sort().filter((key) => value[key] !== undefined).map((key) => [key, ordered(value[key])]));
 }
 const seal = (value) => sha(JSON.stringify(ordered(value)));
+// The change_id (or plan id) a tool call is about, so approval lines can be found by it.
+const changeIdOf = (args) => { const field = ID_FIELDS.find((name) => args?.[name]); return field ? String(args[field]).trim() : null; };
 
 let desk = null;
 export const useApprovalDesk = (next) => { desk = next; };
@@ -270,15 +272,15 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       audit(on ? "changes_turned_on" : "changes_turned_off", { actor: by });
     },
     link: (id) => `${publicBase}/approve#${id}`,
-    ask({ key, plan, view, actor, who, app, until }) {
+    ask({ key, plan, view, actor, who, app, until, changeId = null }) {
       tidy();
       for (const item of requests.values()) if (item.key === key && ["waiting", "approved", "denied"].includes(item.state)) return { item, isNew: false };
       if ([...requests.values()].filter((item) => item.actor === actor && item.state === "waiting").length >= MAX_WAITING) {
         throw new NotApproved(`There are already ${MAX_WAITING} changes waiting for a person. Approve or deny those first.`);
       }
-      const item = { id: randomBytes(16).toString("base64url"), key, plan, view, seal: seal({ key, plan, view }), actor, who, app, asked: now(), askedMs: Date.now(), until: Math.min(now() + WAIT_SECONDS, until || Infinity), state: "waiting" };
+      const item = { id: randomBytes(16).toString("base64url"), key, plan, view, seal: seal({ key, plan, view }), actor, who, app, changeId, asked: now(), askedMs: Date.now(), until: Math.min(now() + WAIT_SECONDS, until || Infinity), state: "waiting" };
       requests.set(item.id, item);
-      audit("change_approval_requested", { actor, request_id: item.id, title: view.title, where: view.where });
+      audit("change_approval_requested", { actor, change_id: changeId, request_id: item.id, title: view.title, where: view.where });
       return { item, isNew: true };
     },
     waiting() { tidy(); return [...requests.values()].filter((item) => item.state === "waiting").sort((a, b) => a.asked - b.asked); },
@@ -288,7 +290,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       const item = requests.get(String(id));
       if (!item || item.state !== "waiting" || item.seal !== shown) return null;
       item.state = yes ? "approved" : "denied"; item.by = by; item.until = now() + USE_SECONDS;
-      audit(yes ? "change_approved" : "change_denied", { actor: by, request_id: item.id, title: item.view.title, where: item.view.where, requested_by: item.actor });
+      audit(yes ? "change_approved" : "change_denied", { actor: by, person: whoIs(by), change_id: item.changeId, request_id: item.id, title: item.view.title, where: item.view.where, requested_by: item.actor });
       return item;
     },
     // An approval works once, for exactly what the person saw.
@@ -323,12 +325,12 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");
       // The administrator chose not to be asked for this kind of change: run it now, and log it.
       if (seen.plan && desk.mustAsk && !desk.mustAsk(seen.needs)) {
-        desk.audit?.("change_done_without_asking", { actor, tool: name, title: seen.title, where: seen.where, needs: seen.needs });
+        desk.audit?.("change_done_without_asking", { actor, change_id: changeIdOf(args), tool: name, title: seen.title, where: seen.where, needs: seen.needs });
         return approvedWork.run({ name, notAsked: true }, () => handler(...input));
       }
       try {
         const view = finishView(seen);
-        const { item, isNew } = desk.ask({ key: seal({ name, args, actor }), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until });
+        const { item, isNew } = desk.ask({ key: seal({ name, args, actor }), changeId: changeIdOf(args), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until });
         // The plan must still be the one the person saw.
         if (item.plan !== seen.plan) { desk.drop(item); return reply("Nothing was changed. The plan changed after it was shown for approval. Make a new plan."); }
         if (!isNew) await desk.answer(item, signal);
@@ -336,6 +338,7 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
         if (item.state === "denied") { desk.drop(item); return reply("Nothing was changed. A person looked at this change and said no. Do not ask again unless the person tells you to."); }
         if (item.state !== "approved") return reply(`NOT DONE YET. Nothing was changed. A person must approve it here: ${desk.link(item.id)}\nShow the person this link and say what the change does. After they approve, call ${name} again with the same input. You cannot approve it yourself.`);
         if (describe(title, args)?.plan !== item.plan || !desk.use(item)) return reply("Nothing was changed. The approval is no longer valid. Make a new plan.");
+        desk.audit?.("change_approval_used", { actor, change_id: changeIdOf(args), request_id: item.id, tool: name, approved_by: item.by });
       } catch (error) {
         if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`);
         throw error;

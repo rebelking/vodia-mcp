@@ -750,6 +750,7 @@ async function makePlan({
   };
   plan.requestHash = planHash(plan);
   plans.set(changeId, plan);
+  planAudit(plan.changeId, { actor, operation_id: operationId, tenant, risk: plan.risk, needs: plan.needs, reason, expires_at: plan.expiresAt });
   return plan;
 }
 
@@ -1143,7 +1144,12 @@ function publicAccountBatchPlan(plan, redactSensitive) {
   };
 }
 
+// Every plan gets one "change_planned" line with its change_id, so the change can be followed from
+// planning, through the approval page, to the PBX request in get_change_history.
+let planAuditWriter = null;
+export const planAudit = (changeId, details) => { try { planAuditWriter?.("change_planned", { change_id: changeId, ...details }); } catch {} };
 export function registerAdminTools(server, { audit, success, failure, redactSensitive, callOperation, actor = "system-admin" }) {
+  planAuditWriter = audit;
   // The setting choice card: radio buttons for one dropdown or on/off setting, shown by apps that display cards.
   if (typeof server.registerResource === "function") server.registerResource("Vodia setting choice", SETTING_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: SETTING_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/setting-choice-app.html"), "utf8") }],
@@ -1587,6 +1593,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         used: false,
       };
       accountBatchPlans.set(changeId, plan);
+      planAudit(changeId, { actor, tool: "plan_account_batch", tenant: plan.domain, operations: plan.operations?.length, reason: plan.reason, expires_at: expiresAt.toISOString() });
       return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation.");
   };
 
@@ -2359,6 +2366,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         used: false,
       };
       bulkDeletePlans.set(changeId, plan);
+      planAudit(changeId, { actor, tool: "plan_delete_accounts", tenant, accounts: found.map((item) => item.account), risk: "destructive", needs: ["deletes"], reason: plan.reason, expires_at: expiresAt.toISOString() });
       return success({
         changeId,
         operation: "DeleteAccounts",

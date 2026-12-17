@@ -51,7 +51,7 @@ test.before(async () => {
   env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
     VODIA_ADMIN_PROFILE: "full", VODIA_ENABLE_DESTRUCTIVE: "true",
     VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
-    VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
+    VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_AUDIT_LOG: join(dir, "audit.jsonl"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
   admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
@@ -246,4 +246,25 @@ test("a batch plan id given to apply_vodia_change says which tool to use", async
   assert.match(batch.text, /apply_account_batch/);
   const wrong = await call("apply_vodia_change", { change_id: batch.data.changeId, confirmation: batch.data.requiredConfirmation });
   assert.match(wrong.text, /apply_account_batch/); assert.doesNotMatch(wrong.text, /NOT DONE YET/);
+});
+
+test("get_change_history follows a bulk delete from plan to approval to the PBX, by its change_id", async () => {
+  await web("/permissions", { name: "deletes", on: true, proof: { password: PASSWORD } });
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2049-2050", reason: "audit trail" });
+  assert.equal(made.bad, false, made.text);
+  const change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
+  await call("apply_delete_accounts", change);
+  const item = (await waiting()).find((row) => /2 accounts/.test(row.view.title));
+  await approve(item);
+  const done = await call("apply_delete_accounts", change);
+  assert.equal(done.bad, false, done.text);
+  const history = (await call("get_change_history", { change_id: made.data.changeId })).data;
+  assert.equal(history.found, true);
+  assert.equal(history.source, "audit log file");
+  assert.ok(history.planned);
+  assert.equal(history.approval.asked, true); assert.equal(history.approval.approvedBy, "owner@example.com"); assert.ok(history.approval.used);
+  assert.equal(history.applied.tool, "accounts_deleted"); assert.equal(history.applied.result.deleted, 2);
+  const steps = history.events.map((event) => event.step);
+  for (const step of ["change_planned", "change_approval_requested", "change_approved", "change_approval_used", "accounts_deleted"]) assert.ok(steps.includes(step), step);
+  assert.equal((await call("get_change_history", { change_id: "no-such-change" })).data.found, false);
 });

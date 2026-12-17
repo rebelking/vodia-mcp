@@ -13,6 +13,7 @@
 - `get_connector_info` now reports the approval settings as the connector really uses them: for everyday changes and each switch, whether a change **runs now**, **asks first** or is **blocked**, and why; who changed it and when; the timer end; the admin profile; the server address and instance id; and a settings revision.
 - The setup page shows the same server id and settings revision, and now checks the server every 15 seconds and right after a switch's timer ends, so it no longer shows a switch as on after its timer turned it off.
 - The settings revision changes on every change, a timer ending included.
+- New read tool `get_change_history`: give it a change_id and it shows when the change was planned, whether a person was asked and who approved it, when it was applied and the result. Every plan now writes a `change_planned` line, and every approval step (asked, approved, denied, used, or not asked) carries the change_id. The PBX's own audit logs never had these IDs, which is why Test 10 found nothing there.
 
 ## 1.1.0
 

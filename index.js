@@ -916,6 +916,7 @@ async function planCreateTenantWithDns({ actor, tenant, countryCode, displayName
   const requiredConfirmation = `APPROVE CREATE ${normalizedTenant} COUNTRY ${normalizedCountryCode} NAME ${normalizedDisplayName}`;
   const finalComment = String(comment || `Vodia tenant ${normalizedTenant}`).trim().slice(0, 500);
 
+  audit("change_planned", { change_id: changeId, actor: String(actor || "unknown"), tool: "plan_create_tenant_with_dns" });
   tenantDnsBundlePlans.set(changeId, {
     changeId,
     actor: String(actor || "unknown"),
@@ -1273,6 +1274,7 @@ async function planCloudflareCreateDnsRecord({ actor, name, ipv4, ttl = 1, proxi
   const dnsOnly = !Boolean(proxied);
   const requiredConfirmation = `CREATE CLOUDFLARE A ${fqdn} ${address} ${dnsOnly ? "DNS-ONLY" : "PROXIED"}`;
 
+  audit("change_planned", { change_id: changeId, actor: String(actor || "unknown"), tool: "cloudflare_plan_create_dns_record" });
   cloudflareDnsCreatePlans.set(changeId, {
     changeId,
     actor: String(actor || "unknown"),
@@ -1387,6 +1389,7 @@ async function planCreateTenant({ actor, tenant, countryCode, displayName, reaso
   const changeId = `tenant-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
   const expiresAt = new Date(Date.now() + TENANT_CREATE_PLAN_TTL_MS);
   const requiredConfirmation = `CREATE VODIA TENANT ${normalized} COUNTRY ${normalizedCountryCode} NAME ${normalizedDisplayName}${withoutDns ? " WITHOUT DNS" : ""}`;
+  audit("change_planned", { change_id: changeId, actor: String(actor || "unknown"), tool: "plan_create_tenant" });
   tenantCreatePlans.set(changeId, {
     withoutDns,
     changeId,
@@ -2861,7 +2864,7 @@ registerPbXReadTool(
   "get_system_audit_log",
   {
     title: "Get PBX administrator change log",
-    description: "Read paginated system administrator changes. Unavailable in tenant-restricted mode.",
+    description: "Read paginated system administrator changes. Unavailable in tenant-restricted mode. This is the PBX's own log; it does not contain MCP change IDs. To follow a change made through this connector, use get_change_history.",
     inputSchema: {
       page: z.number().int().min(1).default(1),
       size: z.number().int().min(1).max(500).default(100),
@@ -3092,7 +3095,7 @@ registerPbXReadTool(
   "get_tenant_audit_log",
   {
     title: "Get tenant administrator change log",
-    description: "Read paginated administrator changes for one allowed tenant.",
+    description: "Read paginated administrator changes for one allowed tenant. This is the PBX's own log; it does not contain MCP change IDs. To follow a change made through this connector, use get_change_history.",
     inputSchema: {
       domain: z.string().min(1),
       page: z.number().int().min(1).default(1),
@@ -6175,6 +6178,62 @@ server.registerTool(
       );
     } catch (error) {
       return failure(error, "workflow preparation");
+    }
+  }
+);
+
+// Follows one change through this server's own log: planned, approval asked, approved by whom,
+// applied, and what the PBX said. The PBX's own audit log does not know these IDs.
+function changeHistory(changeId) {
+  const id = String(changeId || "").trim();
+  let lines = [];
+  let source = "memory";
+  if (AUDIT_LOG_PATH && existsSync(AUDIT_LOG_PATH)) {
+    const size = fs.statSync(AUDIT_LOG_PATH).size, from = Math.max(0, size - 32 * 1024 * 1024);
+    const fd = fs.openSync(AUDIT_LOG_PATH, "r");
+    try { const buffer = Buffer.alloc(size - from); fs.readSync(fd, buffer, 0, buffer.length, from); lines = buffer.toString("utf8").split("\n").slice(from ? 1 : 0); } finally { fs.closeSync(fd); }
+    source = from ? "audit log file (last 32 MB)" : "audit log file";
+  }
+  const events = lines.length ? lines.filter((line) => line.includes(id)).map((line) => { try { return JSON.parse(line); } catch { return null; } }).filter(Boolean)
+    : [...recentActivity].reverse();
+  const mine = events.filter((event) => String(event.details?.change_id ?? "") === id);
+  const requests = new Set(mine.map((event) => event.details?.request_id).filter(Boolean));
+  if (lines.length && requests.size) for (const line of lines) if ([...requests].some((rid) => line.includes(rid)) && !line.includes(id)) { try { mine.push(JSON.parse(line)); } catch {} }
+  mine.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+  const has = (tool) => mine.find((event) => event.tool === tool);
+  const approvedEvent = has("change_approved");
+  const applied = mine.find((event) => /^(vodia_change_applied|accounts_deleted|account_batch_applied|tenant_.*applied|.*_applied)$/.test(event.tool));
+  return {
+    changeId: id,
+    source,
+    found: mine.length > 0,
+    planned: has("change_planned")?.timestamp || null,
+    approval: has("change_done_without_asking") ? { asked: false, why: "Not asked: the setup page allows this kind of change without a link.", at: has("change_done_without_asking").timestamp }
+      : approvedEvent ? { asked: true, approvedBy: approvedEvent.details?.person || approvedEvent.details?.actor || null, at: approvedEvent.timestamp, used: has("change_approval_used")?.timestamp || null }
+      : has("change_denied") ? { asked: true, denied: true, at: has("change_denied").timestamp }
+      : has("change_approval_requested") ? { asked: true, waiting: true, at: has("change_approval_requested").timestamp } : null,
+    applied: applied ? { at: applied.timestamp, tool: applied.tool, result: applied.details } : null,
+    events: mine.map((event) => ({ at: event.timestamp, step: event.tool, details: event.details })),
+    ...(source === "memory" ? { note: "VODIA_AUDIT_LOG is not set, so only the last 100 events kept in memory were searched." } : {}),
+  };
+}
+
+server.registerTool(
+  "get_change_history",
+  {
+    title: "Get the history of one change",
+    description: "Follow one change by its change_id (from any plan tool) through this server's own audit log: when it was planned, whether a person was asked and who approved it, when it was applied, and the result. Use this, not get_system_audit_log or get_tenant_audit_log: those are the PBX's logs and do not contain change IDs.",
+    inputSchema: { change_id: z.string().min(4).max(200) },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  async ({ change_id }) => {
+    scopedAudit("get_change_history", { looked_up: change_id });
+    try {
+      const data = changeHistory(change_id);
+      return scopedSuccess(data, { found: data.found }, data.found ? "Change history found." : "No log lines for that change_id. Check the ID, and that the AI app is connected to the server that made the change.");
+    } catch (error) {
+      return failure(error);
     }
   }
 );
