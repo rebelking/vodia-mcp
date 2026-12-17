@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted } from "./redact.js";
-import { approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
+import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
@@ -689,7 +689,7 @@ function fieldCheckMessage(check) {
   const parts = [];
   if (check.notApplied.length) parts.push(`These fields did not take: ${check.notApplied.map((row) => row.field).join(", ")}.`);
   if (check.cannotCheck.length) parts.push(`Could not check: ${check.cannotCheck.map((row) => row.field).join(", ")}.`);
-  return parts.length ? ` ${parts.join(" ")}` : ` All ${check.checked} fields were checked and took.`;
+  return parts.length ? ` ${parts.join(" ")}` : ` ${check.checked === 1 ? "The 1 field was" : `All ${check.checked} fields were`} checked afterwards and kept.`;
 }
 
 function planHash(plan) {
@@ -2635,7 +2635,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.accountGone === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but account ${plan.pathParams.ext} is still there. Do not report this as deleted.`), "write");
       }
-      const done = success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : appliedCheckNote(plan, verification)}`);
+      const done = success(data, { requestHash: plan.requestHash }, `${approvalInfo()?.asked === false ? "Vodia change applied without asking (the setup page lets this kind of change run without a link)." : "Approved Vodia change applied."}${fieldCheck ? fieldCheckMessage(fieldCheck) : appliedCheckNote(plan, verification)}`);
       return withReceipt(done, singleChangeReceipt({ plan, change_id, verification, fieldCheck, operation }));
     } catch (error) { return failure(error, "write"); }
   });

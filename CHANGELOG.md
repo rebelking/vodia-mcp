@@ -2,6 +2,8 @@
 
 ## Unreleased (security-1.1.0)
 
+- A change that ran without asking no longer starts its answer with "Approved Vodia change applied". It says it was applied without asking, like the confirmation does. "All 1 fields" now reads "The 1 field".
+
 - **Confirmation card.** Every change that goes through `apply_vodia_change`, `apply_account_batch` or `apply_delete_accounts` now ends with a confirmation of what was changed, whatever the "Ask me" boxes are set to. It lists each item with before and after, whether the PBX kept it (checked afterwards), who approved it or that nobody was asked, the reason and the change ID. AI apps that draw cards show it as a card (colored green, amber or red); others get the same words in the answer, with an instruction to tell the administrator. Tenant, DNS and AWS changes keep their own approval cards for now.
 - After a delete or create that was checked on the PBX, the answer now says so ("Checked afterwards: account 7700 no longer exists") instead of "could not be read back".
 - Field catalog fixed against a real PBX read: `last_name` and `email` do not exist (the PBX uses `display_name` for the last name and `email_address`), so `find_setting_field` now points to the real names.

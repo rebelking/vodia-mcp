@@ -140,6 +140,7 @@ test("'don't ask me' needs proof, and then everyday changes run without a link",
   assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /NOT DONE YET/);
   // The administrator still gets the confirmation, and it says nobody was asked.
   assert.equal(done.data.receipt.approval.asked, false);
+  assert.doesNotMatch(done.text, /Approved Vodia change applied/); assert.match(done.text, /applied without asking/);
   assert.equal(done.data.receipt.tenant, "one.example.com");
   assert.ok(done.data.receipt.rows.length >= 1 && done.data.receipt.headline);
   assert.match(done.text, /CONFIRMATION FOR THE ADMINISTRATOR/); assert.match(done.text, /Done without asking/);

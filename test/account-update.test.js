@@ -73,7 +73,7 @@ test("an operator can change a name, and the result is checked field by field", 
   assert.equal(made.bad, false, made.text); assert.equal(made.data.risk, "write");
   const done = await applyApproved(made);
   assert.equal(done.bad, false, done.text);
-  assert.equal(done.data.fieldCheck.allApplied, true); assert.match(done.text, /All 3 fields were checked and took/);
+  assert.equal(done.data.fieldCheck.allApplied, true); assert.match(done.text, /All 3 fields were checked afterwards and kept/);
   assert.equal(ext.first_name, "Salem");
 });
 
