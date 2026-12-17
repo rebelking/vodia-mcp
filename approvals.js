@@ -29,17 +29,41 @@ export const useApprovalDesk = (next) => { desk = next; };
 
 import { randomBytes as instanceBytes } from "node:crypto";
 const INSTANCE = { id: instanceBytes(4).toString("hex"), startedAt: new Date().toISOString(), pid: process.pid };
-// What the connector is really using right now, so a person can compare it with the setup page.
+const when = (ms) => (ms ? new Date(ms).toISOString() : null);
+// What one kind of change does right now: "runs now", "asks first" or "blocked", and why.
+function outcome({ changesOn, on, allowedByProfile, ask }) {
+  if (!changesOn) return { result: "blocked", why: "Changes are turned off on the setup page." };
+  if (allowedByProfile === false) return { result: "blocked", why: "VODIA_ADMIN_PROFILE in the server settings does not allow it." };
+  if (on === false) return { result: "blocked", why: "This switch is off on the setup page." };
+  return ask ? { result: "asks first", why: "A person approves each change on the approval page." } : { result: "runs now", why: "\"Ask me before each change\" is unchecked, so it runs without a link and is logged." };
+}
+// What the connector is really using right now, read fresh from the same database the setup
+// page writes to. The setup page shows the same serverInstance.id and settingsRevision, so a
+// person can tell "a different server or an old copy" apart from "the switch did not work".
 export function approvalSnapshot() {
-  if (!desk?.permission) return { available: false, serverInstance: INSTANCE, note: "No setup page is attached to this server, so the env file decides." };
-  const ask = (name) => !desk.noAsk(name);
+  const server = { ...INSTANCE, address: String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "") || null };
+  if (!desk?.permission) return { available: false, serverInstance: server, readAt: new Date().toISOString(), note: "No setup page is attached to this server, so the env file decides." };
+  const changesOn = desk.changesOn(), meta = desk.meta();
+  const ask = !desk.noAsk("changes");
+  const switches = Object.fromEntries(Object.keys(PERMISSIONS).map((name) => {
+    const state = desk.permission(name), allowedByProfile = profileAllows(name), asks = state.on ? !desk.noAsk(name) : null;
+    return [name, { title: PERMISSIONS[name].title, on: state.on, until: when(state.until), askBeforeEachChange: asks, changedAt: when(state.changedAt), changedBy: desk.whoIs(state.changedBy),
+      allowedByProfile, ...outcome({ changesOn, on: state.on, allowedByProfile, ask: asks }) }];
+  }));
   return {
     available: true,
-    serverInstance: INSTANCE,
-    changesOn: desk.changesOn(),
-    askBeforeEverydayChanges: ask("changes"),
-    askBeforeEachChange: Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, desk.permission(name).on ? ask(name) : null])),
-    settingsRevision: desk.revision?.() ?? null,
+    serverInstance: server,
+    readAt: new Date().toISOString(),
+    settingsRevision: desk.revision(),
+    adminProfile: profile(),
+    changes: { on: changesOn, changedAt: when(meta.changes?.changed_at), changedBy: desk.whoIs(meta.changes?.changed_by) },
+    everydayChanges: { askBeforeEachChange: changesOn ? ask : null, changedAt: when(meta.ask?.changed_at), changedBy: desk.whoIs(meta.ask?.changed_by), ...outcome({ changesOn, ask }) },
+    switches,
+    alwaysAsks: ["Creating tenants", "DNS changes", "AWS changes"],
+    // Kept for apps that read the 1.1.0 names.
+    changesOn,
+    askBeforeEverydayChanges: ask,
+    askBeforeEachChange: Object.fromEntries(Object.entries(switches).map(([name, item]) => [name, item.askBeforeEachChange])),
   };
 }
 
@@ -159,7 +183,7 @@ export function permissionState(name) {
 const SWITCH_NAMES = Object.fromEntries(Object.entries(PERMISSIONS).map(([key, value]) => [key, value.title]));
 
 // --- The desk: requests waiting for a person, kept in memory, and the off switch, kept on disk. ---
-export function createApprovalDesk({ db, audit, publicBase, seedPermissions = false }) {
+export function createApprovalDesk({ db, audit, publicBase, seedPermissions = false, whoIs = (by) => by || null }) {
   db.exec("CREATE TABLE IF NOT EXISTS mcp_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL, changed_at INTEGER NOT NULL, changed_by TEXT NOT NULL)");
   // First start with switches: take the starting state from the env file, once.
   if (seedPermissions) for (const [name, item] of Object.entries(PERMISSIONS)) {
@@ -215,7 +239,10 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     permissions: () => Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, permission(name)])),
     noAsk,
     mustAsk,
-    revision() { const row = db.prepare("SELECT MAX(changed_at) AS at, COUNT(*) AS n FROM mcp_settings").get(); return `${row.n}:${row.at}`; },
+    // Changes whenever any setting changes, a timer running out included. Same value on the setup page.
+    revision() { Object.keys(PERMISSIONS).forEach(permission); return sha(JSON.stringify(db.prepare("SELECT name,value,changed_at FROM mcp_settings ORDER BY name").all())).slice(0, 12); },
+    meta: () => ({ changes: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='changes'").get(), ask: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='ask:changes'").get() }),
+    whoIs: (by) => (by ? whoIs(by) : null),
     setNoAsk(name, value, by) {
       if (name === "changes") {
         db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(value ? "no" : "yes", Date.now(), by);
