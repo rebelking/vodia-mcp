@@ -5,7 +5,7 @@
 Security update. No AI app can change the PBX by itself any more.
 
 - The setup page shows the server id and settings revision under the switches, the same two values `get_connector_info` reports.
-- `plan_create_account` refuses a list when one number already exists (the PBX can reject the whole list), with `skip_existing` to leave those out. A create that leaves any requested account missing is reported as a failure.
+- The PBX makes one account per add request and reads the text as the name, so a list or range used to create one wrongly named account. `plan_account_batch` now creates each number of a range or list on its own, and `plan_create_account` refuses a list and points to the batch. A create that leaves a requested account missing is reported as a failure.
 - `get_connector_info` shows the effective approval settings, a settings revision and a server instance id, so the setup page and the connector can be compared.
 - Account ranges like 7300-7302 are sent to the PBX as a plain list, and a create that leaves none of the accounts on the PBX is reported as a failure, not a success.
 - Typos in setting names suggest the closest real name (mb_pinn → mb_pin).

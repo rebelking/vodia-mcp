@@ -174,17 +174,12 @@ test("get_connector_info follows the setup page: off shows off, a timer shows it
   assert.equal((await flip("deletes", true)).ok, true);
 });
 
-test("a range of new accounts is sent to the PBX as a plain list", async () => {
-  const made = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7400-7402", reason: "range test" });
-  assert.equal(made.bad, false, made.text);
-  assert.match(JSON.stringify(made.data), /7400,7401,7402/); assert.doesNotMatch(JSON.stringify(made.data.body || {}), /7400-7402/);
-});
-
-test("a range that includes a number already taken is not sent to the PBX", async () => {
-  const taken = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "3000-3001", reason: "overlap test" });
-  assert.ok(taken.bad); assert.match(taken.text, /already exist: 3000/);
-  const skipped = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "3000-3001", reason: "overlap test", skip_existing: true });
-  assert.equal(skipped.bad, false, skipped.text); assert.match(JSON.stringify(skipped.data), /"account_ext":"3001"/);
+test("a list of new accounts is refused in the single create and split in the batch", async () => {
+  const one = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7400-7402", reason: "range test" });
+  assert.ok(one.bad); assert.match(one.text, /one account per request/);
+  const batch = await call("plan_account_batch", { domain: "one.example.com", reason: "range test", operations: [{ action: "create", type: "extensions", accounts: "7400-7402" }] });
+  assert.equal(batch.bad, false, batch.text);
+  assert.deepEqual(batch.data.operations.map((op) => op.accounts), ["7400", "7401", "7402"]);
 });
 
 test("get_connector_info shows the effective approval settings", async () => {

@@ -148,13 +148,13 @@ test("an approved batch reaches the PBX, and only after a person approves it", a
   await approve((await waiting())[0]);
   const done = await call("apply_account_batch", change);
   assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /Unknown Vodia read operation/);
-  assert.equal(writes.length, before + 2);
-  assert.match(writes[before].url, /\/rest\/domain\/one\.example\.com\/addacc$/); assert.match(writes[before].body, /"account_ext":"7000,7999"/);
+  assert.equal(writes.length, before + 3);
+  assert.match(writes[before].url, /\/rest\/domain\/one\.example\.com\/addacc$/); assert.match(writes[before].body, /"account_ext":"7000"/); assert.match(writes[before + 1].body, /"account_ext":"7999"/);
   // Each new account is read back: 7000 is there, 7999 is reported as missing.
   assert.deepEqual(done.data.data.notFoundAfterCreate, ["7999"]);
-  assert.deepEqual(done.data.data.results[0].verification.accounts.map((row) => [row.account, row.exists]), [["7000", true], ["7999", false]]);
-  assert.match(writes[before + 1].body, /Salem/);
-  assert.ok((await call("apply_account_batch", change)).bad); assert.equal(writes.length, before + 2);
+  assert.deepEqual(done.data.data.results.slice(0, 2).map((row) => row.verification.accounts.map((r) => [r.account, r.exists])), [[["7000", true]], [["7999", false]]]);
+  assert.match(writes[before + 2].body, /Salem/);
+  assert.ok((await call("apply_account_batch", change)).bad); assert.equal(writes.length, before + 3);
 });
 test("a single account create is read back after it is applied", async () => {
   for (const item of await waiting()) await web("/approvals/decide", { id: item.id, seal: item.seal, yes: false });

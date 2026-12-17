@@ -784,7 +784,7 @@ function normalizeAccountBatchOperations(operations) {
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > 500) {
     throw new Error("operations must contain 1-500 batch items.");
   }
-  return operations.map((item, index) => {
+  return operations.flatMap((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) throw new Error(`operations[${index}] must be an object.`);
     const action = String(item.action || "").trim().toLowerCase();
     if (!['create','update'].includes(action)) throw new Error(`operations[${index}].action must be create or update.`);
@@ -793,7 +793,8 @@ function normalizeAccountBatchOperations(operations) {
       const accounts = String(item.accounts || "").trim();
       if (!type || !/^[A-Za-z0-9_.-]+$/.test(type)) throw new Error(`operations[${index}].type is invalid.`);
       if (!accounts || !/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error(`operations[${index}].accounts contains unsupported characters.`);
-      return { action, type, accounts: expandAccountRanges(accounts) };
+      // The PBX makes one account per request and takes the text as the name, so each number is its own create.
+      return expandAccountRanges(accounts).split(",").filter(Boolean).map((number) => ({ action, type, accounts: number }));
     }
     const account = String(item.account || "").trim();
     const changes = item.changes;
@@ -1543,29 +1544,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("plan_create_account", {
     title: "Plan account creation",
     description: "Plan creation of one or more extensions, auto attendants, conferences, hunt groups, queues, service flags, IVR nodes, calling cards, park orbits, paging accounts, or CO lines.",
-    inputSchema: { domain: z.string().min(1), type: z.enum(accountTypes), accounts: z.string().min(1).max(512), reason: z.string().min(3).max(500), skip_existing: z.boolean().optional().describe("Leave out numbers that already exist instead of refusing the plan") },
+    inputSchema: { domain: z.string().min(1), type: z.enum(accountTypes), accounts: z.string().min(1).max(512), reason: z.string().min(3).max(500) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, type, accounts, reason, skip_existing }) => {
+  }, async ({ domain, type, accounts, reason }) => {
     audit("plan_create_account", { actor, domain, type, accounts, reason });
     try {
       if (!/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
       accounts = expandAccountRanges(accounts);
-      // The PBX can refuse a whole list when one number is already taken, so look first.
-      const wanted = accounts.split(",").filter(Boolean);
-      if (wanted.length > 1 && wanted.length <= 50) {
-        const taken = [];
-        for (const number of wanted) {
-          try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: number } }); taken.push(number); }
-          catch (error) { if (!/HTTP 404/.test(String(error?.message || error))) break; }
-        }
-        if (taken.length) {
-          if (!skip_existing) throw new Error(`These accounts already exist: ${taken.join(", ")}. Nothing was planned. Leave them out, or set skip_existing to true.`);
-          const left = wanted.filter((number) => !taken.includes(number));
-          if (!left.length) throw new Error("All of these accounts already exist. Nothing was planned.");
-          accounts = left.join(",");
-        }
-      }
+      if (accounts.includes(",")) throw new Error("The PBX creates one account per request, and takes a list as one odd name. Create one number here, or use plan_account_batch with a create operation (accounts like 7500-7502 works there, each number is created on its own).");
       const body = type === "extensions" ? { type, account_ext: accounts } : { type, account: accounts };
       const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation, preimageOverride: NEW_ACCOUNT_PREIMAGE });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account creation planned. Review the account type and every requested identifier.");
