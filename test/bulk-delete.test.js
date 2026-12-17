@@ -127,7 +127,7 @@ test("a single delete: wrong confirmation is refused, a used change id cannot ru
   // Replay: approve, run, run again.
   const right = { change_id: one.data.changeId, confirmation: one.data.confirmationRequired };
   const first = await call("apply_vodia_change", right);
-  if (/NOT DONE YET/.test(first.text)) await approve((await waiting())[0]);
+  assert.match(first.text, /NOT DONE YET/, first.text); await approve((await waiting())[0]);
   const before = deletes.length;
   const done = await call("apply_vodia_change", right);
   assert.equal(done.bad, false, done.text); assert.equal(done.data.verification.accountGone, true);
@@ -141,4 +141,13 @@ test("a single delete: wrong confirmation is refused, a used change id cannot ru
   if (/NOT DONE YET/.test(swapFirst.text)) await approve((await waiting())[0]);
   const swapped = await call("apply_vodia_change", swapChange);
   assert.ok(swapped.bad); assert.match(swapped.text, /different account/); assert.ok(accounts.has("4100"));
+});
+
+test("Ask-me for Deletes still asks when everyday changes are set to not ask", async () => {
+  assert.equal((await web("/no-ask", { name: "changes", noAsk: true, proof: { password: PASSWORD } })).ok, true);
+  accounts.set("4200", { alias: ["4200"], first_name: "Ask", display_name: "Me" });
+  const made = await call("plan_delete_account", { domain: "one.example.com", account: "4200", reason: "ask test" });
+  const first = await call("apply_vodia_change", { change_id: made.data.changeId, confirmation: made.data.confirmationRequired });
+  assert.match(first.text, /NOT DONE YET/, first.text); assert.ok(accounts.has("4200"));
+  await web("/no-ask", { name: "changes", noAsk: false });
 });
