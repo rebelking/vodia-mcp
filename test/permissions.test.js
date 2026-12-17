@@ -187,3 +187,47 @@ test("get_connector_info shows the effective approval settings", async () => {
   assert.equal(info.available, true); assert.equal(typeof info.askBeforeEverydayChanges, "boolean");
   assert.ok(info.serverInstance.id); assert.ok(info.settingsRevision);
 });
+
+test("connector info and the setup page agree, switch by switch, and a timer ending shows up on both", async () => {
+  const pageBefore = (await web("/state")).server;
+  const before = (await call("get_connector_info", {})).data.admin.approvals;
+  assert.equal(pageBefore.serverInstance.id, before.serverInstance.id);
+  assert.equal(pageBefore.settingsRevision, before.settingsRevision);
+  assert.equal(before.serverInstance.address, base);
+  for (const name of ["sensitive", "deletes", "bigdeletes", "system"]) {
+    const item = before.switches[name];
+    assert.ok(["runs now", "asks first", "blocked"].includes(item.result), name);
+    assert.ok(item.why);
+    assert.equal(item.allowedByProfile, true);
+  }
+  assert.ok(before.changes.changedBy);
+  assert.equal(before.everydayChanges.result === "blocked", !before.changes.on);
+
+  // Off by a person: both sides change revision and say who did it.
+  await web("/permissions", { name: "deletes", on: false });
+  const off = (await call("get_connector_info", {})).data.admin.approvals;
+  assert.notEqual(off.settingsRevision, before.settingsRevision);
+  assert.equal(off.switches.deletes.on, false);
+  assert.equal(off.switches.deletes.result, "blocked");
+  assert.equal(off.switches.deletes.changedBy, "owner@example.com");
+  assert.equal((await web("/state")).server.settingsRevision, off.settingsRevision);
+
+  // On with a timer, then the timer ends (moved back on disk): the connector sees it off at once.
+  await web("/permissions", { name: "deletes", on: true, minutes: 15, proof: { password: PASSWORD } });
+  const on = (await call("get_connector_info", {})).data.admin.approvals;
+  assert.equal(on.switches.deletes.on, true); assert.ok(on.switches.deletes.until);
+  assert.equal(on.switches.deletes.result, "asks first");
+  const { DatabaseSync } = await import("node:sqlite").catch(() => ({}));
+  if (DatabaseSync) {
+    const db = new DatabaseSync(env.DB_PATH);
+    db.prepare("UPDATE mcp_settings SET value=? WHERE name='perm:deletes'").run(JSON.stringify({ on: true, until: Date.now() - 1000 }));
+    db.close();
+    const ended = (await call("get_connector_info", {})).data.admin.approvals;
+    assert.equal(ended.switches.deletes.on, false);
+    assert.equal(ended.switches.deletes.changedBy, "the timer");
+    assert.equal((await web("/state")).server.settingsRevision, ended.settingsRevision);
+    const plan = await call("plan_delete_account", { domain: "one.example.com", account: "3000", reason: "timer check" });
+    assert.equal(plan.bad, true); assert.match(plan.text, /Deletes/);
+  }
+  await web("/permissions", { name: "deletes", on: true, proof: { password: PASSWORD } });
+});

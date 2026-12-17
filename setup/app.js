@@ -190,8 +190,29 @@ function peopleList(state, refresh, showLink) {
   const invites = state.invites.map((invite) => h("li", {}, h("span", { className: "who" }, invite.email), h("span", { className: "role" }, "Invited"), act("Cancel invite", `/invites/${invite.id}/cancel`, {})));
   return h("div", { className: "stack" }, spot, h("ul", { className: "people" }, rows, invites));
 }
+// The page checks the server every 15 seconds, and right after a switch's timer ends, so what it
+// shows is what AI apps get. It redraws only when a setting or the waiting list changed, and never
+// while someone is typing or an invite link is on screen.
+let watch = null;
+function watchSettings(state, link) {
+  clearTimeout(watch);
+  if (!state.server?.settingsRevision) return;
+  const ends = (state.permissions || []).filter((item) => item.on && item.until).map((item) => item.until - Date.now() + 1500);
+  const check = async () => {
+    const busy = document.hidden || link || document.activeElement?.matches?.("input, select, textarea") || document.querySelector("button[disabled][aria-busy], .busy");
+    if (!busy) {
+      try {
+        const next = await api("/state");
+        if (next.server?.settingsRevision !== state.server.settingsRevision || next.waiting !== state.waiting || next.changes !== state.changes) return setupPage(next);
+      } catch {}
+    }
+    watch = setTimeout(check, 15000);
+  };
+  watch = setTimeout(check, Math.max(1000, Math.min(15000, ...ends)));
+}
 function setupPage(state, link) {
   signedIn(state);
+  watchSettings(state, link);
   const { pbx } = state, ready = pbx.ok, refresh = async () => setupPage(await api("/state"));
   const showLink = async (result) => setupPage(await api("/state"), result);
   let pbxCard;
@@ -261,7 +282,7 @@ function permissionsCard(state, refresh) {
   return section("\u26BF", "", "What AI apps may do", "Each kind of risky change has its own switch. While a switch is on, you choose whether you\u2019re asked before each change.", null,
     h("ul", { className: "perms" }, rows),
     note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."),
-    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. The AI app\u2019s connector info shows the same two values.`));
+    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`));
 }
 // Where a person approves or denies what an AI app asked for.
 let approvalTimer = 0;

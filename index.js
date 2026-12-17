@@ -6183,7 +6183,7 @@ server.registerTool(
   "get_connector_info",
   {
     title: "Get Vodia connector information",
-    description: "Show connector version, API catalog coverage and enforced safety limits.",
+    description: "Show connector version, API catalog coverage and enforced safety limits. admin.approvals shows, for everyday changes and each setup-page switch, whether a change runs now, asks first or is blocked, and why, with who changed it and when, plus serverInstance.id and settingsRevision, which the setup page also shows.",
     inputSchema: {},
     outputSchema: toolOutputSchema,
     annotations: {

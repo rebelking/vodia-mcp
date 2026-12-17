@@ -53,7 +53,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
-  const desk = createApprovalDesk({ db, audit, publicBase: base, seedPermissions: true });
+  const desk = createApprovalDesk({ db, audit, publicBase: base, seedPermissions: true, whoIs: (by) => {
+    const id = /^user:(.+)$/.exec(by || "")?.[1], person = id ? auth.listUsers().find((user) => user.id === id) : null;
+    return person ? person.email : by === "timer" ? "the timer" : by === "server" ? "the server command line" : by;
+  } });
   useApprovalDesk(desk);
 
   const attempts = new Map();
@@ -177,6 +180,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     changes: desk.changesOn(),
     permissions: permissionList(),
     noAskChanges: desk.noAsk("changes"),
+    server: approvalSnapshot(),
     waiting: desk.waiting().length,
     people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id })),
     invites: db.prepare("SELECT id,email,role FROM setup_links WHERE kind='invite' AND used_at IS NULL AND expires_at>? ORDER BY email").all(now()),
