@@ -131,6 +131,7 @@ test("a single delete: wrong confirmation is refused, a used change id cannot ru
   const before = deletes.length;
   const done = await call("apply_vodia_change", right);
   assert.equal(done.bad, false, done.text); assert.equal(done.data.verification.accountGone, true);
+  assert.match(done.text, /Checked afterwards: account \d+ no longer exists/); assert.doesNotMatch(done.text, /could not be read back/);
   assert.equal(deletes.length, before + 1);
   assert.ok((await call("apply_vodia_change", right)).bad); assert.equal(deletes.length, before + 1);
   // Swapped account: planned as one person, replaced by another with the same number.

@@ -1,6 +1,7 @@
 # Version history
 
 ## Unreleased (security-1.1.0)
+- After a delete or create that was checked on the PBX, the answer now says so ("Checked afterwards: account 7700 no longer exists") instead of "could not be read back".
 - Field catalog fixed against a real PBX read: `last_name` and `email` do not exist (the PBX uses `display_name` for the last name and `email_address`), so `find_setting_field` now points to the real names.
 - `last_name` now writes to `display_name`, which is where this PBX keeps the last name (it has no `last_name` setting and never returns one). Two different values for the two fields are refused. This also removes the "could not check last_name" warning.
 

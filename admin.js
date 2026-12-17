@@ -790,6 +790,12 @@ function lastNameAsDisplayName(changes) {
   }
   return { ...rest, display_name: String(last_name).trim() || rest.display_name || "" };
 }
+// What to say after an apply when there is no field-by-field check: say what was verified.
+function appliedCheckNote(plan, verification) {
+  if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.available && verification.accountGone === true) return ` Checked afterwards: account ${plan.pathParams.ext} no longer exists.`;
+  if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.accounts) && !(verification.missing || []).length) return ` Checked afterwards: ${verification.accounts.map((row) => row.account).join(", ")} exist.`;
+  return " The result could not be read back to check it.";
+}
 function normalizeAccountBatchOperations(operations) {
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > 500) {
     throw new Error("operations must contain 1-500 batch items.");
@@ -2559,7 +2565,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.accountGone === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but account ${plan.pathParams.ext} is still there. Do not report this as deleted.`), "write");
       }
-      return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : " The result could not be read back to check it."}`);
+      return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : appliedCheckNote(plan, verification)}`);
     } catch (error) { return failure(error, "write"); }
   });
 
