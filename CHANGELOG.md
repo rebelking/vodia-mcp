@@ -1,6 +1,7 @@
 # Version history
 
 ## Unreleased (security-1.1.0)
+- `last_name` now writes to `display_name`, which is where this PBX keeps the last name (it has no `last_name` setting and never returns one). Two different values for the two fields are refused. This also removes the "could not check last_name" warning.
 
 - Giving a batch or bulk delete plan id to `apply_vodia_change` now says which apply tool to use, without asking a person to approve it. The batch plan answer names `apply_account_batch`.
 - Changing a switch's "Ask me" box no longer rewrites its "Turned on at" time and name, so the line and the timer always agree.

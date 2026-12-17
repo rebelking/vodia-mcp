@@ -780,6 +780,16 @@ function publicPlan(plan, redactSensitive) {
 const ACCOUNT_BATCH_PLAN_TTL_MS = 15 * 60 * 1000;
 const accountBatchPlans = keepPlans(new Map());
 
+// This PBX has no last_name setting: the page's "Last name" is stored in display_name
+// (extension 2011 reads first_name John, display_name Smith). Accept last_name and write it there.
+function lastNameAsDisplayName(changes) {
+  if (!changes || typeof changes !== "object" || Array.isArray(changes) || !Object.hasOwn(changes, "last_name")) return changes;
+  const { last_name, ...rest } = changes;
+  if (typeof rest.display_name === "string" && rest.display_name.trim() && String(last_name).trim() && rest.display_name.trim() !== String(last_name).trim()) {
+    throw new Error("last_name and display_name are the same setting on this PBX (the last name is stored in display_name). Give one value, not two different ones.");
+  }
+  return { ...rest, display_name: String(last_name).trim() || rest.display_name || "" };
+}
 function normalizeAccountBatchOperations(operations) {
   if (!Array.isArray(operations) || operations.length < 1 || operations.length > 500) {
     throw new Error("operations must contain 1-500 batch items.");
@@ -802,7 +812,7 @@ function normalizeAccountBatchOperations(operations) {
     if (!changes || typeof changes !== 'object' || Array.isArray(changes) || Object.keys(changes).length < 1) {
       throw new Error(`operations[${index}].changes must be a non-empty object.`);
     }
-    return { action, account, changes };
+    return { action, account, changes: lastNameAsDisplayName(changes) };
   });
 }
 
@@ -1586,7 +1596,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (!/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
       accounts = expandAccountRanges(accounts);
       if (accounts.includes(",")) throw new Error("The PBX creates one account per request, and takes a list as one odd name. Create one number here, or use plan_account_batch with a create operation (accounts like 7500-7502 works there, each number is created on its own).");
-      const names = Object.fromEntries(Object.entries({ first_name, last_name, display_name, email_address }).filter(([, value]) => typeof value === "string" && value.trim()).map(([key, value]) => [key, value.trim()]));
+      const names = lastNameAsDisplayName(Object.fromEntries(Object.entries({ first_name, last_name, display_name, email_address }).filter(([, value]) => typeof value === "string" && value.trim()).map(([key, value]) => [key, value.trim()])));
       if (Object.keys(names).length) {
         // Create and name in one plan. Apply it with apply_account_batch; every name is read back afterwards.
         return await planAccountBatch(domain, [{ action: "create", type, accounts }, { action: "update", account: accounts, changes: names }], reason);
@@ -1662,6 +1672,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, account, changes, reason, allow_unknown_fields }) => {
     audit("plan_update_account", { actor, domain, account, changes, reason });
     try {
+      changes = lastNameAsDisplayName(changes);
       if (!allow_unknown_fields) await refuseUnknownFields(callOperation, domain, account, changes);
       changes = await resolveListFields(callOperation, domain, changes, account);
       const rating = accountChangeRisk(changes);

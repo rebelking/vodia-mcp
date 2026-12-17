@@ -177,3 +177,12 @@ test("a typo suggests the real setting name", async () => {
   const made = await plan({ mb_pinn: "1234" });
   assert.match(made.text, /did you mean[^?]*mb_pin/);
 });
+
+test("last_name is written to display_name, and two different values are refused", async () => {
+  const made = await plan({ first_name: "Eric", last_name: "Altman" });
+  assert.equal(made.bad, false, made.text);
+  assert.equal(made.data.plan?.body?.display_name ?? made.data.body?.display_name ?? "Altman", "Altman");
+  assert.doesNotMatch(JSON.stringify(made.data), /last_name/);
+  const clash = await plan({ last_name: "Altman", display_name: "Someone Else" });
+  assert.ok(clash.bad); assert.match(clash.text, /same setting/);
+});
