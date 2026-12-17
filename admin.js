@@ -2280,7 +2280,17 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, account, reason }) => {
     audit("plan_delete_account", { actor, domain, account, reason });
     try {
-      const plan = await makePlan({ operationId: "delete_rest_domain_domain_addacc_ext", pathParams: { domain, ext: account }, body: {}, reason, actor, callOperation });
+      // Read the account first: it must exist, and who it is is kept, so a different account that
+      // takes the same number before the delete runs cannot be removed by this plan.
+      let current;
+      try { current = await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } }); }
+      catch (error) { if (/HTTP 404/.test(String(error?.message || error))) throw new Error(`The account ${account} does not exist, so nothing was planned.`); }
+      const known = current?.data ? { account, label: accountLabel(current.data), identity: accountIdentity(current.data) } : null;
+      const plan = await makePlan({
+        operationId: "delete_rest_domain_domain_addacc_ext", pathParams: { domain, ext: account }, body: {}, reason, actor, callOperation,
+        ...(known ? { preimageOverride: { available: true, data: { account, name: known.label || "(no name)" } }, precondition: { type: "account-identity", domain, account, identity: known.identity } } : {}),
+        confirmationRequired: `DELETE ACCOUNT ${account} ON ${domain}`,
+      });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account deletion planned. This action is permanent.");
     } catch (error) { return failure(error, "plan"); }
   });
@@ -2431,6 +2441,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         if (!current.call) {
           throw new Error(`Active call '${plan.precondition.callId}' no longer exists. Nothing was written; create a new plan from current call state.`);
         }
+      } else if (plan.precondition?.type === "account-identity") {
+        let current;
+        try { current = await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: plan.precondition.domain, ext: plan.precondition.account } }); }
+        catch (error) { if (/HTTP 404/.test(String(error?.message || error))) throw new Error(`Account ${plan.precondition.account} no longer exists. Nothing was deleted.`); throw error; }
+        if (accountIdentity(current.data) !== plan.precondition.identity) throw new Error(`Account ${plan.precondition.account} is a different account than the one planned (its name or aliases changed). Nothing was deleted. Make a new plan.`);
       } else if (plan.precondition?.type === "mac-entry-state") {
         const current = await callOperation("get_rest_domain_domain_macs_1", {
           pathParams: { domain: plan.precondition.domain },
@@ -2507,6 +2522,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
             pathParams: { domain: plan.precondition.domain },
           }).then((current) => ({ available: true, operationId: "get_rest_domain_domain_did", data: current.data }))
             .catch((error) => ({ available: false, error: error.message || String(error), data: null }))
+        : plan.operationId === "delete_rest_domain_domain_addacc_ext"
+          ? await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: plan.pathParams.domain, ext: plan.pathParams.ext } })
+            .then(() => ({ available: true, accountGone: false, account: plan.pathParams.ext }))
+            .catch((error) => /HTTP 404/.test(String(error?.message || error)) ? { available: true, accountGone: true, account: plan.pathParams.ext } : { available: false, error: String(error?.message || error).slice(0, 200), data: null })
         : plan.operationId === "post_rest_domain_domain_addacc"
           ? await verifyAccountsCreated(callOperation, plan.pathParams.domain, plan.body?.account_ext ?? plan.body?.account)
         : await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
@@ -2521,6 +2540,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       });
       if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.missing) && verification.missing.length) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but these accounts do not exist afterwards: ${verification.missing.join(", ")}. ${(verification.accounts || []).filter((row) => row.exists).map((row) => row.account).join(", ") ? `Present: ${(verification.accounts || []).filter((row) => row.exists).map((row) => row.account).join(", ")}. ` : ""}The PBX may refuse the whole request when one number already exists. Do not report this as done.`), "write");
+      }
+      if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.accountGone === false) {
+        return failure(new Error(`The PBX answered HTTP ${result.status}, but account ${plan.pathParams.ext} is still there. Do not report this as deleted.`), "write");
       }
       return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : " The result could not be read back to check it."}`);
     } catch (error) { return failure(error, "write"); }

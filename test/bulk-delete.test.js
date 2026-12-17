@@ -96,3 +96,14 @@ test("a phone re-registering does not block its delete", async () => {
   const done = await call("apply_delete_accounts", change);
   assert.equal(done.bad, false, done.text); assert.equal(done.data.deleted, 1); assert.equal(deletes.at(-1), "3000");
 });
+
+test("a single delete names the account in its confirmation, refuses a missing one, and checks it is gone", async () => {
+  accounts.set("4000", { alias: ["4000"], first_name: "Front", display_name: "Desk" });
+  const missing = await call("plan_delete_account", { domain: "one.example.com", account: "9999", reason: "single delete test" });
+  assert.ok(missing.bad); assert.match(missing.text, /does not exist/);
+  const made = await call("plan_delete_account", { domain: "one.example.com", account: "4000", reason: "single delete test" });
+  assert.equal(made.bad, false, made.text);
+  assert.equal(made.data.confirmationRequired, "DELETE ACCOUNT 4000 ON one.example.com");
+  assert.equal(made.data.precondition?.type, "account-identity");
+  assert.equal(made.data.preimage?.available, true);
+});

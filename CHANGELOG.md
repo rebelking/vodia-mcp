@@ -2,6 +2,7 @@
 
 ## Unreleased (security-1.1.0)
 
+- `plan_delete_account` reads the account first (a missing one is refused), keeps who it is, names the account in its confirmation (`DELETE ACCOUNT 7500 ON domain`), and re-checks it right before deleting so a different account that took the number is not removed. After the delete it reads the account again and reports an error if it is still there.
 - `get_connector_info` now reports the approval settings as the connector really uses them: for everyday changes and each switch, whether a change **runs now**, **asks first** or is **blocked**, and why; who changed it and when; the timer end; the admin profile; the server address and instance id; and a settings revision.
 - The setup page shows the same server id and settings revision, and now checks the server every 15 seconds and right after a switch's timer ends, so it no longer shows a switch as on after its timer turned it off.
 - The settings revision changes on every change, a timer ending included.
