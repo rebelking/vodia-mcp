@@ -4,6 +4,9 @@
 
 Security update. No AI app can change the PBX by itself any more.
 
+- Account ranges like 7300-7302 are sent to the PBX as a plain list, and a create that leaves none of the accounts on the PBX is reported as a failure, not a success.
+- Typos in setting names suggest the closest real name (mb_pinn → mb_pin).
+- `get_connector_info` shows when and by whom each switch was last changed, plus the server time.
 - `plan_update_account` refuses setting names the PBX does not have, suggests the closest real ones, and has `allow_unknown_fields` for the rare exception.
 - `plan_delete_accounts` has a `skip_missing` option, so a range with some numbers already gone can still be planned for the ones that exist.
 - **A person approves every change** on the Vodia MCP page, with a passkey or password. Before, the AI app itself sent the confirmation, so the server could not tell if a person had agreed

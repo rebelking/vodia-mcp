@@ -793,7 +793,7 @@ function normalizeAccountBatchOperations(operations) {
       const accounts = String(item.accounts || "").trim();
       if (!type || !/^[A-Za-z0-9_.-]+$/.test(type)) throw new Error(`operations[${index}].type is invalid.`);
       if (!accounts || !/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error(`operations[${index}].accounts contains unsupported characters.`);
-      return { action, type, accounts };
+      return { action, type, accounts: expandAccountRanges(accounts) };
     }
     const account = String(item.account || "").trim();
     const changes = item.changes;
@@ -809,6 +809,22 @@ function normalizeAccountBatchOperations(operations) {
 // empty 200, so this is the only proof the accounts exist. user_settings/{ext} works for
 // every account type and returns 404 for a number that does not exist.
 const ACCOUNT_VERIFY_LIMIT = 50;
+
+// The PBX add-account call takes a comma list. A range like 7300-7302 is turned into 7300,7301,7302
+// here, so it never depends on how the PBX reads a dash.
+function expandAccountRanges(accounts) {
+  const parts = String(accounts || "").split(",").map((v) => v.trim()).filter(Boolean);
+  const out = [];
+  for (const part of parts) {
+    const range = /^(\d+)-(\d+)$/.exec(part);
+    if (range && range[1].length === range[2].length && Number(range[2]) >= Number(range[1])) {
+      if (Number(range[2]) - Number(range[1]) >= 200) throw new Error("A range can hold at most 200 accounts. Split it into smaller ranges.");
+      for (let n = Number(range[1]); n <= Number(range[2]); n += 1) out.push(String(n).padStart(range[1].length, "0"));
+    } else out.push(part);
+  }
+  return out.join(",");
+}
+
 function requestedAccounts(accounts) {
   const list = [];
   for (const part of String(accounts || "").split(",").map((v) => v.trim()).filter(Boolean)) {
@@ -1020,6 +1036,22 @@ function pickChoice(list, wanted) {
 
 // Setting names the PBX accepts that the catalogs do not list (write-only values and a few aliases).
 const WRITE_ONLY_FIELDS = new Set(["password", "passw", "mb_pin", "pin", "auth", "truecnam_password"]);
+
+// Names that are a typo away from the one given (edit distance), closest first.
+function closeFieldNames(name, candidates) {
+  const word = String(name).toLowerCase();
+  const distance = (a, b) => {
+    const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i += 1) {
+      let prev = row[0]; row[0] = i;
+      for (let j = 1; j <= b.length; j += 1) { const keep = row[j]; row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = keep; }
+    }
+    return row[b.length];
+  };
+  const limit = Math.max(2, Math.floor(word.length / 3));
+  return [...new Set(candidates)].map((field) => ({ field, d: distance(word, String(field).toLowerCase()) }))
+    .filter((row) => row.d <= limit).sort((a, b) => a.d - b.d || a.field.localeCompare(b.field)).slice(0, 3).map((row) => row.field);
+}
 async function refuseUnknownFields(callOperation, domain, account, changes) {
   const names = Object.keys(changes || {});
   const catalogNames = new Set(fieldCatalog.fields.map((entry) => entry.field));
@@ -1035,7 +1067,7 @@ async function refuseUnknownFields(callOperation, domain, account, changes) {
   }
   if (!unknown.length) return;
   const hints = unknown.map((name) => {
-    const near = findSettingFields(name.replace(/_/g, " ")).slice(0, 3).map((m) => m.field);
+    const near = closeFieldNames(name, [...catalogNames, ...WRITE_ONLY_FIELDS, ...OPERATOR_ACCOUNT_FIELDS, ...Object.keys(FIELD_LISTS), ...(own || [])]);
     return near.length ? `${name} (did you mean ${near.join(", ")}?)` : name;
   });
   throw new Error(`The PBX has no setting called: ${hints.join("; ")}. Nothing was planned. Use find_setting_field to look up the right name, or set allow_unknown_fields to true if you are sure.`);
@@ -1518,6 +1550,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     audit("plan_create_account", { actor, domain, type, accounts, reason });
     try {
       if (!/^[A-Za-z0-9*#._/-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
+      accounts = expandAccountRanges(accounts);
       const body = type === "extensions" ? { type, account_ext: accounts } : { type, account: accounts };
       const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation, preimageOverride: NEW_ACCOUNT_PREIMAGE });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account creation planned. Review the account type and every requested identifier.");
@@ -2474,6 +2507,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         change_id,
         changed_fields: changedFieldsForAudit(plan),
       });
+      if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.missing) && verification.missing.length && verification.allPresent === false && verification.missing.length === (verification.accounts || []).length) {
+        return failure(new Error(`The PBX answered HTTP ${result.status}, but these accounts do not exist afterwards: ${verification.missing.join(", ")}. Nothing was created for them. Do not report this as done.`), "write");
+      }
       return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : " The result could not be read back to check it."}`);
     } catch (error) { return failure(error, "write"); }
   });
@@ -2624,7 +2660,8 @@ export function getAdminRuntimeInfo() {
     elevatedWritesAllowed: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.operator && permissionOn("sensitive"),
     destructiveEnabled: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.full && permissionOn("deletes"),
     criticalWritesEnabled: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.full && permissionOn("system"),
-    permissions: Object.fromEntries(Object.keys(PERMISSIONS).map((name) => { const state = permissionState(name); return [name, { title: PERMISSIONS[name].title, on: state.on, until: state.until ? new Date(state.until).toISOString() : null }]; })),
+    permissions: Object.fromEntries(Object.keys(PERMISSIONS).map((name) => { const state = permissionState(name); return [name, { title: PERMISSIONS[name].title, on: state.on, until: state.until ? new Date(state.until).toISOString() : null, changedAt: state.changedAt ? new Date(state.changedAt).toISOString() : null, changedBy: state.changedBy || null }]; })),
+    serverTime: new Date().toISOString(),
     allowedWriteOperationCount: writes.filter((operation) => operationPolicy(operation).allowed).length,
     deniedWriteOperationCount: writes.filter((operation) => !operationPolicy(operation).allowed).length,
     directCallableOperationCount: apiCatalog.operations.filter((operation) => operation.callable).length,

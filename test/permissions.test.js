@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-perms-")), port = 37100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
-const PASSWORD = "a long password", deletes = [];
+const PASSWORD = "a long password", deletes = [], writes = [];
 // Accounts on the stand-in PBX. 2046-2050 have a bulk-import name; 3000 is a phone that keeps re-registering.
 const accounts = new Map([
   ...[2046, 2047, 2048, 2049, 2050].map((n) => [String(n), { alias: [String(n)], first_name: `Person ${n}\tp${n}@example.net\t+1202555${n}` }]),
@@ -21,6 +21,7 @@ const pbx = createServer((req, res) => {
     const at = new URL(req.url, "http://pbx");
     const del = /^\/rest\/domain\/one\.example\.com\/addacc\/([^/]+)$/.exec(at.pathname);
     if (req.method === "DELETE" && del) { const ext = decodeURIComponent(del[1]); deletes.push(ext); accounts.delete(ext); res.setHeader("content-type", "application/json"); return res.end("{}"); }
+    if (req.method === "POST" && /\/addacc$/.test(at.pathname)) { try { const body = JSON.parse(data); for (const n of String(body.account_ext || body.account || "").split(",")) if (/^\d+$/.test(n)) accounts.set(n, { alias: [n] }); } catch {} writes.push(data); res.setHeader("content-type", "application/json"); return res.end("{}"); }
     const read = /^\/rest\/domain\/one\.example\.com\/user_settings\/([^/]+)$/.exec(at.pathname);
     if (req.method === "GET" && read) {
       const row = accounts.get(decodeURIComponent(read[1]));
@@ -161,4 +162,20 @@ test("turning a switch off and on again brings back the asking", async () => {
   // Turning everyday changes off and on also brings back the asking.
   await web("/changes", { on: false }); await web("/changes", { on: true, proof: { password: PASSWORD } });
   assert.equal((await (await fetch(base + "/setup-api/state", { headers: { cookie } })).json()).noAskChanges, false);
+});
+
+test("get_connector_info follows the setup page: off shows off, a timer shows its end time", async () => {
+  await web("/permissions", { name: "deletes", on: false });
+  const off = (await call("get_connector_info", {})).data.admin;
+  assert.equal(off.permissions.deletes.on, false); assert.equal(off.destructiveEnabled, false);
+  assert.equal((await flip("deletes", true, { minutes: 60 })).ok, true);
+  const on = (await call("get_connector_info", {})).data.admin;
+  assert.equal(on.permissions.deletes.on, true); assert.ok(Date.parse(on.permissions.deletes.until) > Date.now() + 59 * 60_000);
+  assert.equal((await flip("deletes", true)).ok, true);
+});
+
+test("a range of new accounts is sent to the PBX as a plain list", async () => {
+  const made = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7300-7302", reason: "range test" });
+  assert.equal(made.bad, false, made.text);
+  assert.match(JSON.stringify(made.data), /7300,7301,7302/); assert.doesNotMatch(JSON.stringify(made.data.body || {}), /7300-7302/);
 });

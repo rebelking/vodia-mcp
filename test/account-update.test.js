@@ -172,3 +172,8 @@ test("a setting name the PBX does not have is refused with a suggestion", async 
   const known = await plan({ mb_pin: "4321" });
   assert.doesNotMatch(known.text, /no setting called/);
 });
+
+test("a typo suggests the real setting name", async () => {
+  const made = await plan({ mb_pinn: "1234" });
+  assert.match(made.text, /did you mean[^?]*mb_pin/);
+});
