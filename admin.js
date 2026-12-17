@@ -2300,18 +2300,20 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("plan_delete_accounts", {
     title: "Plan deletion of several accounts",
     description: `Plan permanent deletion of up to ${BULK_DELETE_LIMIT} accounts in one tenant, given as a list or range such as "2046-2100" or "7101,7102". Every account is read first; a number that does not exist stops the plan, unless skip_missing is true, which leaves missing numbers out and says which. Requires the destructive policy switch. A person approves the whole list once, then apply_delete_accounts deletes them.`,
-    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(2000), reason: z.string().min(3).max(500), skip_missing: z.boolean().optional().describe("true: leave out account numbers that do not exist instead of stopping. The answer lists the ones left out") },
+    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(2000).optional().describe("A list or range of numbers, split on commas and dashes"), exact_accounts: z.array(z.string().min(1).max(128)).max(100).optional().describe("Account names exactly as they are, never split or expanded. Use this for names that contain commas or dashes"), reason: z.string().min(3).max(500), skip_missing: z.boolean().optional().describe("true: leave out account numbers that do not exist instead of stopping. The answer lists the ones left out") },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
-  }, async ({ domain, accounts, reason, skip_missing }) => {
-    audit("plan_delete_accounts", { actor, domain, accounts, reason, skip_missing });
+  }, async ({ domain, accounts, exact_accounts, reason, skip_missing }) => {
+    audit("plan_delete_accounts", { actor, domain, accounts, exact_accounts, reason, skip_missing });
     try {
       const tenant = enforceTenant({ domain });
       const operation = operationsById.get("delete_rest_domain_domain_addacc_ext");
       const policy = operationPolicy(operation);
       if (!policy.allowed) throw new Error(`Deleting accounts is blocked by administrator policy: ${policy.reason}`);
-      if (!/^[A-Za-z0-9*#._,\s-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
-      const wanted = [...new Set(requestedAccounts(accounts))];
+      if (Boolean(accounts) === Boolean(exact_accounts?.length)) throw new Error("Give either accounts (a list or range) or exact_accounts (names used exactly as written), not both and not neither.");
+      if (accounts && !/^[A-Za-z0-9*#._,\s-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
+      if (exact_accounts?.some((name) => /[\u0000-\u001f\u007f/\\?]/.test(name) || name !== name.trim())) throw new Error("exact_accounts names cannot have control characters, slashes, question marks or spaces at the ends.");
+      const wanted = [...new Set(exact_accounts?.length ? exact_accounts : requestedAccounts(accounts))];
       if (!wanted.length) throw new Error("No accounts to delete.");
       if (wanted.length > BULK_DELETE_LIMIT) throw new Error(`At most ${BULK_DELETE_LIMIT} accounts can be deleted in one plan. Split the list.`);
       const found = [];

@@ -107,3 +107,38 @@ test("a single delete names the account in its confirmation, refuses a missing o
   assert.equal(made.data.precondition?.type, "account-identity");
   assert.equal(made.data.preimage?.available, true);
 });
+
+test("exact_accounts keeps a name with commas as one account", async () => {
+  accounts.set("7500,7501,7502", { alias: ["7500,7501,7502"], first_name: "Odd" });
+  const exact = await call("plan_delete_accounts", { domain: "one.example.com", exact_accounts: ["7500,7501,7502"], reason: "remove misnamed test account" });
+  assert.equal(exact.bad, false, exact.text);
+  assert.equal(exact.data.count, 1); assert.equal(exact.data.accounts[0].account, "7500,7501,7502");
+  const both = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "1-2", exact_accounts: ["x"], reason: "bad call" });
+  assert.ok(both.bad); assert.match(both.text, /either accounts/);
+});
+
+test("a single delete: wrong confirmation is refused, a used change id cannot run again, a swapped account is not deleted", async () => {
+  accounts.set("4100", { alias: ["4100"], first_name: "Swap", display_name: "Me" });
+  accounts.set("4101", { alias: ["4101"], first_name: "Replay", display_name: "Me" });
+  // Wrong confirmation.
+  const one = await call("plan_delete_account", { domain: "one.example.com", account: "4101", reason: "replay test" });
+  const wrong = await call("apply_vodia_change", { change_id: one.data.changeId, confirmation: "DELETE ACCOUNT 4100 ON one.example.com" });
+  assert.ok(wrong.bad); assert.match(wrong.text, /confirmation/i);
+  // Replay: approve, run, run again.
+  const right = { change_id: one.data.changeId, confirmation: one.data.confirmationRequired };
+  const first = await call("apply_vodia_change", right);
+  if (/NOT DONE YET/.test(first.text)) await approve((await waiting())[0]);
+  const before = deletes.length;
+  const done = await call("apply_vodia_change", right);
+  assert.equal(done.bad, false, done.text); assert.equal(done.data.verification.accountGone, true);
+  assert.equal(deletes.length, before + 1);
+  assert.ok((await call("apply_vodia_change", right)).bad); assert.equal(deletes.length, before + 1);
+  // Swapped account: planned as one person, replaced by another with the same number.
+  const two = await call("plan_delete_account", { domain: "one.example.com", account: "4100", reason: "swap test" });
+  accounts.set("4100", { alias: ["4100"], first_name: "Someone", display_name: "Else" });
+  const swapChange = { change_id: two.data.changeId, confirmation: two.data.confirmationRequired };
+  const swapFirst = await call("apply_vodia_change", swapChange);
+  if (/NOT DONE YET/.test(swapFirst.text)) await approve((await waiting())[0]);
+  const swapped = await call("apply_vodia_change", swapChange);
+  assert.ok(swapped.bad); assert.match(swapped.text, /different account/); assert.ok(accounts.has("4100"));
+});
