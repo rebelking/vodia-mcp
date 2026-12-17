@@ -138,6 +138,11 @@ test("'don't ask me' needs proof, and then everyday changes run without a link",
   const again = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7301", reason: "test" });
   const done = await call("apply_vodia_change", { change_id: again.data.changeId, confirmation: again.data.confirmationRequired });
   assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /NOT DONE YET/);
+  // The administrator still gets the confirmation, and it says nobody was asked.
+  assert.equal(done.data.receipt.approval.asked, false);
+  assert.equal(done.data.receipt.tenant, "one.example.com");
+  assert.ok(done.data.receipt.rows.length >= 1 && done.data.receipt.headline);
+  assert.match(done.text, /CONFIRMATION FOR THE ADMINISTRATOR/); assert.match(done.text, /Done without asking/);
 });
 
 test("risky changes still ask until their own switch says not to", async () => {
@@ -258,6 +263,14 @@ test("get_change_history follows a bulk delete from plan to approval to the PBX,
   await approve(item);
   const done = await call("apply_delete_accounts", change);
   assert.equal(done.bad, false, done.text);
+  const receipt = done.data.receipt;
+  assert.equal(receipt.title, "Deleted accounts");
+  assert.equal(receipt.tenant, "one.example.com");
+  assert.equal(receipt.changeId, made.data.changeId);
+  assert.deepEqual(receipt.rows.map((row) => row.label), ["Account 2049", "Account 2050"]);
+  assert.ok(receipt.rows.every((row) => row.after === "deleted"));
+  assert.equal(receipt.approval.asked, true); assert.equal(receipt.approval.approvedBy, "owner@example.com");
+  assert.match(done.text, /Approved by owner@example.com/); assert.match(done.text, new RegExp(made.data.changeId));
   const history = (await call("get_change_history", { change_id: made.data.changeId })).data;
   assert.equal(history.found, true);
   assert.equal(history.source, "audit log file");

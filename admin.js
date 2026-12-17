@@ -8,6 +8,7 @@ import { containsRedacted } from "./redact.js";
 import { approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
+import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import {
   approveLearnedOperation,
   disableLearnedOperation,
@@ -1144,6 +1145,58 @@ function publicAccountBatchPlan(plan, redactSensitive) {
   };
 }
 
+// The rows of the confirmation card for one planned change, read from what the PBX says afterwards.
+function singleChangeReceipt({ plan, change_id, verification, fieldCheck, operation }) {
+  const target = Object.entries(plan.pathParams || {}).filter(([key]) => key !== "domain").map(([, value]) => value).join(" ");
+  const title = String(operation?.summary || plan.operationId).replace(/^./, (c) => c.toUpperCase());
+  let rows;
+  if (plan.operationId === "delete_rest_domain_domain_addacc_ext") {
+    rows = [{ label: `Account ${plan.pathParams.ext}`, before: "existed", after: "deleted", status: verification?.accountGone === true ? "ok" : verification?.available === false ? "unchecked" : "bad", note: verification?.accountGone === true ? "Checked: it no longer exists." : undefined }];
+  } else if (plan.operationId === "post_rest_domain_domain_addacc" && Array.isArray(verification?.accounts)) {
+    rows = verification.accounts.map((row) => ({ label: `Account ${row.account}`, before: "did not exist", after: "created", status: row.exists ? "ok" : "bad", note: row.exists ? "Checked: it exists." : "It does not exist on the PBX." }));
+  } else if (plan.body && Object.keys(plan.body).length) {
+    const fields = changedFieldsForAudit(plan);
+    rows = Object.entries(fields).map(([field, { before, after }]) => {
+      const missed = fieldCheck?.notApplied?.find((row) => row.field === field);
+      const unchecked = !fieldCheck || fieldCheck.cannotCheck?.some((row) => row.field === field);
+      return { label: `${target ? `${target}: ` : ""}${friendlyField(field)}`, before, after, status: missed ? "bad" : unchecked ? "unchecked" : "ok", note: missed ? `The PBX still has: ${missed.now === undefined || missed.now === "" ? "(empty)" : missed.now}` : undefined };
+    });
+  } else {
+    rows = [{ label: `${title}${target ? ` ${target}` : ""}`, status: "unchecked", note: "The PBX accepted it. This kind of change has no read-back." }];
+  }
+  return { title, tenant: plan.tenant, changeId: change_id, reason: plan.reason, rows };
+}
+
+function batchReceipt({ plan, results }) {
+  const rows = results.map((row) => {
+    const item = plan.operations[row.index] || {};
+    const missing = row.verification?.missing?.length;
+    const missed = row.verification?.fieldCheck?.notApplied?.length;
+    const unchecked = row.success && (row.verification?.available === false || row.verification?.fieldCheck?.cannotCheck?.length);
+    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${value === "" ? "(empty)" : value}`).join(", ") : "created";
+    return {
+      label: `${item.action === "create" ? "Create" : "Update"} account ${row.target}`,
+      after,
+      status: !row.success || missing || missed ? "bad" : unchecked ? "unchecked" : "ok",
+      note: !row.success ? row.error : missing ? "It does not exist on the PBX afterwards." : missed ? `These did not take: ${row.verification.fieldCheck.notApplied.map((miss) => friendlyField(miss.field)).join(", ")}.` : undefined,
+    };
+  });
+  for (const item of plan.operations.slice(results.length)) rows.push({ label: `${item.action === "create" ? "Create" : "Update"} account ${item.action === "create" ? item.accounts : item.account}`, status: "skipped", note: "Not attempted: an earlier step failed." });
+  return { title: "Account changes", tenant: plan.domain, changeId: plan.changeId, reason: plan.reason, rows };
+}
+
+function deleteReceipt({ plan, results, notAttempted }) {
+  const rows = results.map((row) => ({
+    label: `Account ${row.account}`,
+    before: "existed",
+    after: row.deleted ? "deleted" : "still there",
+    status: row.deleted ? (row.verifiedGone === true ? "ok" : "unchecked") : row.skipped ? "skipped" : "bad",
+    note: row.deleted ? (row.verifiedGone === true ? "Checked: it no longer exists." : undefined) : row.skipped ? `Skipped: ${row.skipped}.` : row.error,
+  }));
+  for (const item of plan.accounts.slice(results.length)) rows.push({ label: `Account ${item.account}`, status: "skipped", note: "Not touched: an earlier delete failed." });
+  return { title: "Deleted accounts", tenant: plan.domain, changeId: plan.changeId, reason: plan.reason, rows };
+}
+
 // Every plan gets one "change_planned" line with its change_id, so the change can be followed from
 // planning, through the approval page, to the PBX request in get_change_history.
 let planAuditWriter = null;
@@ -1153,6 +1206,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   // The setting choice card: radio buttons for one dropdown or on/off setting, shown by apps that display cards.
   if (typeof server.registerResource === "function") server.registerResource("Vodia setting choice", SETTING_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: SETTING_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/setting-choice-app.html"), "utf8") }],
+  }));
+  // The confirmation card: what was changed, as the PBX reports it afterwards, whatever the "Ask me" settings are.
+  if (typeof server.registerResource === "function") server.registerResource("Vodia change confirmation", RECEIPT_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: RECEIPT_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/change-receipt-app.html"), "utf8") }],
   }));
   const parameterValue = z.union([z.string().max(4096), z.number(), z.boolean()]);
   const parameterMap = z.record(z.string(), parameterValue);
@@ -1719,6 +1776,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   });
 
   server.registerTool("apply_account_batch", {
+    _meta: receiptMeta,
     title: "Apply Vodia account batch",
     description: "Apply one unchanged, unexpired, non-destructive account batch plan. Executes all creates and updates inside one MCP write-tool invocation so the client can present one Allow once / Always allow decision. Delete is not supported.",
     inputSchema: { change_id: z.string().min(1), confirmation: z.string().min(1) },
@@ -1768,7 +1826,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       audit("account_batch_applied", { actor, change_id: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted });
       const notFoundAfterCreate = results.flatMap((row) => row.verification?.missing || []);
       const fieldsNotApplied = results.flatMap((row) => (row.verification?.fieldCheck?.notApplied || []).map((miss) => `${row.target}: ${miss.field}`));
-      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted, complete: failed === 0 && notAttempted === 0, notFoundAfterCreate, fieldsNotApplied, results }, { changesMade: succeeded > 0, partial: failed > 0 || notAttempted > 0 }, failed ? "Account batch stopped at the first failed operation. Earlier successful operations were not rolled back automatically." : "Account batch applied successfully.");
+      const batchDone = success({ changeId: plan.changeId, domain: plan.domain, total: plan.operations.length, succeeded, failed, notAttempted, complete: failed === 0 && notAttempted === 0, notFoundAfterCreate, fieldsNotApplied, results }, { changesMade: succeeded > 0, partial: failed > 0 || notAttempted > 0 }, failed ? "Account batch stopped at the first failed operation. Earlier successful operations were not rolled back automatically." : "Account batch applied successfully.");
+      return withReceipt(batchDone, batchReceipt({ plan, results }));
     } catch (error) { return failure(error, "apply account batch"); }
   });
 
@@ -2384,6 +2443,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   });
 
   server.registerTool("apply_delete_accounts", {
+    _meta: receiptMeta,
     title: "Apply a planned deletion of several accounts",
     description: "Permanently delete the accounts in one unchanged, unexpired plan from plan_delete_accounts, after exact confirmation. Each account is checked again first; one that changed since planning is skipped. Stops at the first failed delete.",
     inputSchema: { change_id: z.string().min(1), confirmation: z.string().min(1).max(512) },
@@ -2428,9 +2488,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const deleted = results.filter((row) => row.deleted).length;
       const notAttempted = plan.accounts.length - results.length;
       audit("accounts_deleted", { actor, change_id: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted });
-      return success({ changeId: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted, results },
+      const deleteDone = success({ changeId: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted, results },
         { changesMade: deleted > 0, partial: deleted !== plan.accounts.length },
         failedAt ? `Stopped at ${failedAt}. ${deleted} of ${plan.accounts.length} accounts were deleted; the rest were not touched.` : `${deleted} of ${plan.accounts.length} accounts deleted.`);
+      return withReceipt(deleteDone, deleteReceipt({ plan, results, notAttempted }));
     } catch (error) { return failure(error, "apply account deletion"); }
   });
 
@@ -2449,6 +2510,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   });
 
   server.registerTool("apply_vodia_change", {
+    _meta: receiptMeta,
     title: "Apply an approved Vodia PBX change",
     description: "Apply an unexpired change plan after explicit confirmation. The body cannot be altered after planning.",
     inputSchema: { change_id: z.string().min(1).max(200).describe("A single change plan id (a UUID). Batch plans (account-batch-...) use apply_account_batch; bulk delete plans (delete-accounts-...) use apply_delete_accounts."), confirmation: z.string().min(1).max(512) },
@@ -2573,7 +2635,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.accountGone === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but account ${plan.pathParams.ext} is still there. Do not report this as deleted.`), "write");
       }
-      return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : appliedCheckNote(plan, verification)}`);
+      const done = success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : appliedCheckNote(plan, verification)}`);
+      return withReceipt(done, singleChangeReceipt({ plan, change_id, verification, fieldCheck, operation }));
     } catch (error) { return failure(error, "write"); }
   });
 

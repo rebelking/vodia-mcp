@@ -6,6 +6,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { redactSensitive } from "./redact.js";
 
 const approvedWork = new AsyncLocalStorage();
+// Who approved the change now running (or that nobody was asked), for the receipt the apply tool returns.
+export const approvalInfo = () => approvedWork.getStore()?.approval || null;
 const WAIT_SECONDS = 900;   // How long a request waits for a person
 const USE_SECONDS = 300;    // How long an approval can be used
 const MAX_WAITING = 10;     // Requests one person's AI apps can have open
@@ -326,8 +328,9 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       // The administrator chose not to be asked for this kind of change: run it now, and log it.
       if (seen.plan && desk.mustAsk && !desk.mustAsk(seen.needs)) {
         desk.audit?.("change_done_without_asking", { actor, change_id: changeIdOf(args), tool: name, title: seen.title, where: seen.where, needs: seen.needs });
-        return approvedWork.run({ name, notAsked: true }, () => handler(...input));
+        return approvedWork.run({ name, notAsked: true, approval: { asked: false, at: new Date().toISOString() } }, () => handler(...input));
       }
+      let approvedBy = null;
       try {
         const view = finishView(seen);
         const { item, isNew } = desk.ask({ key: seal({ name, args, actor }), changeId: changeIdOf(args), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until });
@@ -338,12 +341,13 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
         if (item.state === "denied") { desk.drop(item); return reply("Nothing was changed. A person looked at this change and said no. Do not ask again unless the person tells you to."); }
         if (item.state !== "approved") return reply(`NOT DONE YET. Nothing was changed. A person must approve it here: ${desk.link(item.id)}\nShow the person this link and say what the change does. After they approve, call ${name} again with the same input. You cannot approve it yourself.`);
         if (describe(title, args)?.plan !== item.plan || !desk.use(item)) return reply("Nothing was changed. The approval is no longer valid. Make a new plan.");
+        approvedBy = item.by;
         desk.audit?.("change_approval_used", { actor, change_id: changeIdOf(args), request_id: item.id, tool: name, approved_by: item.by });
       } catch (error) {
         if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`);
         throw error;
       }
-      return approvedWork.run({ name }, () => handler(...input));
+      return approvedWork.run({ name, approval: { asked: true, approvedBy: desk.whoIs(approvedBy) || approvedBy, at: new Date().toISOString() } }, () => handler(...input));
     });
   };
 }
