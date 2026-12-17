@@ -64,6 +64,13 @@ test("a number that does not exist stops the plan", async () => {
   assert.ok(made.bad); assert.match(made.text, /do not exist.*2051/); assert.equal(deletes.length, 0);
 });
 
+test("skip_missing leaves out numbers that are already gone", async () => {
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2046-2051", reason: "remove bad import", skip_missing: true });
+  assert.equal(made.bad, false, made.text);
+  assert.equal(made.data.count, 5); assert.deepEqual(made.data.skippedBecauseMissing, ["2051"]);
+  assert.equal(deletes.length, 0);
+});
+
 test("a range is deleted once, only after a person approves the whole list", async () => {
   const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2046-2050", reason: "remove bad import" });
   assert.equal(made.bad, false, made.text);

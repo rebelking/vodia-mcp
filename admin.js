@@ -2219,12 +2219,12 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   // Still needs the destructive switch (VODIA_ENABLE_DESTRUCTIVE); this only removes the one-at-a-time limit.
   server.registerTool("plan_delete_accounts", {
     title: "Plan deletion of several accounts",
-    description: `Plan permanent deletion of up to ${BULK_DELETE_LIMIT} accounts in one tenant, given as a list or range such as "2046-2100" or "7101,7102". Every account is read first; a number that does not exist stops the plan. Requires the destructive policy switch. A person approves the whole list once, then apply_delete_accounts deletes them.`,
-    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(2000), reason: z.string().min(3).max(500) },
+    description: `Plan permanent deletion of up to ${BULK_DELETE_LIMIT} accounts in one tenant, given as a list or range such as "2046-2100" or "7101,7102". Every account is read first; a number that does not exist stops the plan, unless skip_missing is true, which leaves missing numbers out and says which. Requires the destructive policy switch. A person approves the whole list once, then apply_delete_accounts deletes them.`,
+    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(2000), reason: z.string().min(3).max(500), skip_missing: z.boolean().optional().describe("true: leave out account numbers that do not exist instead of stopping. The answer lists the ones left out") },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
-  }, async ({ domain, accounts, reason }) => {
-    audit("plan_delete_accounts", { actor, domain, accounts, reason });
+  }, async ({ domain, accounts, reason, skip_missing }) => {
+    audit("plan_delete_accounts", { actor, domain, accounts, reason, skip_missing });
     try {
       const tenant = enforceTenant({ domain });
       const operation = operationsById.get("delete_rest_domain_domain_addacc_ext");
@@ -2245,7 +2245,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           else throw new Error(`Could not read account ${account} before planning: ${String(error?.message || error).slice(0, 200)}`);
         }
       }
-      if (missing.length) throw new Error(`These accounts do not exist, so nothing was planned: ${missing.join(", ")}. Leave them out and plan again.`);
+      if (missing.length && !(skip_missing && found.length)) throw new Error(`These accounts do not exist, so nothing was planned: ${missing.join(", ")}. ${found.length ? "Leave them out and plan again, or set skip_missing to true." : "None of the accounts exist."}`);
       for (const [id, existing] of bulkDeletePlans) if (existing.expiresAt.getTime() <= Date.now()) bulkDeletePlans.delete(id);
       const changeId = `delete-accounts-${randomUUID()}`;
       const expiresAt = new Date(Date.now() + ACCOUNT_BATCH_PLAN_TTL_MS);
@@ -2266,12 +2266,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         domain: tenant,
         count: found.length,
         accounts: found.map(({ account, label }) => ({ account, label })),
+        ...(missing.length ? { skippedBecauseMissing: missing } : {}),
         reason: plan.reason,
         expiresAt: expiresAt.toISOString(),
         requiredConfirmation: plan.requiredConfirmation,
         destructive: true,
         changesPbx: false,
-      }, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, `Deletion of ${found.length} accounts planned. This is permanent. A person must approve the whole list.`);
+      }, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, `Deletion of ${found.length} accounts planned.${missing.length ? ` ${missing.length} number${missing.length === 1 ? "" : "s"} left out because they do not exist: ${missing.join(", ")}.` : ""} This is permanent. A person must approve the whole list.`);
     } catch (error) { return failure(error, "plan account deletion"); }
   });
 

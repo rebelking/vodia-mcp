@@ -4,6 +4,7 @@
 
 Security update. No AI app can change the PBX by itself any more.
 
+- `plan_delete_accounts` has a `skip_missing` option, so a range with some numbers already gone can still be planned for the ones that exist.
 - **A person approves every change** on the Vodia MCP page, with a passkey or password. Before, the AI app itself sent the confirmation, so the server could not tell if a person had agreed
 - Each approval works once, for exactly the change that was shown. Forwarding, trunks, caller ID, emergency numbers and passwords are marked "Check"
 - **An off switch** for all changes, at `/setup` or with `sudo vodia-mcp changes off`. New servers start with changes off. Servers already in use keep them on
