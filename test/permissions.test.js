@@ -187,3 +187,10 @@ test("get_connector_info shows the effective approval settings", async () => {
   assert.equal(info.available, true); assert.equal(typeof info.askBeforeEverydayChanges, "boolean");
   assert.ok(info.serverInstance.id); assert.ok(info.settingsRevision);
 });
+
+test("create with a name makes one batch plan that creates and names the account", async () => {
+  const made = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7450", reason: "name test", first_name: "John", last_name: "Smith", display_name: "John Smith" });
+  assert.equal(made.bad, false, made.text);
+  assert.deepEqual(made.data.operations.map((op) => op.action), ["create", "update"]);
+  assert.equal(made.data.operations[1].changes.last_name, "Smith");
+});

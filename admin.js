@@ -1541,18 +1541,56 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   const accountTypes = ["extensions", "attendants", "conferences", "hunts", "acds", "orbits", "hoots", "srvflags", "ivrnodes", "callingcards", "colines"];
   const nonEmptyChanges = z.record(z.string(), z.any()).refine((value) => Object.keys(value).length > 0, "At least one field must be supplied.");
 
+  // Shared by plan_account_batch and by plan_create_account when a name is given.
+  const planAccountBatch = async (domain, operations, reason) => {
+      const normalized = normalizeAccountBatchOperations(operations);
+      const tenant = enforceTenant({ domain });
+      for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes, item.account);
+      // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
+      for (const [index, item] of normalized.entries()) {
+        const operation = accountBatchOperation(item);
+        const policy = operationPolicy(operation, { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined });
+        if (!policy.allowed) throw new Error(`operations[${index}] is blocked by administrator policy: ${policy.reason}`);
+        const body = accountBatchBody(item);
+        validateWriteBody(body);
+        if (containsRedacted(body)) throw new Error(`operations[${index}] contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out.`);
+      }
+      const changeId = `account-batch-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
+      const expiresAt = new Date(Date.now() + ACCOUNT_BATCH_PLAN_TTL_MS);
+      const requiredConfirmation = `APPLY ACCOUNT BATCH ${changeId} ON ${domain}`;
+      const needs = [...new Set(normalized.flatMap((item) => operationPolicy(accountBatchOperation(item), { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined }).needs || []))];
+      const plan = {
+        changeId,
+        actor: String(actor || "unknown"),
+        domain: tenant || String(domain || "").trim(),
+        needs,
+        operations: normalized,
+        reason: String(reason || "").trim(),
+        expiresAt,
+        requiredConfirmation,
+        used: false,
+      };
+      accountBatchPlans.set(changeId, plan);
+      return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with the exact confirmation.");
+  };
+
   server.registerTool("plan_create_account", {
     title: "Plan account creation",
-    description: "Plan creation of one or more extensions, auto attendants, conferences, hunt groups, queues, service flags, IVR nodes, calling cards, park orbits, paging accounts, or CO lines.",
-    inputSchema: { domain: z.string().min(1), type: z.enum(accountTypes), accounts: z.string().min(1).max(512), reason: z.string().min(3).max(500) },
+    description: "Plan creation of one account (a list or range goes through plan_account_batch). Give first_name, last_name, display_name or email_address and the same plan also sets and checks them (apply it with apply_account_batch). Covers extensions, auto attendants, conferences, hunt groups, queues, service flags, IVR nodes, calling cards, park orbits, paging accounts, or CO lines.",
+    inputSchema: { domain: z.string().min(1), type: z.enum(accountTypes), accounts: z.string().min(1).max(512), reason: z.string().min(3).max(500), first_name: z.string().max(128).optional(), last_name: z.string().max(128).optional(), display_name: z.string().max(128).optional(), email_address: z.string().max(256).optional() },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, type, accounts, reason }) => {
+  }, async ({ domain, type, accounts, reason, first_name, last_name, display_name, email_address }) => {
     audit("plan_create_account", { actor, domain, type, accounts, reason });
     try {
       if (!/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
       accounts = expandAccountRanges(accounts);
       if (accounts.includes(",")) throw new Error("The PBX creates one account per request, and takes a list as one odd name. Create one number here, or use plan_account_batch with a create operation (accounts like 7500-7502 works there, each number is created on its own).");
+      const names = Object.fromEntries(Object.entries({ first_name, last_name, display_name, email_address }).filter(([, value]) => typeof value === "string" && value.trim()).map(([key, value]) => [key, value.trim()]));
+      if (Object.keys(names).length) {
+        // Create and name in one plan. Apply it with apply_account_batch; every name is read back afterwards.
+        return await planAccountBatch(domain, [{ action: "create", type, accounts }, { action: "update", account: accounts, changes: names }], reason);
+      }
       const body = type === "extensions" ? { type, account_ext: accounts } : { type, account: accounts };
       const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation, preimageOverride: NEW_ACCOUNT_PREIMAGE });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account creation planned. Review the account type and every requested identifier.");
@@ -1652,35 +1690,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, operations, reason }) => {
     audit("plan_account_batch", { actor, domain, operationCount: Array.isArray(operations) ? operations.length : 0, reason });
     try {
-      const normalized = normalizeAccountBatchOperations(operations);
-      const tenant = enforceTenant({ domain });
-      for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes, item.account);
-      // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
-      for (const [index, item] of normalized.entries()) {
-        const operation = accountBatchOperation(item);
-        const policy = operationPolicy(operation, { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined });
-        if (!policy.allowed) throw new Error(`operations[${index}] is blocked by administrator policy: ${policy.reason}`);
-        const body = accountBatchBody(item);
-        validateWriteBody(body);
-        if (containsRedacted(body)) throw new Error(`operations[${index}] contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out.`);
-      }
-      const changeId = `account-batch-${globalThis.crypto?.randomUUID?.() || Date.now()}`;
-      const expiresAt = new Date(Date.now() + ACCOUNT_BATCH_PLAN_TTL_MS);
-      const requiredConfirmation = `APPLY ACCOUNT BATCH ${changeId} ON ${domain}`;
-      const needs = [...new Set(normalized.flatMap((item) => operationPolicy(accountBatchOperation(item), { riskOverride: item.action === 'update' ? accountChangeRisk(item.changes).risk : undefined }).needs || []))];
-      const plan = {
-        changeId,
-        actor: String(actor || "unknown"),
-        domain: tenant || String(domain || "").trim(),
-        needs,
-        operations: normalized,
-        reason: String(reason || "").trim(),
-        expiresAt,
-        requiredConfirmation,
-        used: false,
-      };
-      accountBatchPlans.set(changeId, plan);
-      return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with the exact confirmation.");
+      return await planAccountBatch(domain, operations, reason);
     } catch (error) { return failure(error, "plan account batch"); }
   });
 

@@ -4,6 +4,7 @@
 
 Security update. No AI app can change the PBX by itself any more.
 
+- `plan_create_account` takes optional `first_name`, `last_name`, `display_name` and `email_address`. With a name, it plans create and name as one batch (apply with `apply_account_batch`), and every name is read back afterwards. `last_name` is now an everyday (operator) field.
 - The setup page shows the server id and settings revision under the switches, the same two values `get_connector_info` reports.
 - The PBX makes one account per add request and reads the text as the name, so a list or range used to create one wrongly named account. `plan_account_batch` now creates each number of a range or list on its own, and `plan_create_account` refuses a list and points to the batch. A create that leaves a requested account missing is reported as a failure.
 - `get_connector_info` shows the effective approval settings, a settings revision and a server instance id, so the setup page and the connector can be compared.
