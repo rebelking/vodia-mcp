@@ -2,6 +2,7 @@
 
 ## Unreleased (security-1.1.0)
 
+- Changing a switch's "Ask me" box no longer rewrites its "Turned on at" time and name, so the line and the timer always agree.
 - The setup page's switch timer now starts at "For 1 hour" ("Until I turn it off" is the last choice), so a risky switch does not stay on by accident.
 - `plan_delete_accounts` takes `exact_accounts`, a list of names used exactly as written, for names that contain commas or dashes.
 - `plan_delete_account` reads the account first (a missing one is refused), keeps who it is, names the account in its confirmation (`DELETE ACCOUNT 7500 ON domain`), and re-checks it right before deleting so a different account that took the number is not removed. After the delete it reads the account again and reports an error if it is still there.

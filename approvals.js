@@ -250,7 +250,8 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
         if (!PERMISSIONS[name]) throw new Error("Unknown switch.");
         const current = permission(name);
         if (value && !current.on) throw new Error("Turn the switch on first.");
-        db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name=?").run(JSON.stringify({ on: current.on, until: current.until, noAsk: Boolean(value) }), Date.now(), by, `perm:${name}`);
+        // Only the "ask me" part changes. When the switch was turned on, and by whom, stays as it was, so the timer and the "turned on" line still agree.
+        db.prepare("UPDATE mcp_settings SET value=? WHERE name=?").run(JSON.stringify({ on: current.on, until: current.until, noAsk: Boolean(value) }), `perm:${name}`);
       }
       audit(value ? "approval_not_asked_on" : "approval_not_asked_off", { actor: by, permission: name });
       return noAsk(name);
