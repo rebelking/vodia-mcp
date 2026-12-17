@@ -238,3 +238,11 @@ test("connector info and the setup page agree, switch by switch, and a timer end
   }
   await web("/permissions", { name: "deletes", on: true, proof: { password: PASSWORD } });
 });
+
+test("a batch plan id given to apply_vodia_change says which tool to use", async () => {
+  const batch = await call("plan_account_batch", { domain: "one.example.com", reason: "wrong tool test", operations: [{ action: "create", type: "extensions", accounts: "7600-7601" }] });
+  assert.equal(batch.bad, false, batch.text);
+  assert.match(batch.text, /apply_account_batch/);
+  const wrong = await call("apply_vodia_change", { change_id: batch.data.changeId, confirmation: batch.data.requiredConfirmation });
+  assert.match(wrong.text, /apply_account_batch/); assert.doesNotMatch(wrong.text, /NOT DONE YET/);
+});

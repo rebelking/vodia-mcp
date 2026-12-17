@@ -315,6 +315,9 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       if (!desk) return reply("Nothing was changed. Changes need a person's approval, and this server has no sign-in page for that. An administrator can set it up with the Vodia MCP installer.");
       if (!desk.changesOn()) return reply("Nothing was changed. Changes are turned off on this server. Only a person can turn them on, at " + desk.link("").replace(/\/approve#$/, "/setup") + ". Do not try another way.");
       const signal = input.at(-1)?.signal;
+      // The wrong apply tool for a batch or bulk delete plan: say which one to use, and do not ask a person to approve it.
+      if (name === "apply_vodia_change" && /^account-batch-/.test(String(args?.change_id || ""))) return reply("Nothing was changed. This is an account batch plan. Apply it with apply_account_batch, using the same change_id and confirmation.");
+      if (name === "apply_vodia_change" && /^delete-accounts-/.test(String(args?.change_id || ""))) return reply("Nothing was changed. This is a bulk delete plan. Apply it with apply_delete_accounts, using the same change_id and confirmation.");
       let seen;
       try { seen = describe(title, args); } catch (error) { if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`); throw error; }
       if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");

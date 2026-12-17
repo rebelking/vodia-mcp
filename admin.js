@@ -1571,7 +1571,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         used: false,
       };
       accountBatchPlans.set(changeId, plan);
-      return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with the exact confirmation.");
+      return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation.");
   };
 
   server.registerTool("plan_create_account", {
@@ -2426,13 +2426,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("apply_vodia_change", {
     title: "Apply an approved Vodia PBX change",
     description: "Apply an unexpired change plan after explicit confirmation. The body cannot be altered after planning.",
-    inputSchema: { change_id: z.string().uuid(), confirmation: z.string().min(1).max(512) },
+    inputSchema: { change_id: z.string().min(1).max(200).describe("A single change plan id (a UUID). Batch plans (account-batch-...) use apply_account_batch; bulk delete plans (delete-accounts-...) use apply_delete_accounts."), confirmation: z.string().min(1).max(512) },
     outputSchema,
     annotations: writeAnnotations,
   }, async ({ change_id, confirmation }) => {
     const plan = plans.get(change_id);
     audit("apply_vodia_change", { actor, change_id, operation_id: plan?.operationId, reason: plan?.reason });
     try {
+      if (!plan && /^account-batch-/.test(change_id)) throw new Error("This is an account batch plan. Apply it with apply_account_batch, using the same change_id and confirmation. Nothing was changed.");
+      if (!plan && /^delete-accounts-/.test(change_id)) throw new Error("This is a bulk delete plan. Apply it with apply_delete_accounts, using the same change_id and confirmation. Nothing was changed.");
       if (!plan) throw new Error("Unknown or already-used change plan.");
       if (Date.parse(plan.expiresAt) <= Date.now()) { plans.delete(change_id); throw new Error("Change plan expired; create a new plan."); }
       if (plan.actor !== actor) throw new Error("Change plan belongs to a different administrator.");

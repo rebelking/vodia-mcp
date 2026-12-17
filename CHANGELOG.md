@@ -2,6 +2,7 @@
 
 ## Unreleased (security-1.1.0)
 
+- Giving a batch or bulk delete plan id to `apply_vodia_change` now says which apply tool to use, without asking a person to approve it. The batch plan answer names `apply_account_batch`.
 - Changing a switch's "Ask me" box no longer rewrites its "Turned on at" time and name, so the line and the timer always agree.
 - The setup page's switch timer now starts at "For 1 hour" ("Until I turn it off" is the last choice), so a risky switch does not stay on by accident.
 - `plan_delete_accounts` takes `exact_accounts`, a list of names used exactly as written, for names that contain commas or dashes.
