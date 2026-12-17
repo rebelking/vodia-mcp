@@ -1,6 +1,16 @@
 # Version history
 
-## Unreleased (security-1.1.0)
+## 1.1.0 follow-up — December 17, 2026
+
+This follow-up keeps the connector version at `1.1.0`. It improves approval visibility and verifies the result of account changes directly on the PBX.
+
+- **Account changes.** Range creation creates one extension per number. Named creates and updates verify the stored values. The connector maps `last_name` to the PBX's `display_name` field.
+- **Deletion and approval.** Bulk deletion uses one approval for the whole plan and verifies each deletion. Use `exact_accounts` for literal account names containing commas or dashes. The CLI and setup page expose the current approval settings and timers.
+- **Receipts and history.** Receipts show per-item verification, the approver when applicable, and the change ID. Clients that support the confirmation card can render it, and other clients receive the confirmation as text. Changes that run without an approval link now say they were applied without asking. `get_change_history` shows the plan, approval events, and execution result.
+
+The PBX retest verified named range creation, the text receipt for an unasked rename, per-account deletion checks, and the full approval history. It also confirmed that the connector blocks Deletes when the timer expires. Card rendering, the untouched setup tab’s 15-second refresh, and deletion of existing comma-named accounts were not verified in that retest. The corrected summary wording is included in the release source and was added after the retest.
+
+### Detailed changes
 
 - A change that ran without asking no longer starts its answer with "Approved Vodia change applied". It says it was applied without asking, like the confirmation does. "All 1 fields" now reads "The 1 field".
 
