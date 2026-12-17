@@ -10,7 +10,7 @@ const api = readFileSync(resolve(root, "generated/api-catalog.json"), "utf8");
 
 // Fields per object type, as returned by the PBX for that object. Names only.
 const OBJECTS = {
-  account: { title: "Extension or any account", plan: "plan_update_account", fields: "first_name last_name shortname pronunciation mb_pin password passw email" },
+  account: { title: "Extension or any account", plan: "plan_update_account", fields: "first_name display_name email_address shortname pronunciation mb_pin password passw" },
   attendant: { title: "Auto attendant", plan: "plan_update_account", fields: "building dial_plan disabled ename epid google_calendar location max_cdrs need_license param1 param2 param3 pronunciation publish reggrp rf room sani shortname teams_number view_settings" },
   huntgroup: { title: "Hunt group (ring group)", plan: "plan_update_account", fields: "algo allow_redirect conn_sym crm_account cwi ext_blink fra hunt_anonymous_dest ncf rac rat shared st1_dur st1_ext st1_miss st2_dur st2_ext st2_miss st3_dur st3_ext st3_miss st4_ext" },
   queue: { title: "Call queue (ACD)", plan: "plan_update_account", fields: "abandoned_duration abandoned_exception acd_anonymous_dest act0 act1 act2 act3 act4 act5 act6 act7 act8 act9 add_adr add_cmc add_missed algorithm all_agents allow_redirect ani_policy announce_callback autologout callback_dialplan callback_mailbox callback_method callup change_callerid color1 color2 color3 color4 color5 cond1 cond2 cond3 cond4 cond5 contyp crm_account cuco cudis cugap cuma cumt cumw cuto default_wuc delay distribution dndring ecc ecf email_added ext_blink flag0 flag1 flag2 flag3 flag4 flag5 flag6 flag7 flag8 flag9 fra gap_time hangup_policy ignore_login im ipos jump key0 key1 key2 key3 key4 key5 key6 key7 key8 key9 keyf last_adr last_state lastwait max_call_action max_call_dest maxcall minstaff missed_delay missed_duration missed_logout multicall ncf offer_callback parallel_free parallel_ring parm4 parm5 pool1 pool2 pool3 pool4 pool5 posthres prio rate_method rate_redirect rate_trigger readpos readrec readwait recover_time redirect reject require_wuc ringback soap_welcome speed_limit stage_behavior wait_dest wait_time wavfile0 wavfile1 wavfile2 wavfile3 wavfile4 wavfile5 wavfile6 wavfile7 wavfile8 wavfile9" },
@@ -28,7 +28,8 @@ const LABELS = {
   mb_pin: ["Voicemail PIN", "voicemail pin mailbox code passcode"],
   password: ["SIP password", "sip password register phone"],
   passw: ["Web login password", "web password login portal"],
-  first_name: ["First name", "name"], last_name: ["Last name", "name surname"],
+  first_name: ["First name", "name"], display_name: ["Last name (display name)", "last name surname family name display name"],
+  email_address: ["Email address", "email mail"],
   shortname: ["Short name", "nickname"], pronunciation: ["Name pronunciation", "say name"],
   algorithm: ["Queue ring strategy", "ring order strategy distribution longest idle"],
   distribution: ["Queue call distribution", "ring order strategy"],

@@ -1244,6 +1244,20 @@
    ]
   },
   {
+   "field": "display_name",
+   "label": "Last name (display name)",
+   "words": "last name surname family name display name",
+   "secret": false,
+   "inApiCatalog": true,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
    "field": "distribution",
    "label": "Queue call distribution",
    "words": "ring order strategy",
@@ -1342,20 +1356,6 @@
    ]
   },
   {
-   "field": "email",
-   "label": "Email",
-   "words": "",
-   "secret": false,
-   "inApiCatalog": true,
-   "objects": [
-    {
-     "type": "account",
-     "title": "Extension or any account",
-     "plan": "plan_update_account"
-    }
-   ]
-  },
-  {
    "field": "email_added",
    "label": "Email added",
    "words": "",
@@ -1365,6 +1365,20 @@
     {
      "type": "queue",
      "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "email_address",
+   "label": "Email address",
+   "words": "email mail",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "account",
+     "title": "Extension or any account",
      "plan": "plan_update_account"
     }
    ]
@@ -2243,20 +2257,6 @@
     {
      "type": "queue",
      "title": "Call queue (ACD)",
-     "plan": "plan_update_account"
-    }
-   ]
-  },
-  {
-   "field": "last_name",
-   "label": "Last name",
-   "words": "name surname",
-   "secret": false,
-   "inApiCatalog": false,
-   "objects": [
-    {
-     "type": "account",
-     "title": "Extension or any account",
      "plan": "plan_update_account"
     }
    ]
