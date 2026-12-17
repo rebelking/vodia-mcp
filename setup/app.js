@@ -260,7 +260,8 @@ function permissionsCard(state, refresh) {
   });
   return section("\u26BF", "", "What AI apps may do", "Each kind of risky change has its own switch. While a switch is on, you choose whether you\u2019re asked before each change.", null,
     h("ul", { className: "perms" }, rows),
-    note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."));
+    note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."),
+    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. The AI app\u2019s connector info shows the same two values.`));
 }
 // Where a person approves or denies what an AI app asked for.
 let approvalTimer = 0;

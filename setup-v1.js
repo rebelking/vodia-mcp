@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
 import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
-import { createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
+import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
 const LINK_DAYS = 7;
@@ -262,7 +262,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
         allowedByProfile: profileAllows(name), profileNeeded: item.profile };
     });
   }
-  route("get", "/permissions", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), permissions: permissionList(), timers: TIMERS }));
+  route("get", "/permissions", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), permissions: permissionList(), timers: TIMERS, server: approvalSnapshot() }));
   // "Don't ask me each time" for everyday changes or for one switch. Stopping asking needs proof; asking again does not.
   route("post", "/no-ask", "admin", (req, _res, who) => {
     const name = String(req.body?.name || ""), value = req.body?.noAsk === true;
@@ -290,7 +290,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     }
     desk.setPermission(name, on, minutes, `user:${who.user.id}`);
     log(on ? "setup_permission_on" : "setup_permission_off", who, { permission: name, minutes });
-    return { ok: true, permissions: permissionList() };
+    return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;
