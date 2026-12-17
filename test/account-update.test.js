@@ -163,3 +163,12 @@ test("the card is served to apps that show cards", async () => {
   const read = await rpc(admin, "resources/read", { uri: "ui://vodia/setting-choice/v1/mcp-app.html" });
   assert.equal(read.contents[0].mimeType, "text/html;profile=mcp-app"); assert.match(read.contents[0].text, /Vodia setting/);
 });
+
+test("a setting name the PBX does not have is refused with a suggestion", async () => {
+  const made = await plan({ mb_pinn: "1234" });
+  assert.ok(made.bad); assert.match(made.text, /no setting called.*mb_pinn/); assert.match(made.text, /Nothing was planned/);
+  const typo = await plan({ not_a_real_field: "x" });
+  assert.ok(typo.bad); assert.match(typo.text, /find_setting_field/);
+  const known = await plan({ mb_pin: "4321" });
+  assert.doesNotMatch(known.text, /no setting called/);
+});

@@ -1017,6 +1017,30 @@ function pickChoice(list, wanted) {
   return { error: `${list.title} "${text}" does not exist here. Choose one of: ${shown(list.choices.slice(0, 40))}${list.choices.length > 40 ? `, and ${list.choices.length - 40} more (use get_field_choices)` : ""}, or "${list.empty}".` };
 }
 
+
+// Setting names the PBX accepts that the catalogs do not list (write-only values and a few aliases).
+const WRITE_ONLY_FIELDS = new Set(["password", "passw", "mb_pin", "pin", "auth", "truecnam_password"]);
+async function refuseUnknownFields(callOperation, domain, account, changes) {
+  const names = Object.keys(changes || {});
+  const catalogNames = new Set(fieldCatalog.fields.map((entry) => entry.field));
+  let own = null;
+  const unknown = [];
+  for (const name of names) {
+    if (WRITE_ONLY_FIELDS.has(name) || OPERATOR_ACCOUNT_FIELDS.has(name) || catalogNames.has(name) || Object.hasOwn(FIELD_LISTS, name)) continue;
+    if (own === null) {
+      try { own = new Set(Object.keys((await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } })).data || {})); }
+      catch { own = new Set(); }
+    }
+    if (!own.has(name)) unknown.push(name);
+  }
+  if (!unknown.length) return;
+  const hints = unknown.map((name) => {
+    const near = findSettingFields(name.replace(/_/g, " ")).slice(0, 3).map((m) => m.field);
+    return near.length ? `${name} (did you mean ${near.join(", ")}?)` : name;
+  });
+  throw new Error(`The PBX has no setting called: ${hints.join("; ")}. Nothing was planned. Use find_setting_field to look up the right name, or set allow_unknown_fields to true if you are sure.`);
+}
+
 async function resolveListFields(callOperation, domain, changes, account, target = "account") {
   if (!changes || typeof changes !== "object") return changes;
   const out = { ...changes };
@@ -1559,12 +1583,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("plan_update_account", {
     title: "Plan account configuration update",
     description: "Plan an extension or other account update. Use this for names, permissions, redirection, mailbox, device, and supported account settings. Dropdown fields (location, dial_plan, tz, lang_audio, lang_web, moh) only take a value from the PBX's list: call get_field_choices first, or give the name as shown on the PBX page.",
-    inputSchema: { domain: z.string().min(1), account: z.string().min(1).max(128), changes: nonEmptyChanges, reason: z.string().min(3).max(500) },
+    inputSchema: { domain: z.string().min(1), account: z.string().min(1).max(128), changes: nonEmptyChanges, reason: z.string().min(3).max(500), allow_unknown_fields: z.boolean().optional() },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, account, changes, reason }) => {
+  }, async ({ domain, account, changes, reason, allow_unknown_fields }) => {
     audit("plan_update_account", { actor, domain, account, changes, reason });
     try {
+      if (!allow_unknown_fields) await refuseUnknownFields(callOperation, domain, account, changes);
       changes = await resolveListFields(callOperation, domain, changes, account);
       const rating = accountChangeRisk(changes);
       const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
