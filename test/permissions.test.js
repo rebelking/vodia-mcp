@@ -175,7 +175,20 @@ test("get_connector_info follows the setup page: off shows off, a timer shows it
 });
 
 test("a range of new accounts is sent to the PBX as a plain list", async () => {
-  const made = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7300-7302", reason: "range test" });
+  const made = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7400-7402", reason: "range test" });
   assert.equal(made.bad, false, made.text);
-  assert.match(JSON.stringify(made.data), /7300,7301,7302/); assert.doesNotMatch(JSON.stringify(made.data.body || {}), /7300-7302/);
+  assert.match(JSON.stringify(made.data), /7400,7401,7402/); assert.doesNotMatch(JSON.stringify(made.data.body || {}), /7400-7402/);
+});
+
+test("a range that includes a number already taken is not sent to the PBX", async () => {
+  const taken = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "3000-3001", reason: "overlap test" });
+  assert.ok(taken.bad); assert.match(taken.text, /already exist: 3000/);
+  const skipped = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "3000-3001", reason: "overlap test", skip_existing: true });
+  assert.equal(skipped.bad, false, skipped.text); assert.match(JSON.stringify(skipped.data), /"account_ext":"3001"/);
+});
+
+test("get_connector_info shows the effective approval settings", async () => {
+  const info = (await call("get_connector_info", {})).data.admin.approvals;
+  assert.equal(info.available, true); assert.equal(typeof info.askBeforeEverydayChanges, "boolean");
+  assert.ok(info.serverInstance.id); assert.ok(info.settingsRevision);
 });

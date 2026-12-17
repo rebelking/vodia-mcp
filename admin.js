@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted } from "./redact.js";
-import { changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
+import { approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import {
@@ -1543,14 +1543,29 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("plan_create_account", {
     title: "Plan account creation",
     description: "Plan creation of one or more extensions, auto attendants, conferences, hunt groups, queues, service flags, IVR nodes, calling cards, park orbits, paging accounts, or CO lines.",
-    inputSchema: { domain: z.string().min(1), type: z.enum(accountTypes), accounts: z.string().min(1).max(512), reason: z.string().min(3).max(500) },
+    inputSchema: { domain: z.string().min(1), type: z.enum(accountTypes), accounts: z.string().min(1).max(512), reason: z.string().min(3).max(500), skip_existing: z.boolean().optional().describe("Leave out numbers that already exist instead of refusing the plan") },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, type, accounts, reason }) => {
+  }, async ({ domain, type, accounts, reason, skip_existing }) => {
     audit("plan_create_account", { actor, domain, type, accounts, reason });
     try {
-      if (!/^[A-Za-z0-9*#._/-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
+      if (!/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
       accounts = expandAccountRanges(accounts);
+      // The PBX can refuse a whole list when one number is already taken, so look first.
+      const wanted = accounts.split(",").filter(Boolean);
+      if (wanted.length > 1 && wanted.length <= 50) {
+        const taken = [];
+        for (const number of wanted) {
+          try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: number } }); taken.push(number); }
+          catch (error) { if (!/HTTP 404/.test(String(error?.message || error))) break; }
+        }
+        if (taken.length) {
+          if (!skip_existing) throw new Error(`These accounts already exist: ${taken.join(", ")}. Nothing was planned. Leave them out, or set skip_existing to true.`);
+          const left = wanted.filter((number) => !taken.includes(number));
+          if (!left.length) throw new Error("All of these accounts already exist. Nothing was planned.");
+          accounts = left.join(",");
+        }
+      }
       const body = type === "extensions" ? { type, account_ext: accounts } : { type, account: accounts };
       const plan = await makePlan({ operationId: "post_rest_domain_domain_addacc", pathParams: { domain }, body, reason, actor, callOperation, preimageOverride: NEW_ACCOUNT_PREIMAGE });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Account creation planned. Review the account type and every requested identifier.");
@@ -2507,8 +2522,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         change_id,
         changed_fields: changedFieldsForAudit(plan),
       });
-      if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.missing) && verification.missing.length && verification.allPresent === false && verification.missing.length === (verification.accounts || []).length) {
-        return failure(new Error(`The PBX answered HTTP ${result.status}, but these accounts do not exist afterwards: ${verification.missing.join(", ")}. Nothing was created for them. Do not report this as done.`), "write");
+      if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.missing) && verification.missing.length) {
+        return failure(new Error(`The PBX answered HTTP ${result.status}, but these accounts do not exist afterwards: ${verification.missing.join(", ")}. ${(verification.accounts || []).filter((row) => row.exists).map((row) => row.account).join(", ") ? `Present: ${(verification.accounts || []).filter((row) => row.exists).map((row) => row.account).join(", ")}. ` : ""}The PBX may refuse the whole request when one number already exists. Do not report this as done.`), "write");
       }
       return success(data, { requestHash: plan.requestHash }, `Approved Vodia change applied.${fieldCheck ? fieldCheckMessage(fieldCheck) : " The result could not be read back to check it."}`);
     } catch (error) { return failure(error, "write"); }
@@ -2662,6 +2677,7 @@ export function getAdminRuntimeInfo() {
     criticalWritesEnabled: PROFILE_LEVEL[ADMIN_PROFILE] >= PROFILE_LEVEL.full && permissionOn("system"),
     permissions: Object.fromEntries(Object.keys(PERMISSIONS).map((name) => { const state = permissionState(name); return [name, { title: PERMISSIONS[name].title, on: state.on, until: state.until ? new Date(state.until).toISOString() : null, changedAt: state.changedAt ? new Date(state.changedAt).toISOString() : null, changedBy: state.changedBy || null }]; })),
     serverTime: new Date().toISOString(),
+    approvals: approvalSnapshot(),
     allowedWriteOperationCount: writes.filter((operation) => operationPolicy(operation).allowed).length,
     deniedWriteOperationCount: writes.filter((operation) => !operationPolicy(operation).allowed).length,
     directCallableOperationCount: apiCatalog.operations.filter((operation) => operation.callable).length,

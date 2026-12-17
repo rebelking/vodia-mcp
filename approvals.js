@@ -27,6 +27,22 @@ const seal = (value) => sha(JSON.stringify(ordered(value)));
 let desk = null;
 export const useApprovalDesk = (next) => { desk = next; };
 
+import { randomBytes as instanceBytes } from "node:crypto";
+const INSTANCE = { id: instanceBytes(4).toString("hex"), startedAt: new Date().toISOString(), pid: process.pid };
+// What the connector is really using right now, so a person can compare it with the setup page.
+export function approvalSnapshot() {
+  if (!desk?.permission) return { available: false, serverInstance: INSTANCE, note: "No setup page is attached to this server, so the env file decides." };
+  const ask = (name) => !desk.noAsk(name);
+  return {
+    available: true,
+    serverInstance: INSTANCE,
+    changesOn: desk.changesOn(),
+    askBeforeEverydayChanges: ask("changes"),
+    askBeforeEachChange: Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, desk.permission(name).on ? ask(name) : null])),
+    settingsRevision: desk.revision?.() ?? null,
+  };
+}
+
 export class NotApproved extends Error {}
 // The last lock. Call this right before anything that changes the PBX, DNS or a cloud account.
 export function requireApproved() {
@@ -199,6 +215,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     permissions: () => Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, permission(name)])),
     noAsk,
     mustAsk,
+    revision() { const row = db.prepare("SELECT MAX(changed_at) AS at, COUNT(*) AS n FROM mcp_settings").get(); return `${row.n}:${row.at}`; },
     setNoAsk(name, value, by) {
       if (name === "changes") {
         db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(value ? "no" : "yes", Date.now(), by);
