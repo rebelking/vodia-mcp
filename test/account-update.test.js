@@ -199,6 +199,9 @@ test("accounts that have one name get it in the right field, and extensions keep
   assert.deepEqual(await changesOf("hunts", { first_name: "Front", last_name: "Desk" }), { display: "Front Desk" });
   assert.deepEqual(await changesOf("acds", { display_name: "Support" }), { display: "Support" });
   assert.deepEqual(await changesOf("conferences", { display_name: "Board Room" }), { display: "Board Room" });
+  assert.deepEqual(await changesOf("hoots", { display_name: "Test Paging" }), { display: "Test Paging" });
+  assert.deepEqual(await changesOf("srvflags", { display_name: "Test Flag" }), { display: "Test Flag" });
+  assert.deepEqual(await changesOf("callingcards", { display_name: "Test Card" }), { display: "Test Card" });
   assert.deepEqual(await changesOf("orbits", { display_name: "Orbit One" }), { name: "Orbit One" });
   assert.deepEqual(await changesOf("extensions", { first_name: "Eric", last_name: "Altman" }), { first_name: "Eric", display_name: "Altman" });
   // An account that already exists is recognised by the settings it has.

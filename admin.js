@@ -795,7 +795,7 @@ function lastNameAsDisplayName(changes) {
 // Only extensions have a first and last name. The other account types keep one name, in "display"
 // (attendants, conferences, ring groups, queues, IVR nodes) or in "name" (park orbits). A name saved in
 // display_name on those is accepted by the PBX and then silently dropped, so it is moved to the right field.
-const ONE_NAME_FIELD = { attendants: "display", conferences: "display", hunts: "display", acds: "display", ivrnodes: "display", orbits: "name" };
+const ONE_NAME_FIELD = { attendants: "display", conferences: "display", hunts: "display", acds: "display", ivrnodes: "display", hoots: "display", srvflags: "display", callingcards: "display", orbits: "name" };
 function nameFieldForType(type) { return ONE_NAME_FIELD[String(type || "").toLowerCase()] || null; }
 // What an existing account is, from the setting names it has. Extensions have first_name or display_name.
 function nameFieldFromSettings(row) {
