@@ -265,16 +265,31 @@ function setupPage(state, link) {
     link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
     form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
     peopleList(state, refresh, showLink)];
-  show(false, title(ready ? (state.apps.length ? "Everything is connected" : "Your PBX is connected") : "Set up Vodia MCP", ready ? "Come back here to change the PBX login or add people." : "Three parts, all on this page. Start with your PBX."), pbxCard,
-    ready ? section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))
-      : section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
-    changesCard(state, refresh),
-    state.changes && permissionsCard(state, refresh),
-    ready && emailCard(),
-    ready ? section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people)) : section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
-    ready && section("\u2193", "", "Call captures", "Download the PCAP file of a call, for Wireshark.", h("a", { className: "button", href: "/pcap" }, "See calls")),
-    mySignIn(state), teamSignIn(state.sso),
-    h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
+  const heading = title(ready ? (state.apps.length ? "Everything is connected" : "Your PBX is connected") : "Set up Vodia MCP", ready ? "Pick a part on the left." : "Three parts, all on this page. Start with your PBX.");
+  if (!ready) {
+    return show(false, heading, pbxCard,
+      section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
+      changesCard(state, refresh),
+      section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
+      mySignIn(state), teamSignIn(state.sso),
+      h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
+  }
+  // Once the PBX is connected the page has a left menu: one part of the settings at a time.
+  const pages = [
+    ["pbx", "Your PBX", () => [pbxCard]],
+    ["apps", "AI apps", () => [section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))]],
+    ["changes", "Changes and approvals", () => [changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
+    ["email", "Email alerts", () => [emailCard()]],
+    ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
+    ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
+  ];
+  const wanted = link ? "people" : location.hash.slice(1);
+  const current = pages.find(([id]) => id === wanted) || pages[0];
+  const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
+  const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, name));
+  const outside = [["/pcap", "Call captures"], ["/admin-connections/", "AWS, Microsoft 365, Cloudflare"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
+  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside), h("div", { className: "pane" }, current[2]())));
+  main.className = "wide";
 }
 // The switch that lets AI apps ask for changes, and the way to the requests.
 function changesCard(state, refresh) {

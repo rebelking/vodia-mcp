@@ -1,3 +1,7 @@
+## December 18, 2026 — settings menu on the left (test branch)
+
+- Once the PBX is connected, the setup page has a menu on the left: Your PBX, AI apps, Changes and approvals, Email alerts, People, My sign-in. Click one and only that part opens. Call captures and the AWS/Microsoft/Cloudflare page are links in the same menu. On a phone the menu sits across the top. Before the PBX is connected the page stays as one short list.
+
 # Version history
 
 
