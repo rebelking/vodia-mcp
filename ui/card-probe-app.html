@@ -26,7 +26,11 @@ set("Passkeys allowed by the frame", policy && policy.allowsFeature ? String(pol
 set("Passkey API present", String(typeof PublicKeyCredential !== "undefined"));
 set("window.openai present", String(Boolean(window.openai)));
 set("window.openai.callTool", String(typeof window.openai?.callTool));
-rpc("ui/initialize", { appInfo: { name: "vodia-card-probe", version: "1" }, appCapabilities: {}, protocolVersion: "2026-01-26" }).then((r) => set("MCP Apps bridge answers", r.timeout ? "no answer" : "yes", !r.timeout));
+rpc("ui/initialize", { appInfo: { name: "vodia-card-probe", version: "1" }, appCapabilities: {}, protocolVersion: "2026-01-26" }).then((r) => {
+  set("MCP Apps bridge answers", r.timeout ? "no answer" : "yes", !r.timeout);
+  // The host waits for this "ready" message, or it shows "didn't finish initializing".
+  if (!r.timeout) parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+});
 document.getElementById("tap").onclick = (e) => set("Tap was a real click (isTrusted)", String(e.isTrusted), e.isTrusted);
 document.getElementById("key").onclick = async () => {
   try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 8000, userVerification: "discouraged" } }); set("Passkey prompt", "opened and answered", true); }
