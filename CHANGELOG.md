@@ -1,34 +1,34 @@
 # Version history
 
 
-## Unreleased (fix-account-names): names on every account type except CO lines
+## December 18, 2026 — names on every account type except CO lines
 
 - A batch plan's NEXT STEP note now names `apply_account_batch` (it named `apply_vodia_change`), and the field search lists the name fields: `name` for conference rooms and park orbits, `display` for queues, ring groups, paging groups, service flags, calling cards and auto attendants.
 - Creating or naming an auto attendant, queue, ring group, IVR node, paging group, service flag or calling card now saves the name in the PBX field `display`, and a conference room or park orbit in `name` (checked against the real PBX). Before, the name was sent as `display_name`, which the PBX accepts and then drops, so the name came back blank. Extensions are unchanged: first name and last name. An existing account is recognised by the settings it has.
-## Unreleased (ask-boxes-all): the three "Ask me" boxes together
+## December 18, 2026 — the three "Ask me" boxes together
 
 - Two buttons in the Dangerous changes box handle the three "Ask me on the approval page before each change" boxes at once. **Ask me on all three** is instant, because asking is the safe side. **Stop asking on all three** needs your passkey or password once, and only works while all three switches are on. Turning a switch off and on again still brings the asking back.
 - **Stop asking on all three** now has a timer: 15 minutes, 1 hour, 2 hours or 4 hours. When it runs out, the asking comes back by itself. The page shows when.
 
-## Unreleased (danger-one-click): all three dangerous switches with one password
+## December 18, 2026 — all three dangerous switches with one password
 
 - A new **Turn on all three** button in the Dangerous changes box turns on Deletes, Tenant and history deletes, and System-wide changes together. It asks for your passkey or password once, and they share one timer: 15 minutes, 1 hour (the starting choice) or 4 hours. There is no "until I turn it off" for this button. **Turn all off** is instant. Each switch keeps its own "ask me" box, and the one-at-a-time switches work as before.
 
 
-## Unreleased (approve-applies-now): approving on the page applies the change
+## December 18, 2026 — approving on the page applies the change
 
 - **One step instead of two.** When you click Approve on the approval page, the server applies that exact change right then. You no longer go back to the AI app to say "approved". The page shows "Applying it now…" and then the result. The AI app reads the same result the next time it asks, once.
 - **Plans say what comes next.** Every plan answer now ends with a NEXT STEP note: nothing has changed yet, call the apply tool now, and that is how the person gets the approval link. AI apps no longer stop after planning and wait to be told.
 - Nothing else changed in the rules: only a signed-in person with a passkey or password can approve, one approval covers one change, a switch that is off or changes turned off still stop it, and the AI app never approves anything. Tenants, DNS and AWS still ask every time.
 
-## Unreleased (simple-approval-choice): one choice for everyday and sensitive changes
+## December 18, 2026 — one choice for everyday and sensitive changes
 
 - **One choice, one timer.** The setup page now has a single choice for everyday and sensitive changes: **Ask me first** (the default) or **Go ahead**. Going ahead asks for your passkey or password once, and lasts for 1 hour, 1 day, 1 week or until you turn it off. When the time runs out, asking comes back on its own. Going back to asking is instant.
 - Sensitive changes (call forwarding, trunks, dial plans, tenant settings, greetings) follow the same choice, but only while their own "Sensitive settings" switch is on, and with the same timer.
 - **The dangerous switches are unchanged**: Deletes, Tenant and history deletes, and System-wide changes keep their own switch, timer and "Ask me" box, and Go ahead never covers them. They now sit in their own "Dangerous changes" section.
 - `get_connector_info` shows when a Go ahead ends (`goAheadUntil`).
 
-## Unreleased (security-1.1.0): second factor for password sign-ins
+## December 18, 2026 — second factor for password sign-ins
 
 - Signing in with a password now also needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy). This covers the connector sign-in that Claude, ChatGPT, Codex and Grok open, the setup page, invite links and new-password links.
 - The first password sign-in after updating shows a QR code to scan. Nothing is signed in until the code from the app is right, so nobody is locked out by the update.
