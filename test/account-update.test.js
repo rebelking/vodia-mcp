@@ -22,6 +22,7 @@ const pbx = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    if (at.pathname === "/rest/domain/one.example.com/macs" && /0011223344FF/i.test((at.searchParams.get("adr") || "").replace(/[^0-9a-f]/gi, ""))) { res.statusCode = 404; return res.end(); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
     if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
@@ -250,4 +251,9 @@ test("portal-only read pages are listed as callable reads", async () => {
     const op = catalog.operations.find((o) => o.path === path);
     assert.ok(op && op.callable && op.method === "GET", path);
   }
+});
+
+test("adding a phone with a MAC the PBX has never seen plans fine instead of failing on the 404", async () => {
+  const plan = await call("plan_provision_mac", { domain: "one.example.com", mac: "00:11:22:33:44:FF", vendor: "snom", model: "D865", extension: "7100", reason: "test" });
+  assert.equal(plan.bad, false, plan.text);
 });

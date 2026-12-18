@@ -528,6 +528,16 @@ function normalizeMac(value) {
   return mac;
 }
 
+// A MAC the PBX has never seen answers 404. For adding a phone that just means "new".
+async function readMacEntryOrNew(callOperation, domain, mac) {
+  try {
+    return await callOperation("get_rest_domain_domain_macs_1", { pathParams: { domain }, queryParams: { adr: mac } });
+  } catch (error) {
+    if (/HTTP 404/.test(String(error?.message || error))) return { data: [] };
+    throw error;
+  }
+}
+
 async function requireProvisionedMac(callOperation, domain, mac) {
   const current = await callOperation("get_rest_domain_domain_macs_1", {
     pathParams: { domain },
@@ -1945,10 +1955,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext } }); }
         catch { throw new Error(`Extension ${ext} does not exist in ${domain}. Create it first, or tick "Create the extension if it does not exist" on the add-phone card.`); }
       }
-      const current = await callOperation("get_rest_domain_domain_macs_1", {
-        pathParams: { domain },
-        queryParams: { adr: normalizedMac },
-      });
+      const current = await readMacEntryOrNew(callOperation, domain, normalizedMac);
       const existing = (Array.isArray(current.data) ? current.data : [current.data]).find((entry) => {
         try { return normalizeMac(entry?.mac ?? entry?.address ?? "") === normalizedMac; } catch { return false; }
       }) || null;
@@ -2617,10 +2624,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         catch (error) { if (/HTTP 404/.test(String(error?.message || error))) throw new Error(`Account ${plan.precondition.account} no longer exists. Nothing was deleted.`); throw error; }
         if (accountIdentity(current.data) !== plan.precondition.identity) throw new Error(`Account ${plan.precondition.account} is a different account than the one planned (its name or aliases changed). Nothing was deleted. Make a new plan.`);
       } else if (plan.precondition?.type === "mac-entry-state") {
-        const current = await callOperation("get_rest_domain_domain_macs_1", {
-          pathParams: { domain: plan.precondition.domain },
-          queryParams: { adr: plan.precondition.mac },
-        });
+        const current = await readMacEntryOrNew(callOperation, plan.precondition.domain, plan.precondition.mac);
         if (stateHash(current.data) !== plan.precondition.expectedHash) {
           throw new Error(`MAC provisioning entry '${plan.precondition.mac}' changed after the plan was created. Nothing was written; create and review a new plan.`);
         }
