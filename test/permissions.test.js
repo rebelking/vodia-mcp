@@ -397,3 +397,15 @@ test("one password turns on all three danger switches for one short time, and of
   assert.equal((await all({ on: false })).ok, true);
   for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).on, false, name);
 });
+
+test("one password stops the asking on all three danger switches, and asking again is instant", async () => {
+  const boxes = (body) => web("/no-ask-all", body);
+  assert.equal((await boxes({ noAsk: true, proof: proof(PASSWORD) })).status, 409);
+  assert.equal((await web("/permissions-all", { on: true, minutes: 60, proof: proof(PASSWORD) })).ok, true);
+  assert.equal((await boxes({ noAsk: true })).status, 428);
+  assert.equal((await boxes({ noAsk: true, proof: proof(PASSWORD) })).ok, true);
+  for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, true, name);
+  assert.equal((await boxes({ noAsk: false })).ok, true);
+  for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, false, name);
+  assert.equal((await web("/permissions-all", { on: false })).ok, true);
+});

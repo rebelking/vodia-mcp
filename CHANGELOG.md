@@ -1,5 +1,9 @@
 # Version history
 
+## Unreleased (ask-boxes-all): the three "Ask me" boxes together
+
+- Two buttons in the Dangerous changes box handle the three "Ask me on the approval page before each change" boxes at once. **Ask me on all three** is instant, because asking is the safe side. **Stop asking on all three** needs your passkey or password once, and only works while all three switches are on. Turning a switch off and on again still brings the asking back.
+
 ## Unreleased (danger-one-click): all three dangerous switches with one password
 
 - A new **Turn on all three** button in the Dangerous changes box turns on Deletes, Tenant and history deletes, and System-wide changes together. It asks for your passkey or password once, and they share one timer: 15 minutes, 1 hour (the starting choice) or 4 hours. There is no "until I turn it off" for this button. **Turn all off** is instant. Each switch keeps its own "ask me" box, and the one-at-a-time switches work as before.

@@ -353,6 +353,18 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     log(on ? "setup_permissions_all_on" : "setup_permissions_all_off", who, { permissions: names, minutes });
     return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
   });
+  // The three "Ask me on the approval page" boxes together. Asking again is instant; stopping the asking needs proof, once.
+  route("post", "/no-ask-all", "admin", (req, _res, who) => {
+    const value = req.body?.noAsk === true, names = DANGER();
+    if (value) {
+      const off = names.filter((name) => !desk.permission(name).on);
+      if (off.length) throw new Problem(409, `Turn these on first: ${off.map((name) => PERMISSIONS[name].title).join(", ")}. Nothing was changed.`);
+      extra.prove(req, who, "no-ask-all");
+    }
+    for (const name of names) desk.setNoAsk(name, value, `user:${who.user.id}`);
+    log(value ? "setup_no_ask_all_on" : "setup_no_ask_all_off", who, { permissions: names });
+    return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
+  });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;
     if (on) extra.prove(req, who, "changes-on");
