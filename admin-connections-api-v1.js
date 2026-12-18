@@ -282,9 +282,11 @@ async function route(req, res) {
     }
     const id = randomBytes(32).toString("hex");
     const csrf = randomBytes(24).toString("hex");
-    sessions.set(id, { csrf, expiresAt: Date.now() + SESSION_TTL_MS });
+    // The setup page may ask for a shorter unlock (minutes). It can only shorten the time, never lengthen it.
+    const ttl = Math.min(SESSION_TTL_MS, Math.max(60_000, Number(data.minutes) * 60_000 || SESSION_TTL_MS));
+    sessions.set(id, { csrf, expiresAt: Date.now() + ttl });
     return json(res, 200, { ok: true, csrf }, {
-      "set-cookie": `vodia_admin_connections=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}`
+      "set-cookie": `vodia_admin_connections=${id}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${Math.floor(ttl / 1000)}`
     });
   }
 

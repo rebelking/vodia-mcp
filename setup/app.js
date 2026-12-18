@@ -281,15 +281,23 @@ function setupPage(state, link) {
     ["changes", "Changes and approvals", () => [changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
     ["email", "Email alerts", () => [emailCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
+    ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
   ];
   const wanted = link ? "people" : location.hash.slice(1);
   const current = pages.find(([id]) => id === wanted) || pages[0];
   const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
   const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, name));
-  const outside = [["/pcap", "Call captures"], ["/admin-connections/", "AWS, Microsoft 365, Cloudflare"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
+  const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
   show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
+}
+// The AWS, Microsoft 365 and Cloudflare keys live on their own page. A person opens it here, for 15 minutes, with a passkey or password.
+function connectionsCard() {
+  const spot = h("div", { className: "stack" });
+  const open = h("button", { type: "button", className: "main" }, "Unlock for 15 minutes");
+  open.addEventListener("click", () => run(open, spot, "Unlocking\u2026", async () => { await sure("/connections/unlock", {}); location.href = "/admin-connections/"; }));
+  return section("+", "", "AWS, Microsoft 365 and Cloudflare", "These keys are the most sensitive thing on this server. Unlock them with your passkey or password. The page opens for 15 minutes and then locks again. An AI app cannot do this for you.", open, spot);
 }
 // The switch that lets AI apps ask for changes, and the way to the requests.
 function changesCard(state, refresh) {

@@ -1,5 +1,6 @@
 // Vodia MCP setup page: one login for the PBX connection, the AI apps and people.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
@@ -382,6 +383,23 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   route("post", "/email/test", "admin", async (req, _res, who) => {
     limit(req, "email-test", 10);
     try { return { ...(await mail.test(`user:${who.user.id}`)) }; } catch (error) { throw error instanceof EmailProblem ? new Problem(422, error.message) : error; }
+  });
+  // Opens the AWS / Microsoft 365 / Cloudflare page for 15 minutes without the key from the command line.
+  // Only a signed-in person who proves it with a passkey or password gets in, so an AI app cannot do this.
+  route("post", "/connections/unlock", "admin", async (req, res, who) => {
+    extra.prove(req, who, "connections-unlock");
+    limit(req, "connections-unlock", 10);
+    const keyFile = process.env.VODIA_ADMIN_CONNECTIONS_KEY_FILE || "/var/lib/vodia-mcp/admin-connections.key";
+    const port = Number(process.env.VODIA_ADMIN_CONNECTIONS_PORT || 3112), host = process.env.VODIA_ADMIN_CONNECTIONS_HOST || "127.0.0.1";
+    let key;
+    try { key = readFileSync(keyFile, "utf8").trim(); } catch { throw new Problem(503, "The connections page is not set up on this server."); }
+    let reply;
+    try { reply = await fetch(`http://${host}:${port}/admin-connections-api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, minutes: 15 }) }); } catch { throw new Problem(503, "The connections page is not running. Try again in a minute."); }
+    const cookie = reply.headers.get("set-cookie");
+    if (!reply.ok || !cookie) throw new Problem(502, "The connections page did not open. Nothing was changed.");
+    res.setHeader("Set-Cookie", cookie);
+    log("admin_connections_unlocked", who, { minutes: 15 });
+    return { ok: true, minutes: 15 };
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;

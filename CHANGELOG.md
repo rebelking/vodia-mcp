@@ -5,6 +5,10 @@
 # Version history
 
 
+## Unlock admin connections from the setup page (test branch)
+- New "AWS, Microsoft, Cloudflare" entry in the left menu with an "Unlock for 15 minutes" button. It needs your passkey or password plus code, then opens the connections page for 15 minutes with no key to copy from the command line. It locks itself again. There is no AI tool for it.
+- The setup page is wider and fills more of the screen.
+
 ## December 18, 2026 — new read-only pages (test branch)
 
 - The AI can now read 8 more things the Vodia web portal shows: cluster servers, tenants and numbers, localization text, the tenant logo, and an extension's buttons, web template and recordings. They only read.

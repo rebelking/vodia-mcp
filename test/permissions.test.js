@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
@@ -47,9 +47,14 @@ const web = webAs(() => ({ cookie, csrf }));
 const waiting = async () => (await web("/approvals")).waiting;
 const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) });
 
+// Stands in for the admin connections page: it opens only for the right key and says how long.
+const unlocks = [];
+const connections = createServer((req, res) => { let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => { const sent = JSON.parse(data || "{}"); unlocks.push(sent); if (sent.key !== "the-key") { res.statusCode = 401; return res.end("{}"); } res.setHeader("set-cookie", "vodia_admin_connections=abc; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=900"); res.setHeader("content-type", "application/json"); res.end('{"ok":true}'); }); });
 test.before(async () => {
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
-  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
+  writeFileSync(join(dir, "conn.key"), "the-key\n");
+  await new Promise((done) => connections.listen(0, "127.0.0.1", done));
+  env = { VODIA_ADMIN_CONNECTIONS_KEY_FILE: join(dir, "conn.key"), VODIA_ADMIN_CONNECTIONS_PORT: String(connections.address().port), PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
     VODIA_ADMIN_PROFILE: "full", VODIA_ENABLE_DESTRUCTIVE: "true",
     VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
     VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_AUDIT_LOG: join(dir, "audit.jsonl"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
@@ -60,7 +65,7 @@ test.before(async () => {
   cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
   assert.equal((await web("/changes", { on: true, proof: proof(PASSWORD) })).changes, true);
 });
-test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
+test.after(() => { connections.close(); server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
 
 
 const flip = (name, on, extra = {}) => web("/permissions", { name, on, ...extra, ...(on ? { proof: proof(PASSWORD) } : {}) });
@@ -426,4 +431,13 @@ test("email alert settings need proof, keep the password secret and validate inp
   assert.ok(!JSON.stringify(read).includes("very-secret-pw"));
   assert.equal(read.email.alerts.summary, true);
   assert.equal(read.email.alerts.timer, false);
+});
+
+test("the connections page opens from the setup page for 15 minutes, only with proof", async () => {
+  assert.equal((await web("/connections/unlock", {})).status, 428);
+  assert.equal(unlocks.length, 0);
+  const done = await web("/connections/unlock", { proof: proof(PASSWORD) });
+  assert.equal(done.ok, true);
+  assert.match(done.cookie, /vodia_admin_connections=abc/);
+  assert.deepEqual(unlocks.at(-1), { key: "the-key", minutes: 15 });
 });
