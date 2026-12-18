@@ -242,3 +242,12 @@ test("a phone can have several lines, and a missing extension gets a message the
   assert.equal(empty.bad, true);
   assert.match(empty.text, /extension/i);
 });
+
+test("portal-only read pages are listed as callable reads", async () => {
+  Object.assign(process.env, { VODIA_URL: "http://127.0.0.1:9", VODIA_USER: "x", VODIA_PASS: "x" });
+  const { catalog } = await import("../index.js");
+  for (const path of ["/rest/system/cluster/servers", "/rest/user/{account}/buttons", "/rest/user/{account}/recs"]) {
+    const op = catalog.operations.find((o) => o.path === path);
+    assert.ok(op && op.callable && op.method === "GET", path);
+  }
+});

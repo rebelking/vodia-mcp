@@ -69,6 +69,31 @@ export const catalog = JSON.parse(
   readFileSync(resolve(projectRoot, "generated/read-catalog.json"), "utf8")
 );
 
+// Read-only pages the Vodia web portal loads that the official API file does not list.
+// Seen in portal captures (PBX 70.10, 2026-12-18). They only read; nothing here changes the PBX.
+{
+  const P = (name, where, description, example) => ({ name, in: where, required: true, description, type: "string", enum: null, example });
+  const domain = P("domain", "path", "Tenant (domain) hostname.", "pbx.example.com");
+  const account = P("account", "path", "Account as extension@domain.", "2001@pbx.example.com");
+  const portalReads = [
+    ["get_rest_system_cluster_servers", "/rest/system/cluster/servers", "List cluster servers", []],
+    ["get_rest_system_cluster_tenants", "/rest/system/cluster/tenants", "List which tenants run on which cluster server", []],
+    ["get_rest_system_cluster_numbers", "/rest/system/cluster/numbers", "List cluster numbers", []],
+    ["get_rest_system_localization_lang", "/rest/system/localization/en", "Read the English localization text", []],
+    ["get_rest_domain_domain_image", "/rest/domain/{domain}/image", "Read the tenant logo image info", [domain]],
+    ["get_rest_user_account_buttons", "/rest/user/{account}/buttons", "Read an extension's phone buttons", [account]],
+    ["get_rest_user_account_webtempl", "/rest/user/{account}/webtempl", "Read an extension's web button template", [account]],
+    ["get_rest_user_account_recs", "/rest/user/{account}/recs", "List an extension's call recordings", [account]],
+  ];
+  for (const [operationId, path, summary, parameters] of portalReads) {
+    if (!catalog.operations.some((op) => op.operationId === operationId || op.path === path)) {
+      catalog.operations.push({ operationId, method: "GET", path, summary, description: `${summary}. Seen in the Vodia web portal (read only).`, tags: ["Portal captures"], parameters, callable: true, blockedReason: null });
+      catalog.totalGetOperations += 1;
+      catalog.callableOperations += 1;
+    }
+  }
+}
+
 const PBX_URL = (process.env.VODIA_URL || "").replace(/\/+$/, "");
 const PBX_USER = process.env.VODIA_USER || "";
 const PBX_PASS = process.env.VODIA_PASS || "";

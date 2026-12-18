@@ -1,6 +1,12 @@
 # Version history
 
 
+## December 18, 2026 — new read-only pages (test branch)
+
+- The AI can now read 8 more things the Vodia web portal shows: cluster servers, tenants and numbers, localization text, the tenant logo, and an extension's buttons, web template and recordings. They only read.
+- Phone provisioning also sends the MAC under the name `address`, which is what the PBX uses.
+- Checked against your portal captures: trunk create, enable/disable and delete already use the right calls. Tenant settings saves use the same call too.
+
 ## December 18, 2026 — add-phone card (test branch)
 
 - New card for adding a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink), SIP transport, T.38 and refresh. The AI app opens it with `show_device_form`; you fill it in instead of the AI guessing.
