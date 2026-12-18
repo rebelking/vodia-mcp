@@ -339,7 +339,7 @@ const unused = { enable() {}, disable() {}, update() {}, remove() {} };
 
 // The apply tool for the plan tools whose apply tool is certain. Others get "the matching apply tool".
 function applyToolFor(name, result) {
-  const id = String(result?.structuredContent?.changeId || result?.structuredContent?.change_id || "");
+  const found = result?.structuredContent, id = String(found?.changeId || found?.change_id || found?.data?.changeId || found?.data?.change_id || "");
   if (/^account-batch-/.test(id)) return "apply_account_batch";
   if (/^delete-accounts-/.test(id)) return "apply_delete_accounts";
   const known = { plan_update_tenant_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change" };

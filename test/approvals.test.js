@@ -300,3 +300,9 @@ test("a plan tells the AI app what to call next, and still changes nothing", asy
   assert.match(made.text, /nothing until they approve/); assert.equal(writes.length, before);
   const read = await call("list_domains", {}); assert.doesNotMatch(read.text, /NEXT STEP/);
 });
+test("a batch plan names the batch apply tool in its next step", async () => {
+  const before = writes.length, made = await call("plan_account_batch", { domain: "one.example.com", reason: "add one", operations: [{ action: "create", type: "extensions", accounts: "7800" }] });
+  assert.equal(made.bad, false, made.text); assert.match(made.text, /NEXT STEP/);
+  assert.match(made.text, /Call apply_account_batch now/); assert.doesNotMatch(made.text, /Call apply_vodia_change now/);
+  assert.equal(writes.length, before);
+});

@@ -212,3 +212,10 @@ test("accounts that have one name get it in the right field, and extensions keep
   const person = await call("plan_account_batch", { domain: "one.example.com", reason: "rename", operations: [{ action: "update", account: "7000", changes: { first_name: "Sam", display_name: "Lee" } }] });
   assert.deepEqual(person.data.operations[0].changes, { first_name: "Sam", display_name: "Lee" });
 });
+
+test("the field search knows the name fields of every account type", async () => {
+  const found = async (object_type) => (await call("find_setting_field", { query: "name", object_type })).data.matches.map((row) => row.field);
+  assert.ok((await found("conference")).includes("name"));
+  assert.ok((await found("orbit")).includes("name"));
+  for (const type of ["queue", "huntgroup", "paging", "srvflag", "callingcard", "attendant"]) assert.ok((await found(type)).includes("display"), type);
+});

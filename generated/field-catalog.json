@@ -1244,6 +1244,45 @@
    ]
   },
   {
+   "field": "display",
+   "label": "Name",
+   "words": "name display label",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "queue",
+     "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "huntgroup",
+     "title": "Hunt group (ring group)",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "paging",
+     "title": "Paging group",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "srvflag",
+     "title": "Service flag",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "callingcard",
+     "title": "Calling card",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "attendant",
+     "title": "Auto attendant",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
    "field": "display_name",
    "label": "Last name (display name)",
    "words": "last name surname family name display name",
@@ -2598,6 +2637,25 @@
     {
      "type": "queue",
      "title": "Call queue (ACD)",
+     "plan": "plan_update_account"
+    }
+   ]
+  },
+  {
+   "field": "name",
+   "label": "Name",
+   "words": "name room orbit label",
+   "secret": false,
+   "inApiCatalog": false,
+   "objects": [
+    {
+     "type": "conference",
+     "title": "Conference room",
+     "plan": "plan_update_account"
+    },
+    {
+     "type": "orbit",
+     "title": "Park orbit",
      "plan": "plan_update_account"
     }
    ]
