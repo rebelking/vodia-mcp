@@ -8,6 +8,7 @@ Use: sudo vodia-mcp COMMAND
 
   status              Is everything working?
   setup-link EMAIL    Make a one-time link for a new administrator, or a forgotten password
+  reset-2fa EMAIL     Clear a person's authenticator app (lost phone). They set up a new one at next sign-in
   changes on|off      Let AI apps ask for changes, or stop all changes right now
   allow               Show what AI apps may do (sensitive, deletes, bigdeletes, system)
   allow NAME on|off   Turn one on or off. Add --for 60 to turn it off again after 60 minutes
@@ -57,6 +58,10 @@ case "$command" in
     if [[ "${3:-}" == --for ]]; then [[ "${4:-}" =~ ^(15|60|240|1440)$ ]] || fail "Use --for 15, 60, 240 or 1440 (minutes)."; minutes="--minutes $4"; fi
     setpriv --reuid=vodiamcp --regid=vodiamcp --init-groups env -i PATH="$PATH" DB_PATH="$(setting DB_PATH)" PUBLIC_BASE_URL="$BASE" SESSION_SECRET="$(setting SESSION_SECRET)" \
       node --disable-warning=ExperimentalWarning "$APP/auth-cli.js" allow $name $want $minutes;;
+  reset-2fa)
+    email="${1:-}"; [[ "$email" == *@*.* ]] || fail "Add the person's email: sudo vodia-mcp reset-2fa name@example.com"
+    setpriv --reuid=vodiamcp --regid=vodiamcp --init-groups env -i PATH="$PATH" DB_PATH="$(setting DB_PATH)" PUBLIC_BASE_URL="$BASE" SESSION_SECRET="$(setting SESSION_SECRET)" \
+      node --disable-warning=ExperimentalWarning "$APP/auth-cli.js" reset-2fa "$email";;
   update)
     file="$(mktemp)"; trap 'rm -f "$file"' EXIT
     ref=main; for ((i = 1; i <= $#; i++)); do [[ "${!i}" == --ref ]] && { j=$((i + 1)); ref="${!j:-main}"; }; done

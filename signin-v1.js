@@ -120,16 +120,24 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
   // Asks for a fingerprint, face, PIN or password right now, for this one action. Being signed in is
   // not enough: an AI that controls the browser could click a button, but it cannot do this.
   const hasPassword = (id) => !db.prepare("SELECT 1 FROM setup_no_password WHERE user_id=?").get(id);
-  const ways = (id) => ({ passkey: own(id).passkeys.length > 0, password: hasPassword(id) });
+  // A password only counts as proof together with a code from the authenticator app.
+  const ways = (id) => ({ passkey: own(id).passkeys.length > 0, password: hasPassword(id) && auth.secondFactor.enrolled(id) });
   function prove(req, who, purpose) {
     const can = ways(who.user.id), proof = req.body?.proof;
-    if (!can.passkey && !can.password) throw new Problem(409, "Add a passkey on the setup page first. It proves that it is really you.");
+    if (!can.passkey && !can.password) throw new Problem(409, hasPassword(who.user.id) ? "Add a passkey first, or sign out and sign in with your password to set up your authenticator app." : "Add a passkey on the setup page first. It proves that it is really you.");
     if (!proof) throw Object.assign(new Problem(428, "Confirm that it is you."), { reason: "confirm", more: { purpose, ways: can } });
     limit(req, "confirm", 60);
     if (proof.passkey) {
       const { user, started } = usePasskey(proof.passkey, "confirm");
       if (user.id !== who.user.id || started.userId !== who.user.id || started.purpose !== purpose) throw bad();
-    } else if (!can.password || !auth.authenticate(who.user.email, proof.password)) throw new Problem(403, "That password is not right. After 5 wrong tries, the account locks for 15 minutes.");
+    } else {
+      if (!can.password || !auth.authenticate(who.user.email, proof.password)) throw new Problem(403, "That password is not right. After 5 wrong tries, the account locks for 15 minutes.");
+      if (!auth.secondFactor.check(who.user.id, proof.code, { again: true })) {
+        auth.noteSecondFactorFailure(who.user.id);
+        throw new Problem(403, "That code is not right. Type the newest code from your authenticator app, or a recovery code.");
+      }
+      auth.unlockUser(who.user.id);
+    }
   }
   route("post", "/confirm/options", "user", (req, _res, who) => ({ challenge: remember({ kind: "confirm", userId: who.user.id, purpose: String(req.body?.purpose || "") }, 120), rpId, allow: own(who.user.id).passkeys.map((key) => key.id) }));
   route("post", "/passkeys/options", "user", (req, _res, who) => {

@@ -118,6 +118,7 @@ Start with `sudo vodia-mcp status`.
 ## More
 
 - Google and Microsoft sign-in, and passkeys, are on the setup page.
+- Password sign-ins also need a code from an authenticator app. Lost phone: use a recovery code, or an administrator runs `sudo vodia-mcp reset-2fa name@example.com`.
 - Download the PCAP file of a call at `/pcap`, or ask your AI app for the link.
 - AWS, Microsoft 365 and Cloudflare settings are at `/admin-connections/`. Get the key with `sudo vodia-mcp connections-key`.
 - [Which AI model to use](docs/choosing-a-model.md)

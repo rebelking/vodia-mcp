@@ -10,6 +10,7 @@ package includes its own license text in `node_modules`.
 | express | Web server | MIT |
 | zod | Checking input | MIT |
 | bcryptjs | Protecting passwords | BSD-3-Clause |
+| qrcode | Drawing the QR code for the authenticator app | MIT |
 | yaml | Reading the Vodia API description | ISC |
 | @aws-sdk/* | AWS features | Apache-2.0 |
 

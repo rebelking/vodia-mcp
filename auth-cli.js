@@ -79,6 +79,15 @@ try {
     case "disable-user":
       output(service.setUserStatus(argument("user-id"), "disabled"));
       break;
+    case "reset-2fa":
+    case "reset-second-factor": {
+      const email = String(process.argv[3] || argument("email")).trim().toLowerCase();
+      const user = service.listUsers().find((item) => item.email === email);
+      if (!user) throw new Error(`No user with email ${email}.`);
+      service.resetSecondFactor(user.id);
+      console.log(`Reset the authenticator app for ${email}. They set up a new one at their next password sign-in.`);
+      break;
+    }
     case "unlock-user":
       output(service.unlockUser(argument("user-id")));
       break;

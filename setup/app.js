@@ -18,7 +18,7 @@ async function api(path, body) {
       : { method: "POST", headers: { "content-type": "application/json", "x-setup-csrf": csrf }, body: JSON.stringify(body) });
   } catch { throw Object.assign(new Error("The server did not answer. Wait a few seconds, then try again."), { status: 0 }); }
   const data = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw Object.assign(new Error(data.error || "The server is restarting. Wait a few seconds, then try again."), { status: reply.status, reason: data.reason, purpose: data.purpose, ways: data.ways });
+  if (!reply.ok) throw Object.assign(new Error(data.error || "The server is restarting. Wait a few seconds, then try again."), { status: reply.status, reason: data.reason, purpose: data.purpose, ways: data.ways, data });
   if (data.csrf) csrf = data.csrf;
   return data;
 }
@@ -34,7 +34,8 @@ async function sure(path, body) {
       const key = ways.passkey && VodiaSignIn.supported && h("button", { type: "button", className: "main wide" }, "Use my passkey");
       if (key) key.addEventListener("click", () => run(key, spot, "Waiting for your passkey\u2026", async () => send(await VodiaSignIn.confirm(purpose, csrf))));
       const password = field("Your Vodia MCP password", { type: "password", autocomplete: "new-password", required: true });
-      const typed = ways.password && form([password.box], "Confirm", "Checking\u2026", () => send({ password: password.input.value }));
+      const code = field("Code from your authenticator app", { autocomplete: "one-time-code", inputMode: "numeric", maxLength: 12, required: true }, "Or one of your recovery codes.");
+      const typed = ways.password && form([password.box, code.box], "Confirm", "Checking\u2026", () => send({ password: password.input.value, code: code.input.value }));
       box.append(h("div", { className: "stack" }, h("div", {}, h("h2", { id: "sure-title" }, "Confirm it\u2019s you"), h("p", { className: "muted" }, "This keeps an AI from doing it for you.")), key, spot,
         key && typed ? h("details", {}, h("summary", {}, "Use my password"), h("div", { className: "stack" }, typed)) : typed || (!key && note("bad", "This browser can\u2019t use your passkey. Open this page on the device that has it.")),
         h("button", { type: "button", onclick: () => box.close() }, "Cancel")));
@@ -116,12 +117,49 @@ function otherWays(options, more, passkey) {
     options.google && way("Continue with Google", () => VodiaSignIn.go("google", { back: location.pathname + location.search, ...more })), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", { back: location.pathname + location.search, ...more }))].filter(Boolean);
   return ways.length ? h("div", { className: "stack" }, h("div", { className: "or" }, "or"), spot, ...ways) : null;
 }
+// After a right password: scan the QR code once, then type the 6-digit code each time.
+function codeStep(started) {
+  top_.replaceChildren();
+  const enroll = started.enroll, code = field(enroll ? "6-digit code from the app" : "6-digit code or recovery code", { autocomplete: "one-time-code", inputMode: enroll ? "numeric" : "text", maxLength: 12, required: true });
+  let qr = null;
+  if (enroll) {
+    const svg = new DOMParser().parseFromString(started.setup.qr, "image/svg+xml").documentElement;
+    svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "QR code for your authenticator app");
+    qr = h("div", { className: "qr" }, document.importNode(svg, true));
+  }
+  show(true, enroll ? title("Add a second step", "Password sign-ins now need a code from an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.")
+    : title("Enter your code", "Open your authenticator app and type the 6-digit code for Vodia MCP."),
+    h("div", { className: "card stack" },
+      enroll && h("ol", { className: "muted" }, h("li", {}, "Open the app and scan this code."), h("li", {}, "Type the 6-digit code it shows.")), qr,
+      enroll && h("p", { className: "muted small" }, "Can\u2019t scan? Enter this key: ", h("code", {}, started.setup.secret)),
+      form([code.box], enroll ? "Turn on and continue" : "Continue", "Checking\u2026", async () => {
+        let done;
+        try { done = await api("/login/code", { ticket: started.ticket, code: code.input.value }); }
+        catch (error) { if (/Start again|took too long/.test(error.message)) { history.replaceState(null, "", "/setup"); } throw error; }
+        history.replaceState(null, "", location.pathname.startsWith("/join") ? "/setup" : location.pathname + location.search);
+        if (done.recoveryCodes) return recoveryPage(done.recoveryCodes);
+        await start();
+      })),
+    h("p", { className: "muted" }, enroll ? "Lost your phone later? Use a recovery code, or ask your administrator to reset your second step." : "Lost your phone? Type one of your recovery codes instead."));
+  code.input.focus();
+}
+function recoveryPage(codes) {
+  const done = h("button", { type: "button", className: "main wide" }, "I saved them");
+  done.addEventListener("click", () => start());
+  show(true, title("Save your recovery codes", "If you lose your phone, each code lets you sign in once. They are only shown now."),
+    h("div", { className: "card stack" }, h("pre", { className: "codes" }, codes.join("\n")),
+      h("button", { type: "button", className: "wide", onclick: (event) => navigator.clipboard?.writeText(codes.join("\n")).then(() => { event.target.textContent = "Copied"; }) }, "Copy"), done));
+}
+// Sends a password sign-in, and moves on to the code step when the server asks for it.
+async function withCode(work) {
+  try { await work(); await start(); } catch (error) { if (error.reason === "code") return codeStep(error.data); throw error; }
+}
 async function signInPage() {
   top_.replaceChildren();
   const options = await api("/options").catch(() => ({}));
   const email = field("Email", { type: "email", autocomplete: "username", required: true }), password = field("Password", { type: "password", autocomplete: "current-password", required: true });
   show(true, title("Sign in", "Use your Vodia MCP email and password."), h("div", { className: "card" },
-    form([email.box, password.box], "Sign in", "Signing in\u2026", async () => { await api("/login", { email: email.input.value, password: password.input.value }); await start(); }), otherWays(options, {}, true)),
+    form([email.box, password.box], "Sign in", "Signing in\u2026", () => withCode(() => api("/login", { email: email.input.value, password: password.input.value }))), otherWays(options, {}, true)),
     h("p", { className: "muted" }, "Forgot your password? Ask the person who invited you for a new password link."));
   email.input.focus();
 }
@@ -184,8 +222,8 @@ function peopleList(state, refresh, showLink) {
     const role = person.you || person.role === "approver" || off ? h("span", { className: "role" }, off ? "Turned off" : person.role === "admin" ? "Make changes" : person.role === "approver" ? "Approver" : "Look things up")
       : h("select", { "aria-label": `What ${person.email} can do`, onchange: async (event) => { try { await sure(`${path}/access`, { access: event.target.value }); await refresh(); } catch (error) { event.target.value = person.role; spot.replaceChildren(note("bad", error.message)); } } },
         h("option", { value: "viewer", selected: person.role === "viewer" }, "Look things up"), h("option", { value: "admin", selected: person.role === "admin" }, "Make changes"));
-    return h("li", {}, h("span", { className: "who" }, person.email + (person.you ? " (you)" : "")), role,
-      !off && act("New password link", `${path}/password-link`, {}, showLink), !person.you && act(off ? "Turn on" : "Turn off", `${path}/access`, { access: off ? "on" : "off" }));
+    return h("li", {}, h("span", { className: "who" }, person.email + (person.you ? " (you)" : ""), person.secondFactor && h("span", { className: "when" }, "Authenticator app on")), role,
+      !off && act("New password link", `${path}/password-link`, {}, showLink), person.secondFactor && act("Reset authenticator", `${path}/second-factor-reset`, {}), !person.you && act(off ? "Turn on" : "Turn off", `${path}/access`, { access: off ? "on" : "off" }));
   });
   const invites = state.invites.map((invite) => h("li", {}, h("span", { className: "who" }, invite.email), h("span", { className: "role" }, "Invited"), act("Cancel invite", `/invites/${invite.id}/cancel`, {})));
   return h("div", { className: "stack" }, spot, h("ul", { className: "people" }, rows, invites));
@@ -360,7 +398,8 @@ async function joinPage(token) {
   const join = invite.kind === "invite", password = field(join ? "Choose a password" : "New password", { type: "password", autocomplete: "new-password", minLength: 12, required: true }, "At least 12 characters.");
   show(true, title(invite.owner ? "Welcome to Vodia MCP" : join ? "Join Vodia MCP" : "Choose a new password", join ? invite.owner ? "Create the first administrator account. Next you connect your PBX." : `${invite.from} invited you to use your phone system through Claude, ChatGPT, Codex or Grok.` : "You will need to reconnect your AI apps afterwards."),
     h("div", { className: "card" }, form([h("div", {}, h("div", { className: "muted" }, "Your email"), h("div", {}, invite.email)), password.box], join ? "Create my account" : "Save password", "Saving\u2026", async () => {
-      await api("/join/accept", { token, password: password.input.value });
+      try { await api("/join/accept", { token, password: password.input.value }); }
+      catch (error) { if (error.reason !== "code") throw error; history.replaceState(null, "", "/setup"); return codeStep(error.data); }
       history.replaceState(null, "", "/setup"); await start();
     }), join && otherWays(options, { token }, false)));
   password.input.focus();

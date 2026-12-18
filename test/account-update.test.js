@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
@@ -44,7 +45,7 @@ async function rpc(token, method, params) {
 }
 const call = async (name, args) => { const result = await rpc(admin, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent?.data }; };
 const waiting = async () => (await web("/approvals")).waiting;
-const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } });
+const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) });
 
 test.before(async () => {
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
@@ -55,9 +56,9 @@ test.before(async () => {
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
   admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
-  const signedIn = await web("/login", { email: "owner@example.com", password: PASSWORD });
+  const signedIn = await signInWithCode(web, { email: "owner@example.com", password: PASSWORD });
   cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
-  assert.equal((await web("/changes", { on: true, proof: { password: PASSWORD } })).changes, true);
+  assert.equal((await web("/changes", { on: true, proof: proof(PASSWORD) })).changes, true);
 });
 test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
 

@@ -1,5 +1,16 @@
 # Version history
 
+## Unreleased (security-1.1.0): second factor for password sign-ins
+
+- Signing in with a password now also needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy). This covers the connector sign-in that Claude, ChatGPT, Codex and Grok open, the setup page, invite links and new-password links.
+- The first password sign-in after updating shows a QR code to scan. Nothing is signed in until the code from the app is right, so nobody is locked out by the update.
+- Ten one-time recovery codes are shown once, when the app is set up.
+- Each code signs in once. Wrong codes count with wrong passwords: 5 in a row lock the account for 15 minutes.
+- "Confirm it's you" with a password now needs the code too. A password alone is no longer proof.
+- Passkeys, Google and Microsoft sign-in are unchanged, because they already prove two things.
+- Administrators can reset someone's app from the People list ("Reset authenticator") or with `sudo vodia-mcp reset-2fa name@example.com`.
+- Adds the `qrcode` package (MIT) to draw the QR code on the server.
+
 ## 1.1.0 follow-up — December 17, 2026
 
 This follow-up keeps the connector version at `1.1.0`. It improves approval visibility and verifies the result of account changes directly on the PBX.

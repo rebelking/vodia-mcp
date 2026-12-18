@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { totpAt } from "../second-factor-v1.js";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-mcp-")), port = 33100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
@@ -24,8 +25,22 @@ test("a setup link creates the first administrator, once", async () => {
   assert.equal((await post("/setup-api/join/check", { token: old })).status, 410);
   assert.equal((await (await post("/setup-api/join/check", { token })).json()).owner, true);
   assert.equal((await post("/setup-api/join/accept", { token, password: "short" })).status, 422);
-  const done = await post("/setup-api/join/accept", { token, password: "a long password" });
-  assert.equal(done.status, 200); assert.equal((await done.json()).admin, true);
+  const asked = await post("/setup-api/join/accept", { token, password: "a long password" });
+  assert.equal(asked.status, 428);
+  const step = await asked.json();
+  assert.equal(step.reason, "code"); assert.equal(step.enroll, true); assert.match(step.setup.qr, /^<svg/);
+  const secret = new URL(step.setup.uri).searchParams.get("secret");
+  assert.equal((await post("/setup-api/login/code", { ticket: step.ticket, code: "12345" })).status, 403);
+  const done = await post("/setup-api/login/code", { ticket: step.ticket, code: totpAt(secret, Math.floor(Date.now() / 30000)) });
+  assert.equal(done.status, 200);
+  const body = await done.json();
+  assert.equal(body.admin, true); assert.equal(body.recoveryCodes.length, 10);
+  // A password alone no longer signs in; the code or a recovery code does, and a recovery code works once.
+  const second = await (await post("/setup-api/login", { email: "owner@example.com", password: "a long password" })).json();
+  assert.equal(second.reason, "code"); assert.equal(second.enroll, false); assert.equal(second.setup, undefined);
+  assert.equal((await post("/setup-api/login/code", { ticket: second.ticket, code: body.recoveryCodes[0] })).status, 200);
+  const third = await (await post("/setup-api/login", { email: "owner@example.com", password: "a long password" })).json();
+  assert.equal((await post("/setup-api/login/code", { ticket: third.ticket, code: body.recoveryCodes[0] })).status, 403);
   assert.equal((await post("/setup-api/join/accept", { token, password: "a long password" })).status, 410);
   const again = await (await post("/setup-api/join/check", { token: link("owner@example.com") })).json();
   assert.equal(again.kind, "password");

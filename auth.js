@@ -1,3 +1,4 @@
+import { SecondFactor } from "./second-factor-v1.js";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -102,7 +103,7 @@ function parseCookies(req) {
 
 export function page(title, body) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"><link rel="stylesheet" href="/setup-assets/look.css"><script src="/setup-assets/look.js"></script><style>
-  body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}header{display:flex;justify-content:space-between;align-items:center;padding:20px 40px;background:var(--bg);border-bottom:1px solid var(--line)}header strong{font-size:20px}.card{box-sizing:border-box;width:calc(100% - 32px);max-width:460px;margin:6vh auto;padding:32px;border:1px solid var(--line);border-radius:16px;background:var(--card)}h1{margin-top:0}label{display:block;margin:16px 0 6px;font-weight:600;font-size:15px}input{box-sizing:border-box;width:100%;height:48px;padding:0 14px;border:1px solid var(--edge);border-radius:10px;background:var(--bg);color:var(--ink);font:400 16px Inter,system-ui,sans-serif}main button{margin-top:20px;min-height:48px;padding:11px 18px;border:1px solid #d71920;border-radius:10px;background:#d71920;color:#fff;font:600 16px Inter,system-ui,sans-serif;cursor:pointer}main .secondary{margin-left:8px;border-color:var(--edge);background:var(--card);color:var(--ink)}a{color:var(--ink)}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}form button:only-of-type,main .other{width:100%}main .other,.button{box-sizing:border-box;border:1px solid var(--edge);background:var(--card);color:var(--ink)}main .other{margin-top:12px}.button{display:inline-block;padding:11px 22px;border-radius:10px;font-weight:600;text-decoration:none}#signin{margin-top:22px;padding-top:10px;border-top:1px solid var(--line)}.error{padding:10px 14px;border-radius:10px;background:var(--bad-bg);color:var(--bad-ink)}.muted{color:var(--muted)}.scope{background:var(--chip);padding:10px 14px;border-radius:10px;font-weight:600}@media(max-width:600px){header{padding:16px 20px}.card{padding:24px;margin:24px auto}}</style></head><body><header><div class="brand"><svg viewBox="0 0 205.87 100.71" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vodia" class="logo"><circle class="vl-red" cx="155.09" cy="45.22" r="6.45"/><circle class="vl-red" cx="193.59" cy="12.28" r="12.28"/><circle class="vl-red" cx="184.98" cy="36.61" r="9.71"/><circle class="vl-red" cx="165.39" cy="30.43" r="7.64"/><path class="vl-ink" d="M104.85,56.91L84.68,115.48H69.73L49.8,56.91H64L76.22,97.67a29.24,29.24,0,0,1,1.18,5.84h0.25a33,33,0,0,1,1.27-6L91,56.91h13.8Z" transform="translate(-49.8 -15.79)"/><path class="vl-ink" d="M120.11,116.5q-10.46,0-16.44-5.86t-6-15.91q0-10.37,6.21-16.23t16.79-5.86q10.41,0,16.34,5.86T142.94,94q0,10.41-6.11,16.46T120.11,116.5Zm0.33-34a8.61,8.61,0,0,0-7.11,3.14q-2.53,3.15-2.53,8.9,0,12,9.72,12,9.27,0,9.27-12.38Q129.79,82.52,120.44,82.52Z" transform="translate(-49.8 -15.79)"/><path class="vl-ink" d="M190.24,115.48H177.33v-5.76h-0.16q-4.41,6.78-12.95,6.78A15.85,15.85,0,0,1,151.6,111q-4.78-5.53-4.78-15.46,0-10.37,5.27-16.62a17.18,17.18,0,0,1,13.8-6.25q8.09,0,11.27,5.8h0.16V53.56h12.91v61.92ZM177.57,95.14V92a9.9,9.9,0,0,0-2.37-6.78,8.37,8.37,0,0,0-12.87.67q-2.41,3.37-2.41,9.25,0,5.51,2.33,8.5a8.27,8.27,0,0,0,12.84-.16A13.11,13.11,0,0,0,177.57,95.14Z" transform="translate(-49.8 -15.79)"/><rect class="vl-ink" x="147.3" y="57.86" width="12.91" height="41.82"/><path class="vl-ink" d="M251.67,115.48H239.45v-6h-0.16a13.63,13.63,0,0,1-12.46,7q-6.09,0-9.58-3.45a12.37,12.37,0,0,1-3.49-9.21q0-12.17,14.42-14l11.35-1.51q0-6.86-7.43-6.86a25.38,25.38,0,0,0-14.21,4.45V76.15a32,32,0,0,1,7.37-2.45,38.75,38.75,0,0,1,8.52-1.06q17.89,0,17.89,17.85v25Zm-12.13-17V95.67l-7.6,1q-6.29.82-6.29,5.68a4.69,4.69,0,0,0,1.53,3.61,5.89,5.89,0,0,0,4.15,1.41,7.64,7.64,0,0,0,5.92-2.51A9.07,9.07,0,0,0,239.54,98.49Z" transform="translate(-49.8 -15.79)"/></svg><strong>MCP</strong></div></header><main class="card">${body}</main></body></html>`;
+  body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,Segoe UI,sans-serif}header{display:flex;justify-content:space-between;align-items:center;padding:20px 40px;background:var(--bg);border-bottom:1px solid var(--line)}header strong{font-size:20px}.card{box-sizing:border-box;width:calc(100% - 32px);max-width:460px;margin:6vh auto;padding:32px;border:1px solid var(--line);border-radius:16px;background:var(--card)}h1{margin-top:0}label{display:block;margin:16px 0 6px;font-weight:600;font-size:15px}input{box-sizing:border-box;width:100%;height:48px;padding:0 14px;border:1px solid var(--edge);border-radius:10px;background:var(--bg);color:var(--ink);font:400 16px Inter,system-ui,sans-serif}main button{margin-top:20px;min-height:48px;padding:11px 18px;border:1px solid #d71920;border-radius:10px;background:#d71920;color:#fff;font:600 16px Inter,system-ui,sans-serif;cursor:pointer}main .secondary{margin-left:8px;border-color:var(--edge);background:var(--card);color:var(--ink)}a{color:var(--ink)}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}form button:only-of-type,main .other{width:100%}main .other,.button{box-sizing:border-box;border:1px solid var(--edge);background:var(--card);color:var(--ink)}main .other{margin-top:12px}.button{display:inline-block;padding:11px 22px;border-radius:10px;font-weight:600;text-decoration:none}#signin{margin-top:22px;padding-top:10px;border-top:1px solid var(--line)}.error{padding:10px 14px;border-radius:10px;background:var(--bad-bg);color:var(--bad-ink)}.muted{color:var(--muted)}.qr{background:#fff;padding:12px;border-radius:12px;width:200px;margin:8px auto}.qr svg{display:block;width:100%;height:auto}code,pre{font:600 15px ui-monospace,Menlo,Consolas,monospace}pre{background:var(--chip);padding:12px 16px;border-radius:10px;line-height:1.8}.recovery{margin-bottom:28px;padding-bottom:12px;border-bottom:1px solid var(--line)}.scope{background:var(--chip);padding:10px 14px;border-radius:10px;font-weight:600}@media(max-width:600px){header{padding:16px 20px}.card{padding:24px;margin:24px auto}}</style></head><body><header><div class="brand"><svg viewBox="0 0 205.87 100.71" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vodia" class="logo"><circle class="vl-red" cx="155.09" cy="45.22" r="6.45"/><circle class="vl-red" cx="193.59" cy="12.28" r="12.28"/><circle class="vl-red" cx="184.98" cy="36.61" r="9.71"/><circle class="vl-red" cx="165.39" cy="30.43" r="7.64"/><path class="vl-ink" d="M104.85,56.91L84.68,115.48H69.73L49.8,56.91H64L76.22,97.67a29.24,29.24,0,0,1,1.18,5.84h0.25a33,33,0,0,1,1.27-6L91,56.91h13.8Z" transform="translate(-49.8 -15.79)"/><path class="vl-ink" d="M120.11,116.5q-10.46,0-16.44-5.86t-6-15.91q0-10.37,6.21-16.23t16.79-5.86q10.41,0,16.34,5.86T142.94,94q0,10.41-6.11,16.46T120.11,116.5Zm0.33-34a8.61,8.61,0,0,0-7.11,3.14q-2.53,3.15-2.53,8.9,0,12,9.72,12,9.27,0,9.27-12.38Q129.79,82.52,120.44,82.52Z" transform="translate(-49.8 -15.79)"/><path class="vl-ink" d="M190.24,115.48H177.33v-5.76h-0.16q-4.41,6.78-12.95,6.78A15.85,15.85,0,0,1,151.6,111q-4.78-5.53-4.78-15.46,0-10.37,5.27-16.62a17.18,17.18,0,0,1,13.8-6.25q8.09,0,11.27,5.8h0.16V53.56h12.91v61.92ZM177.57,95.14V92a9.9,9.9,0,0,0-2.37-6.78,8.37,8.37,0,0,0-12.87.67q-2.41,3.37-2.41,9.25,0,5.51,2.33,8.5a8.27,8.27,0,0,0,12.84-.16A13.11,13.11,0,0,0,177.57,95.14Z" transform="translate(-49.8 -15.79)"/><rect class="vl-ink" x="147.3" y="57.86" width="12.91" height="41.82"/><path class="vl-ink" d="M251.67,115.48H239.45v-6h-0.16a13.63,13.63,0,0,1-12.46,7q-6.09,0-9.58-3.45a12.37,12.37,0,0,1-3.49-9.21q0-12.17,14.42-14l11.35-1.51q0-6.86-7.43-6.86a25.38,25.38,0,0,0-14.21,4.45V76.15a32,32,0,0,1,7.37-2.45,38.75,38.75,0,0,1,8.52-1.06q17.89,0,17.89,17.85v25Zm-12.13-17V95.67l-7.6,1q-6.29.82-6.29,5.68a4.69,4.69,0,0,0,1.53,3.61,5.89,5.89,0,0,0,4.15,1.41,7.64,7.64,0,0,0,5.92-2.51A9.07,9.07,0,0,0,239.54,98.49Z" transform="translate(-49.8 -15.79)"/></svg><strong>MCP</strong></div></header><main class="card">${body}</main></body></html>`;
 }
 
 function authorizationFields(client, params) {
@@ -161,6 +162,7 @@ export class AuthService {
     chmodSync(config.dbPath, 0o600);
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.migrate();
+    this.secondFactor = new SecondFactor({ db: this.db, issuer: config.totpIssuer || `Vodia MCP (${(() => { try { return new URL(config.publicBase).hostname; } catch { return "server"; } })()})` });
     this.clientsStore = {
       getClient: async (clientId) => this.getClient(clientId),
       registerClient: async (client) => this.registerClient(client),
@@ -286,8 +288,36 @@ export class AuthService {
       this.db.prepare("UPDATE users SET failed_login_count=?,locked_until=? WHERE id=?").run(failures, lockedUntil, user.id);
       return null;
     }
-    this.db.prepare("UPDATE users SET failed_login_count=0,locked_until=NULL,last_login_at=? WHERE id=?").run(now, user.id);
+    // With a second factor, wrong codes keep counting until a right code is typed.
+    if (this.secondFactor?.enrolled(user.id)) this.db.prepare("UPDATE users SET last_login_at=? WHERE id=?").run(now, user.id);
+    else this.db.prepare("UPDATE users SET failed_login_count=0,locked_until=NULL,last_login_at=? WHERE id=?").run(now, user.id);
     return this.getUser(user.id);
+  }
+
+  // A wrong second-factor code counts like a wrong password: 5 in a row lock the account for 15 minutes.
+  noteSecondFactorFailure(userId) {
+    const user = this.db.prepare("SELECT failed_login_count FROM users WHERE id=?").get(userId);
+    if (!user) return;
+    const failures = user.failed_login_count + 1;
+    this.db.prepare("UPDATE users SET failed_login_count=?,locked_until=? WHERE id=?").run(failures, failures >= 5 ? nowSeconds() + 900 : null, userId);
+  }
+
+  // Turns a password-checked ticket into a signed-in user once the code is right.
+  finishSecondFactor(ticket, code) {
+    const t = this.secondFactor.peek(ticket);
+    const locked = t && this.db.prepare("SELECT locked_until FROM users WHERE id=?").get(t.userId)?.locked_until;
+    if (locked && locked > nowSeconds()) throw new Error("This account is locked for 15 minutes after too many wrong tries.");
+    const done = this.secondFactor.finish(ticket, code, (id) => this.noteSecondFactorFailure(id));
+    this.db.prepare("UPDATE users SET failed_login_count=0,locked_until=NULL WHERE id=?").run(done.userId);
+    const user = this.getUser(done.userId);
+    if (!user || user.status !== "active") throw new Error("This account is turned off.");
+    return { ...done, user };
+  }
+
+  resetSecondFactor(id) {
+    if (!this.getUser(id)) throw new Error("User not found.");
+    this.secondFactor.remove(id);
+    return this.getUser(id);
   }
 
   isAllowedRedirect(uri) {
@@ -409,13 +439,35 @@ export class AuthService {
     const action = String(req.body?.action || "");
     const csrf = String(req.body?.csrf || "");
 
+    const hidden = hiddenAuthorizationFields(client, { ...params, resource: new URL(resource) });
+    let recoveryCodes = null;
     if (!user && req.method === "POST" && action === "login") {
       if (!constantEqual(csrf, session.csrf_token)) throw new AccessDeniedError("Invalid login request.");
-      user = this.authenticate(req.body?.email, req.body?.password);
-      if (user) session = this.attachSessionUser(session, user.id);
+      const checked = this.authenticate(req.body?.email, req.body?.password);
+      if (checked && checked.status === "active") {
+        const started = await this.secondFactor.start(checked);
+        res.status(200).type("html").send(this.codePage(client, hidden, session, started));
+        return;
+      }
+    }
+    if (!user && req.method === "POST" && action === "code") {
+      if (!constantEqual(csrf, session.csrf_token)) throw new AccessDeniedError("Invalid login request.");
+      const ticket = String(req.body?.ticket || "");
+      try {
+        const done = this.finishSecondFactor(ticket, req.body?.code);
+        user = done.user; recoveryCodes = done.recoveryCodes || null;
+        session = this.attachSessionUser(session, user.id);
+      } catch (error) {
+        const pending = this.secondFactor.peek(ticket);
+        if (pending) {
+          res.status(200).type("html").send(this.codePage(client, hidden, session, { ticket, enroll: Boolean(pending.secret), setup: pending.setup }, error.message));
+          return;
+        }
+        res.status(200).type("html").send(page("Sign in to Vodia MCP", `<h1>Sign in</h1><p class="error">${escapeHtml(error.message)}</p><a class="button" href="/authorize?${escapeHtml(new URLSearchParams(authorizationFields(client, { ...params, resource: new URL(resource) })).toString())}">Start again</a>`));
+        return;
+      }
     }
 
-    const hidden = hiddenAuthorizationFields(client, { ...params, resource: new URL(resource) });
     if (!user || user.status !== "active") {
       const error = action === "login" ? '<p class="error">Invalid email or password</p>' : "";
       res.status(200).type("html").send(page("Sign in to Vodia MCP", `<h1>Sign in</h1><p class="muted">Sign in to continue to ${escapeHtml(client.client_name || "an MCP client")}.</p>${error}<form method="post" action="/authorize">${hidden}<input type="hidden" name="action" value="login"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf_token)}"><label>Email</label><input name="email" type="email" required autocomplete="username"><label>Password</label><input name="password" type="password" required autocomplete="current-password"><button type="submit">Sign in</button></form>${this.signInOptions?.(`/authorize?${new URLSearchParams(authorizationFields(client, { ...params, resource: new URL(resource) }))}`) || ""}`));
@@ -436,7 +488,18 @@ export class AuthService {
       return;
     }
 
-    res.status(200).type("html").send(page("Authorize Vodia MCP", `<h1>Authorize access</h1><p><strong>${escapeHtml(client.client_name || "MCP client")}</strong> wants access to Vodia PBX as <strong>${escapeHtml(user.email)}</strong>.</p><p class="scope">${scopes.includes("mcp:admin") ? "Look things up and make changes" : scopes.includes("mcp:approve") ? "Look things up and approve learned operations" : "Look things up"}</p><p class="muted">Access goes to <strong>${escapeHtml(aiApp(params.redirectUri)?.name || (LOOPBACK_HOSTS.has(new URL(params.redirectUri).hostname) ? "an app on this computer" : new URL(params.redirectUri).hostname))}</strong>. Only approve if you just started this yourself.</p><p class="muted">It cannot change your phone system by itself. A person has to approve every change on your Vodia MCP page.</p><form method="post" action="/authorize">${hidden}<input type="hidden" name="csrf" value="${escapeHtml(session.csrf_token)}"><button type="submit" name="action" value="approve">Approve</button><button class="secondary" type="submit" name="action" value="deny">Deny</button></form>`));
+    const saved = recoveryCodes ? `<div class="recovery"><h2>Save your recovery codes</h2><p class="muted">Each one works once if you lose your phone. They are only shown now.</p><pre>${recoveryCodes.map(escapeHtml).join("\n")}</pre></div>` : "";
+    res.status(200).type("html").send(page("Authorize Vodia MCP", `${saved}<h1>Authorize access</h1><p><strong>${escapeHtml(client.client_name || "MCP client")}</strong> wants access to Vodia PBX as <strong>${escapeHtml(user.email)}</strong>.</p><p class="scope">${scopes.includes("mcp:admin") ? "Look things up and make changes" : scopes.includes("mcp:approve") ? "Look things up and approve learned operations" : "Look things up"}</p><p class="muted">Access goes to <strong>${escapeHtml(aiApp(params.redirectUri)?.name || (LOOPBACK_HOSTS.has(new URL(params.redirectUri).hostname) ? "an app on this computer" : new URL(params.redirectUri).hostname))}</strong>. Only approve if you just started this yourself.</p><p class="muted">It cannot change your phone system by itself. A person has to approve every change on your Vodia MCP page.</p><form method="post" action="/authorize">${hidden}<input type="hidden" name="csrf" value="${escapeHtml(session.csrf_token)}"><button type="submit" name="action" value="approve">Approve</button><button class="secondary" type="submit" name="action" value="deny">Deny</button></form>`));
+  }
+
+  codePage(client, hidden, session, started, error = "") {
+    const fields = `${hidden}<input type="hidden" name="action" value="code"><input type="hidden" name="csrf" value="${escapeHtml(session.csrf_token)}"><input type="hidden" name="ticket" value="${escapeHtml(started.ticket)}">`;
+    const wrong = error ? `<p class="error">${escapeHtml(error)}</p>` : "";
+    const box = `<label for="code">${started.enroll ? "6-digit code from the app" : "6-digit code or recovery code"}</label><input id="code" name="code" required autofocus autocomplete="one-time-code" inputmode="${started.enroll ? "numeric" : "text"}" maxlength="12">`;
+    if (started.enroll) {
+      return page("Set up your authenticator app", `<h1>Add a second step</h1><p class="muted">Password sign-ins to Vodia MCP now need a code from an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.</p>${wrong}<ol class="muted"><li>Open the app and scan this code.</li><li>Type the 6-digit code it shows.</li></ol><div class="qr">${started.setup.qr}</div><p class="muted">Can't scan? Enter this key: <code>${escapeHtml(started.setup.secret)}</code></p><form method="post" action="/authorize">${fields}${box}<button type="submit">Turn on and continue</button></form>`);
+    }
+    return page("Enter your code", `<h1>Enter your code</h1><p class="muted">Open your authenticator app and type the 6-digit code for Vodia MCP.</p>${wrong}<form method="post" action="/authorize">${fields}${box}<button type="submit">Continue</button></form>`);
   }
 
   codeRow(rawCode) {

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { totpAt } from "../second-factor-v1.js";
 import { AuthService } from "../auth.js";
 
 function challenge(verifier) {
@@ -101,7 +102,19 @@ try {
   const loginReq = { method: "POST", headers: { cookie }, body: { action: "login", csrf: session.csrf_token, email: "admin@example.test", password: "correct horse battery staple" } };
   const loginRes = mockResponse(loginReq);
   await auth.authorize(client, params, loginRes);
-  assert.match(loginRes.body, /Authorize access/);
+  assert.match(loginRes.body, /Add a second step/);
+  assert.doesNotMatch(loginRes.body, /Authorize access/);
+  assert.equal(auth.getSession({ headers: { cookie } }).user_id, null);
+  const ticket = /name="ticket" value="([^"]+)"/.exec(loginRes.body)[1];
+  const secret = auth.secondFactor.peek(ticket).secret;
+  const badRes = mockResponse({ method: "POST", headers: { cookie }, body: { action: "code", csrf: session.csrf_token, ticket, code: "000000" === totpAt(secret, Math.floor(Date.now() / 30000)) ? "111111" : "000000" } });
+  await auth.authorize(client, params, badRes);
+  assert.match(badRes.body, /That code is not right/);
+  const codeRes = mockResponse({ method: "POST", headers: { cookie }, body: { action: "code", csrf: session.csrf_token, ticket, code: totpAt(secret, Math.floor(Date.now() / 30000)) } });
+  await auth.authorize(client, params, codeRes);
+  assert.match(codeRes.body, /Save your recovery codes/);
+  assert.match(codeRes.body, /Authorize access/);
+  assert.equal(auth.secondFactor.enrolled(auth.getSession({ headers: { cookie } }).user_id), true);
 
   const approveReq = { method: "POST", headers: { cookie }, body: { action: "approve", csrf: session.csrf_token } };
   const approveRes = mockResponse(approveReq);

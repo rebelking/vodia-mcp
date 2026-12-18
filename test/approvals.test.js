@@ -6,6 +6,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-approve-")), port = 34100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
@@ -56,7 +57,7 @@ async function rpc(path, token, method, params) {
 const call = async (name, args, token = admin) => { const result = await rpc("/mcp-admin", token, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent }; };
 const plan = async (changes = { timeout: "45" }) => { const made = await call("plan_update_tenant_settings", { domain: "one.example.com", changes, reason: "The person asked" }); const found = JSON.stringify(made.data); return { change_id: /"changeId":"([^"]+)"/.exec(found)[1], confirmation: JSON.parse(`"${/"(?:confirmationRequired|requiredConfirmation)":"((?:[^"\\]|\\.)*)"/.exec(found)[1]}"`) }; };
 const waiting = async () => (await web("/approvals")).waiting;
-const approve = (item, proof = { password: PASSWORD }) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof });
+const approve = (item, given = proof(PASSWORD)) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: given });
 
 test.before(async () => {
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
@@ -68,7 +69,7 @@ test.before(async () => {
   const token = (id, scopes) => /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", id, "--name", "t", "--scopes", scopes))[1];
   admin = token(JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "mcp:read,mcp:admin");
   viewer = token(JSON.parse(cli("create-user", "--email", "viewer@example.com", "--name", "Viewer", "--role", "viewer")).id, "mcp:read");
-  const signedIn = await web("/login", { email: "owner@example.com", password: PASSWORD });
+  const signedIn = await signInWithCode(web, { email: "owner@example.com", password: PASSWORD });
   cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
 });
 test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -79,7 +80,7 @@ test("a new server starts with changes off, and only proof turns them on", async
   assert.equal((await web("/changes", { on: true })).status, 428);
   assert.equal((await web("/changes", { on: true, proof: { password: "wrong wrong wrong" } })).status, 403);
   assert.equal((await web("/approvals")).changes, false);
-  assert.equal((await web("/changes", { on: true, proof: { password: PASSWORD } })).changes, true);
+  assert.equal((await web("/changes", { on: true, proof: proof(PASSWORD) })).changes, true);
   assert.equal(writes.length, 0);
 });
 test("an AI with the right confirmation still cannot change anything", async () => {
@@ -91,9 +92,9 @@ test("an AI with the right confirmation still cannot change anything", async () 
   assert.deepEqual(item.view.rows.map(({ name, before, after }) => [name, before, after]), [["timeout", "30", "45"]]);
   // Signed in, but without a passkey or password: a click alone is refused.
   assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true })).status, 428);
-  assert.equal((await web("/approvals/decide", { id: item.id, seal: "other", yes: true, proof: { password: PASSWORD } })).status, 409);
-  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } }, { origin: "https://evil.example" })).status, 403);
-  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } }, { "x-setup-csrf": "no" })).status, 403);
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: "other", yes: true, proof: proof(PASSWORD) })).status, 409);
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) }, { origin: "https://evil.example" })).status, 403);
+  assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) }, { "x-setup-csrf": "no" })).status, 403);
   assert.equal(writes.length, 0);
   assert.equal((await approve(item)).ok, true);
   // Approving one change does not allow another.
@@ -203,7 +204,7 @@ test("a passkey approves one change only, and a made-up passkey cannot be added"
   const b64 = (data) => Buffer.from(data).toString("base64url"); let counter = 1;
   const head = (flags) => { const count = Buffer.alloc(4); count.writeUInt32BE(counter++); return Buffer.concat([hash("127.0.0.1"), Buffer.from([flags]), count]); };
   const client = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin: base }));
-  const start = await web("/passkeys/options", { proof: { password: PASSWORD } });
+  const start = await web("/passkeys/options", { proof: proof(PASSWORD) });
   const added = await web("/passkeys", { id: b64(id), name: "test", clientData: b64(client("webauthn.create", start.challenge)), authData: b64(Buffer.concat([head(0x45), Buffer.alloc(16), Buffer.from([0, id.length]), id])), publicKey: b64(pair.publicKey.export({ format: "der", type: "spki" })), alg: -7 });
   assert.equal(added.ok, true, added.error);
   const use = async (purpose) => { const { challenge } = await web("/confirm/options", { purpose }); const raw = client("webauthn.get", challenge), data = head(5); return { passkey: { id: b64(id), clientData: b64(raw), authData: b64(data), signature: b64(sign("sha256", Buffer.concat([data, hash(raw)]), pair.privateKey)) } }; };
@@ -211,11 +212,11 @@ test("a passkey approves one change only, and a made-up passkey cannot be added"
   const change = await plan({ timeout: "63" }); await call("apply_vodia_change", change);
   const [item] = await waiting();
   assert.equal((await approve(item, await use("changes-on"))).status, 400);
-  const proof = await use(`approve:${item.id}:${item.seal}`);
-  assert.equal((await approve(item, proof)).ok, true);
+  const given = await use(`approve:${item.id}:${item.seal}`);
+  assert.equal((await approve(item, given)).ok, true);
   assert.equal((await call("apply_vodia_change", change)).bad, false);
   await call("apply_vodia_change", await plan({ timeout: "64" }));
-  assert.equal((await approve((await waiting())[0], proof)).status, 400);
+  assert.equal((await approve((await waiting())[0], given)).status, 400);
 });
 test("inviting people and password links need proof too", async () => {
   assert.equal((await web("/invites", { email: "x@example.com", role: "admin" })).status, 428);
@@ -233,7 +234,7 @@ test("an administrator can download a call's capture, whole, and nobody else can
   assert.equal((await get("domain=one.example.com&call=abc%40app")).status, 200);
   for (const query of ["domain=one.example.com&call=8", "domain=one.example.com&call=999", "domain=other.example.com&call=7"]) assert.equal((await get(query)).status, 404, query);
   assert.equal((await get("domain=one.example.com&call=7", "")).status, 401);
-  const low = await web("/login", { email: "viewer@example.com", password: PASSWORD }, { cookie: "" });
+  const low = await signInWithCode(web, { email: "viewer@example.com", password: PASSWORD }, { cookie: "" });
   assert.equal((await get("domain=one.example.com&call=7", low.cookie.split(";")[0])).status, 403);
   assert.equal((await call("get_call_pcap_link", { domain: "one.example.com", call_id: "7" })).data.data.link, `${base}/pcap?domain=one.example.com&call=7`);
 });

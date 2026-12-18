@@ -167,7 +167,19 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     limit(req, "login", 20);
     const user = auth.authenticate(req.body?.email, req.body?.password);
     if (!user) throw new Problem(401, "That email or password is not right. After 5 wrong tries, the account locks for 15 minutes.");
-    return me(user, signIn(req, res, user.id).csrf_token);
+    return askForCode(user);
+  });
+  // The password was right. Nothing is signed in until the code from the authenticator app is right too.
+  async function askForCode(user) {
+    const started = await auth.secondFactor.start(user);
+    throw Object.assign(new Problem(428, started.enroll ? "Set up your authenticator app." : "Enter the code from your authenticator app."), { reason: "code", more: started });
+  }
+  route("post", "/login/code", "open", (req, res) => {
+    limit(req, "login", 20);
+    let done;
+    try { done = auth.finishSecondFactor(req.body?.ticket, req.body?.code); } catch (error) { throw new Problem(403, error.message); }
+    audit("setup_second_factor_used", { actor: `user:${done.user.id}`, method: done.method, ...(done.recoveryCodes ? { enrolled: true } : {}) });
+    return { ...me(done.user, signIn(req, res, done.user.id).csrf_token), ...(done.recoveryCodes ? { recoveryCodes: done.recoveryCodes } : {}) };
   });
   route("post", "/logout", "user", (_req, _res, who) => {
     db.prepare("DELETE FROM browser_sessions WHERE session_hash=?").run(who.raw.session_hash);
@@ -182,7 +194,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     noAskChanges: desk.noAsk("changes"),
     server: approvalSnapshot(),
     waiting: desk.waiting().length,
-    people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id })),
+    people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id, secondFactor: auth.secondFactor.enrolled(user.id) })),
     invites: db.prepare("SELECT id,email,role FROM setup_links WHERE kind='invite' AND used_at IS NULL AND expires_at>? ORDER BY email").all(now()),
   }));
   route("post", "/pbx", "admin", async (req, _res, who) => {
@@ -220,6 +232,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     extra.prove(req, who, `password-link:${user.id}`);
     log("setup_password_link_created", who, { user_id: user.id });
     return makeLink({ kind: "password", email: user.email, userId: user.id, who });
+  });
+  route("post", "/people/:id/second-factor-reset", "admin", (req, _res, who) => {
+    const user = person(req.params.id);
+    extra.prove(req, who, `second-factor-reset:${user.id}`);
+    auth.resetSecondFactor(user.id);
+    log("setup_second_factor_reset", who, { user_id: user.id });
+    return { ok: true };
   });
   route("post", "/people/:id/access", "admin", (req, _res, who) => {
     const user = person(req.params.id);
@@ -347,7 +366,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     openLink(req.body?.token);
     if (password.length < 12) throw new Problem(422, "Use at least 12 characters.");
     const user = acceptLink(req.body?.token, password);
-    return me(user, signIn(req, res, user.id).csrf_token);
+    return askForCode(user);
   });
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 

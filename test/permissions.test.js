@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-perms-")), port = 37100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
@@ -44,7 +45,7 @@ async function rpc(token, method, params) {
 const call = async (name, args) => { const result = await rpc(admin, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent?.data }; };
 const web = webAs(() => ({ cookie, csrf }));
 const waiting = async () => (await web("/approvals")).waiting;
-const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: { password: PASSWORD } });
+const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) });
 
 test.before(async () => {
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
@@ -55,14 +56,14 @@ test.before(async () => {
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
   admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
-  const signedIn = await web("/login", { email: "owner@example.com", password: PASSWORD });
+  const signedIn = await signInWithCode(web, { email: "owner@example.com", password: PASSWORD });
   cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
-  assert.equal((await web("/changes", { on: true, proof: { password: PASSWORD } })).changes, true);
+  assert.equal((await web("/changes", { on: true, proof: proof(PASSWORD) })).changes, true);
 });
 test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
 
 
-const flip = (name, on, extra = {}) => web("/permissions", { name, on, ...extra, ...(on ? { proof: { password: PASSWORD } } : {}) });
+const flip = (name, on, extra = {}) => web("/permissions", { name, on, ...extra, ...(on ? { proof: proof(PASSWORD) } : {}) });
 const state = async (name) => (await web("/permissions")).permissions.find((item) => item.name === name);
 const sql = (query) => execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "-e", `const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(process.argv[1]);d.exec(process.argv[2]);d.close()`, join(dir, "auth.db"), query]);
 
@@ -107,7 +108,7 @@ test("turning a switch off stops a plan that was already approved", async () => 
 });
 
 test("a timer turns the switch off by itself, and it stays off", async () => {
-  assert.equal((await web("/permissions", { name: "bigdeletes", on: true, minutes: 7, proof: { password: PASSWORD } })).status, 422);
+  assert.equal((await web("/permissions", { name: "bigdeletes", on: true, minutes: 7, proof: proof(PASSWORD) })).status, 422);
   assert.equal((await flip("bigdeletes", true, { minutes: 15 })).ok, true);
   const on = await state("bigdeletes"); assert.equal(on.on, true); assert.ok(on.until > Date.now() + 14 * 60_000);
   // Pretend the 15 minutes have passed.
@@ -134,7 +135,7 @@ test("'don't ask me' needs proof, and then everyday changes run without a link",
   const before = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7300", reason: "test" });
   const change = { change_id: before.data.changeId, confirmation: before.data.confirmationRequired };
   assert.match((await call("apply_vodia_change", change)).text, /NOT DONE YET/);
-  assert.equal((await web("/no-ask", { name: "changes", noAsk: true, proof: { password: PASSWORD } })).ok, true);
+  assert.equal((await web("/no-ask", { name: "changes", noAsk: true, proof: proof(PASSWORD) })).ok, true);
   const again = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "7301", reason: "test" });
   const done = await call("apply_vodia_change", { change_id: again.data.changeId, confirmation: again.data.confirmationRequired });
   assert.equal(done.bad, false, done.text); assert.doesNotMatch(done.text, /NOT DONE YET/);
@@ -151,7 +152,7 @@ test("risky changes still ask until their own switch says not to", async () => {
   let made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2048", reason: "remove" });
   let change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
   assert.match((await call("apply_delete_accounts", change)).text, /NOT DONE YET/); assert.ok(!deletes.includes("2048"));
-  assert.equal((await web("/no-ask", { name: "deletes", noAsk: true, proof: { password: PASSWORD } })).ok, true);
+  assert.equal((await web("/no-ask", { name: "deletes", noAsk: true, proof: proof(PASSWORD) })).ok, true);
   made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2048", reason: "remove" });
   change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
   const done = await call("apply_delete_accounts", change);
@@ -166,7 +167,7 @@ test("turning a switch off and on again brings back the asking", async () => {
   assert.match((await call("apply_delete_accounts", { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation })).text, /NOT DONE YET/);
   assert.ok(!deletes.includes("2049"));
   // Turning everyday changes off and on also brings back the asking.
-  await web("/changes", { on: false }); await web("/changes", { on: true, proof: { password: PASSWORD } });
+  await web("/changes", { on: false }); await web("/changes", { on: true, proof: proof(PASSWORD) });
   assert.equal((await (await fetch(base + "/setup-api/state", { headers: { cookie } })).json()).noAskChanges, false);
 });
 
@@ -227,7 +228,7 @@ test("connector info and the setup page agree, switch by switch, and a timer end
   assert.equal((await web("/state")).server.settingsRevision, off.settingsRevision);
 
   // On with a timer, then the timer ends (moved back on disk): the connector sees it off at once.
-  await web("/permissions", { name: "deletes", on: true, minutes: 15, proof: { password: PASSWORD } });
+  await web("/permissions", { name: "deletes", on: true, minutes: 15, proof: proof(PASSWORD) });
   const on = (await call("get_connector_info", {})).data.admin.approvals;
   assert.equal(on.switches.deletes.on, true); assert.ok(on.switches.deletes.until);
   assert.equal(on.switches.deletes.result, "asks first");
@@ -243,7 +244,7 @@ test("connector info and the setup page agree, switch by switch, and a timer end
     const plan = await call("plan_delete_account", { domain: "one.example.com", account: "3000", reason: "timer check" });
     assert.equal(plan.bad, true); assert.match(plan.text, /Deletes/);
   }
-  await web("/permissions", { name: "deletes", on: true, proof: { password: PASSWORD } });
+  await web("/permissions", { name: "deletes", on: true, proof: proof(PASSWORD) });
 });
 
 test("a batch plan id given to apply_vodia_change says which tool to use", async () => {
@@ -255,7 +256,7 @@ test("a batch plan id given to apply_vodia_change says which tool to use", async
 });
 
 test("get_change_history follows a bulk delete from plan to approval to the PBX, by its change_id", async () => {
-  await web("/permissions", { name: "deletes", on: true, proof: { password: PASSWORD } });
+  await web("/permissions", { name: "deletes", on: true, proof: proof(PASSWORD) });
   const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "2049-2050", reason: "audit trail" });
   assert.equal(made.bad, false, made.text);
   const change = { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation };
