@@ -338,7 +338,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   // The three dangerous switches together: one password or passkey turns them all on, for one shared timer. Off is instant.
   const DANGER = () => Object.keys(PERMISSIONS).filter((name) => name !== "sensitive");
-  const ALL_TIMERS = [15, 60, 240];
+  const ALL_TIMERS = [15, 60, 240], NO_ASK_TIMERS = [15, 60, 120, 240];
   route("post", "/permissions-all", "admin", (req, _res, who) => {
     const on = req.body?.on === true, names = DANGER();
     let minutes = null;
@@ -356,13 +356,16 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // The three "Ask me on the approval page" boxes together. Asking again is instant; stopping the asking needs proof, once.
   route("post", "/no-ask-all", "admin", (req, _res, who) => {
     const value = req.body?.noAsk === true, names = DANGER();
+    let minutes = null;
     if (value) {
+      minutes = Number(req.body?.minutes);
+      if (!NO_ASK_TIMERS.includes(minutes)) throw new Problem(422, "Choose 15 minutes, 1 hour, 2 hours or 4 hours.");
       const off = names.filter((name) => !desk.permission(name).on);
       if (off.length) throw new Problem(409, `Turn these on first: ${off.map((name) => PERMISSIONS[name].title).join(", ")}. Nothing was changed.`);
-      extra.prove(req, who, "no-ask-all");
+      extra.prove(req, who, `no-ask-all:${minutes}`);
     }
-    for (const name of names) desk.setNoAsk(name, value, `user:${who.user.id}`);
-    log(value ? "setup_no_ask_all_on" : "setup_no_ask_all_off", who, { permissions: names });
+    for (const name of names) desk.setNoAsk(name, value, `user:${who.user.id}`, minutes);
+    log(value ? "setup_no_ask_all_on" : "setup_no_ask_all_off", who, { permissions: names, minutes });
     return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
   });
   route("post", "/changes", "admin", (req, _res, who) => {

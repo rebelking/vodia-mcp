@@ -3,6 +3,7 @@
 ## Unreleased (ask-boxes-all): the three "Ask me" boxes together
 
 - Two buttons in the Dangerous changes box handle the three "Ask me on the approval page before each change" boxes at once. **Ask me on all three** is instant, because asking is the safe side. **Stop asking on all three** needs your passkey or password once, and only works while all three switches are on. Turning a switch off and on again still brings the asking back.
+- **Stop asking on all three** now has a timer: 15 minutes, 1 hour, 2 hours or 4 hours. When it runs out, the asking comes back by itself. The page shows when.
 
 ## Unreleased (danger-one-click): all three dangerous switches with one password
 

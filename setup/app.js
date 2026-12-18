@@ -353,15 +353,16 @@ function allThree(state, refresh) {
   off.addEventListener("click", () => run(off, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: false }); await refresh(); }));
   // The "Ask me on the approval page" boxes, all three together. Asking is the safe side, so it is instant.
   const allOn = danger.every((item) => item.on), askCount = danger.filter((item) => item.on && !item.noAsk).length;
+  const askTimer = h("select", { id: id + "a" }, [[15, "15 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
   const askAll = h("button", { type: "button" }, "Ask me on all three"), stopAsk = h("button", { type: "button", className: "main" }, "Stop asking on all three");
   askAll.disabled = !danger.some((item) => item.on && item.noAsk); stopAsk.disabled = !allOn || askCount === 0;
   askAll.addEventListener("click", () => run(askAll, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: false }); await refresh(); }));
-  stopAsk.addEventListener("click", () => run(stopAsk, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: true }); await refresh(); }));
-  const askText = !allOn ? "Turn all three on first to change how they ask." : askCount === 3 ? "Right now every delete and system change shows you an approval card." : askCount === 0 ? "Right now none of them ask you. They run right away and give you a receipt." : `Right now ${askCount} of 3 ask you first.`;
+  stopAsk.addEventListener("click", () => run(stopAsk, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: true, minutes: Number(askTimer.value) }); await refresh(); }));
+  const askText = !allOn ? "Turn all three on first to change how they ask." : askCount === 3 ? "Right now every delete and system change shows you an approval card." : askCount === 0 ? `Right now none of them ask you. They run right away and give you a receipt${danger[0].noAskUntil ? `. Asking comes back ${whenText(danger[0].noAskUntil)}` : ""}.` : `Right now ${askCount} of 3 ask you first.`;
   return h("div", { className: "stack" }, h("p", { className: "muted" }, "Doing a big clean-up? One password turns on all three, for the same short time."),
     h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, on, anyOn && off),
     h("p", { className: "muted" }, h("b", {}, "Ask me on the approval page before each change. "), askText),
-    h("div", { className: "perm-act" }, askAll, stopAsk), spot);
+    h("div", { className: "perm-act" }, h("label", { htmlFor: id + "a", className: "sr" }, "How long to stop asking"), askTimer, stopAsk, askAll), spot);
 }
 function permissionsCard(state, refresh) {
   const rows = (state.permissions || []).filter((item) => item.name !== "sensitive").map((item) => permRow(item, refresh));

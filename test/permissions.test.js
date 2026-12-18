@@ -400,10 +400,13 @@ test("one password turns on all three danger switches for one short time, and of
 
 test("one password stops the asking on all three danger switches, and asking again is instant", async () => {
   const boxes = (body) => web("/no-ask-all", body);
-  assert.equal((await boxes({ noAsk: true, proof: proof(PASSWORD) })).status, 409);
+  assert.equal((await boxes({ noAsk: true, minutes: 60, proof: proof(PASSWORD) })).status, 409);
   assert.equal((await web("/permissions-all", { on: true, minutes: 60, proof: proof(PASSWORD) })).ok, true);
-  assert.equal((await boxes({ noAsk: true })).status, 428);
-  assert.equal((await boxes({ noAsk: true, proof: proof(PASSWORD) })).ok, true);
+  assert.equal((await boxes({ noAsk: true, minutes: 60 })).status, 428);
+  assert.equal((await boxes({ noAsk: true, proof: proof(PASSWORD) })).status, 422);
+  assert.equal((await boxes({ noAsk: true, minutes: 120, proof: proof(PASSWORD) })).ok, true);
+  const until = (await state("deletes")).noAskUntil;
+  assert.ok(until > Date.now() + 119 * 60_000 && until < Date.now() + 121 * 60_000);
   for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, true, name);
   assert.equal((await boxes({ noAsk: false })).ok, true);
   for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, false, name);
