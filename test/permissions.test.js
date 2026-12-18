@@ -412,3 +412,18 @@ test("one password stops the asking on all three danger switches, and asking aga
   for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, false, name);
   assert.equal((await web("/permissions-all", { on: false })).ok, true);
 });
+
+test("email alert settings need proof, keep the password secret and validate input", async () => {
+  const save = (body) => web("/email", body);
+  const body = { host: "smtp.example.com", port: 587, security: "starttls", user: "me", password: "very-secret-pw", fromEmail: "alerts@example.com", to: ["a@example.com"], summaryHour: 17 };
+  assert.equal((await save(body)).status, 428);
+  assert.equal((await save({ ...body, to: ["nope"], proof: proof(PASSWORD) })).status, 422);
+  const done = await save({ ...body, proof: proof(PASSWORD) });
+  assert.equal(done.ok, true);
+  const read = await web("/email");
+  assert.equal(read.email.hasPassword, true);
+  assert.equal(read.email.summaryHour, 17);
+  assert.ok(!JSON.stringify(read).includes("very-secret-pw"));
+  assert.equal(read.email.alerts.summary, true);
+  assert.equal(read.email.alerts.timer, false);
+});

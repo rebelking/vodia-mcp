@@ -1,6 +1,13 @@
 # Version history
 
 
+## December 18, 2026 — email alerts (test branch)
+
+- New **Email alerts** card on the setup page. You enter your own mail server; saving needs your passkey or password. The password is stored encrypted and never shown again.
+- A **daily summary** lists the changes made that day (only on days with changes). Dangerous-switch alerts go out right away. "Timer ran out" alerts are optional.
+- **Send a test email** button. Failures show a short reason, not the server's raw answer.
+- Emails never contain approval links, passwords or codes. Details: `docs/email-alerts.md`.
+
 ## December 18, 2026 — summary of this test release
 
 What changed for people using the server:

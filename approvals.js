@@ -323,7 +323,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       item.state = "applying"; item.until = now() + RESULT_SECONDS;
       audit("change_applying_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, title: item.view.title, requested_by: item.actor });
       Promise.resolve().then(() => item.run(item)).then((result) => { item.result = result; }, (error) => { item.result = reply(`The change did not finish: ${error?.message || "unknown error"}. Check the PBX before trying again.`); })
-        .finally(() => { item.state = "done"; item.until = now() + RESULT_SECONDS; audit("change_applied_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, failed: Boolean(item.result?.isError) }); });
+        .finally(() => { item.state = "done"; item.until = now() + RESULT_SECONDS; audit("change_applied_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, title: item.view.title, where: item.view.where, failed: Boolean(item.result?.isError) }); });
       return true;
     },
     // A change applied from the page: its request, found by the same call the AI app makes again.

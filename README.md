@@ -12,6 +12,8 @@ You run it on your own small server. Your PBX login stays there, encrypted.
 
 See [Who approves what](docs/approvals.md) for the approval choices, the danger switches and the changes that always ask.
 
+See [Email alerts](docs/email-alerts.md) to get a daily summary of changes.
+
 ## Before you start
 
 You need:

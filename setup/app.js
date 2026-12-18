@@ -270,6 +270,7 @@ function setupPage(state, link) {
       : section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
     changesCard(state, refresh),
     state.changes && permissionsCard(state, refresh),
+    ready && emailCard(),
     ready ? section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people)) : section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
     ready && section("\u2193", "", "Call captures", "Download the PCAP file of a call, for Wireshark.", h("a", { className: "button", href: "/pcap" }, "See calls")),
     mySignIn(state), teamSignIn(state.sso),
@@ -363,6 +364,42 @@ function allThree(state, refresh) {
     h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, on, anyOn && off),
     h("p", { className: "muted" }, h("b", {}, "Ask me on the approval page before each change. "), askText),
     h("div", { className: "perm-act" }, h("label", { htmlFor: id + "a", className: "sr" }, "How long to stop asking"), askTimer, stopAsk, askAll), spot);
+}
+// Email alerts: the administrator's own mail server, who gets the emails, and which alerts to send.
+function emailCard() {
+  const body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
+  const card = section("\u2709", "", "Email alerts", "Get an email when a change is made, a timer runs out, or a dangerous switch is turned on. Use any mail server you have. The password stays on this server.", null, body);
+  api("/email").then(({ email }) => draw(email)).catch((error) => body.replaceChildren(note("bad", error.message)));
+  function draw(cfg) {
+    const spot = h("div", { className: "stack" });
+    const host = field("Mail server", { value: cfg.host, placeholder: "smtp.example.com", autocomplete: "off" });
+    const port = field("Port", { type: "number", value: String(cfg.port), min: 1, max: 65535 });
+    const securityId = "s" + ++ids;
+    const security = h("select", { id: securityId }, [["starttls", "STARTTLS (usually port 587)"], ["ssl", "SSL (usually port 465)"], ["none", "None (not secure)"]].map(([value, text]) => h("option", { value, selected: value === cfg.security }, text)));
+    const user = field("Username", { value: cfg.user, autocomplete: "off" });
+    const password = field("Password", { type: "password", autocomplete: "new-password", placeholder: cfg.hasPassword ? "Saved. Leave blank to keep it." : "" }, "Never shown again after you save it.");
+    const fromEmail = field("From email", { type: "email", value: cfg.fromEmail, placeholder: "alerts@your-domain.com" });
+    const fromName = field("From name", { value: cfg.fromName });
+    const hourId = "h" + ++ids;
+    const hour = h("select", { id: hourId }, Array.from({ length: 24 }, (_, value) => h("option", { value, selected: value === cfg.summaryHour }, `${String(value).padStart(2, "0")}:00`)));
+    const to = h("textarea", { id: "t" + ++ids, rows: 3, placeholder: "one address per line" }, cfg.to.join("\n"));
+    const boxes = Object.entries(cfg.alertNames).map(([name, text]) => { const input = h("input", { type: "checkbox", id: "a" + ++ids, checked: cfg.alerts[name] === true }); return { name, input, row: h("label", { className: "check", htmlFor: input.id }, input, " ", text) }; });
+    const values = () => ({ host: host.input.value, port: Number(port.input.value), security: security.value, user: user.input.value, password: password.input.value, fromEmail: fromEmail.input.value, fromName: fromName.input.value, to: to.value, summaryHour: Number(hour.value), alerts: Object.fromEntries(boxes.map((box) => [box.name, box.input.checked])) });
+    const saveButton = h("button", { type: "button", className: "main" }, "Save"), testButton = h("button", { type: "button" }, "Send a test email");
+    saveButton.addEventListener("click", () => run(saveButton, spot, "Saving\u2026", async () => { const answer = await sure("/email", values()); draw(answer.email); body.prepend(note("good", "Saved.")); }));
+    testButton.disabled = !cfg.ready;
+    testButton.addEventListener("click", () => run(testButton, spot, "Sending\u2026", async () => { const answer = await api("/email/test", {}); spot.replaceChildren(note("good", `Test email sent to ${answer.sentTo} address${answer.sentTo === 1 ? "" : "es"}. Check the inbox.`)); }));
+    body.replaceChildren(
+      h("div", { className: "row" }, host.box, port.box, h("div", {}, h("label", { htmlFor: securityId }, "Security"), security)),
+      h("div", { className: "row" }, user.box, password.box),
+      h("div", { className: "row" }, fromEmail.box, fromName.box),
+      h("div", {}, h("label", { htmlFor: to.id }, "Send alerts to"), to, h("div", { className: "hint" }, "Up to 10 addresses.")),
+      h("div", { className: "stack" }, h("b", {}, "Send me an email when"), boxes.map((box) => box.row), h("div", {}, h("label", { htmlFor: hourId }, "Send the daily summary after (server time)"), hour)),
+      note("note", "Emails say what happened, who did it and when. They never include approval links, passwords or codes. Changes are never emailed one by one, only in the daily summary. At most 10 other emails are sent per hour."),
+      h("div", { className: "perm-act" }, saveButton, testButton), spot,
+      !cfg.ready && h("p", { className: "muted small" }, "Save the mail server, the From address and at least one recipient to turn alerts on, then send a test."));
+  }
+  return card;
 }
 function permissionsCard(state, refresh) {
   const rows = (state.permissions || []).filter((item) => item.name !== "sensitive").map((item) => permRow(item, refresh));

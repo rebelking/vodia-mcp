@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
 import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
+import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -53,10 +54,14 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
-  const desk = createApprovalDesk({ db, audit, publicBase: base, seedPermissions: true, whoIs: (by) => {
+  const whoIs = (by) => {
     const id = /^user:(.+)$/.exec(by || "")?.[1], person = id ? auth.listUsers().find((user) => user.id === id) : null;
     return person ? person.email : by === "timer" ? "the timer" : by === "server" ? "the server command line" : by;
-  } });
+  };
+  // Alert emails ride on the same audit lines the approval desk already writes.
+  const mail = createEmailAlerts({ db, dbPath: auth.config.dbPath, audit, publicBase: base, whoIs });
+  const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); };
+  const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
 
   const attempts = new Map();
@@ -367,6 +372,16 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     for (const name of names) desk.setNoAsk(name, value, `user:${who.user.id}`, minutes);
     log(value ? "setup_no_ask_all_on" : "setup_no_ask_all_off", who, { permissions: names, minutes });
     return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
+  });
+  // Email alerts. Saving changes where alerts go, so it needs proof, like turning a switch on. Sending a test does not.
+  route("get", "/email", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), email: mail.view() }));
+  route("post", "/email", "admin", (req, _res, who) => {
+    extra.prove(req, who, "email-save");
+    try { return { ok: true, email: mail.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof EmailProblem ? new Problem(422, error.message) : error; }
+  });
+  route("post", "/email/test", "admin", async (req, _res, who) => {
+    limit(req, "email-test", 10);
+    try { return { ...(await mail.test(`user:${who.user.id}`)) }; } catch (error) { throw error instanceof EmailProblem ? new Problem(422, error.message) : error; }
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;
