@@ -110,16 +110,6 @@ test("an AI with the right confirmation still cannot change anything", async () 
   // The result is given once, and it works once.
   assert.ok((await call("apply_vodia_change", change)).bad); assert.equal(writes.length, 1);
 });
-test("the page shows the result, and a second click cannot apply it twice", async () => {
-  const change = await plan({ timeout: "63" }); await call("apply_vodia_change", change);
-  const item = (await waiting()).find((one) => one.view.rows[0].after === "63"), before = writes.length;
-  assert.equal((await approve(item)).applying, true);
-  assert.equal((await approve(item)).status, 409);
-  let page; for (let tries = 0; tries < 40; tries++) { page = await web(`/approvals?id=${encodeURIComponent(item.id)}`); if (page.state === "done") break; await new Promise((done) => setTimeout(done, 100)); }
-  assert.equal(page.state, "done"); assert.equal(page.failed, false); assert.match(page.result, /applied/i);
-  assert.equal(writes.length, before + 1);
-  assert.equal((await call("apply_vodia_change", change)).bad, false); assert.equal(writes.length, before + 1);
-});
 test("a denied change stays denied", async () => {
   const change = await plan({ timeout: "60" }); await call("apply_vodia_change", change);
   const item = (await waiting()).find((one) => one.view.rows[0].after === "60");
@@ -293,4 +283,14 @@ test("turning changes off from the server clears a waiting request, and nothing 
   assert.ok(!(await waiting()).some((one) => one.view.rows[0].after === "72"));
   assert.match((await call("apply_vodia_change", change)).text, /turned off/); assert.equal(writes.length, before);
   assert.equal(cli("changes", "on"), "on");
+});
+test("the page shows the result, and a second click cannot apply it twice", async () => {
+  const change = await plan({ timeout: "63" }); await call("apply_vodia_change", change);
+  const item = (await waiting()).find((one) => one.view.rows[0].after === "63"), before = writes.length;
+  assert.equal((await approve(item)).applying, true);
+  assert.equal((await approve(item)).status, 409);
+  let page; for (let tries = 0; tries < 40; tries++) { page = await web(`/approvals?id=${encodeURIComponent(item.id)}`); if (page.state === "done") break; await new Promise((done) => setTimeout(done, 100)); }
+  assert.equal(page.state, "done"); assert.equal(page.failed, false); assert.match(page.result, /applied/i);
+  assert.equal(writes.length, before + 1);
+  assert.equal((await call("apply_vodia_change", change)).bad, false); assert.equal(writes.length, before + 1);
 });
