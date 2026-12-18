@@ -19,6 +19,16 @@ Deletes, tenant and history deletes, and system-wide changes are always off unti
 
 **Creating a tenant (a domain) always needs your approval on the approval page.** The same is true for DNS changes and AWS changes. "Go ahead" and "Stop asking" never cover them, and neither does a timer.
 
+## How a change flows
+
+1. The AI app plans the change. Nothing is changed yet, and the plan tells it to call apply next.
+2. With **Ask me first**, apply gives you an approval link. You open it, read the card and approve. The page then applies the change and shows "Applying", then "Done" with the receipt. With **Go ahead**, apply changes it right away and says "Done without asking".
+3. Afterward the server reads the PBX again and checks each change. A name or value that did not save is reported, not hidden.
+
+## Names
+
+Extensions have a first name and a last name. Other accounts have one name. Auto attendants, queues, ring groups, voice agents, paging groups, service flags and calling cards keep it in `display`. Conference rooms and park orbits keep it in `name`. Give a name and the server puts it in the right field.
+
 ## What stays the same
 
 - Passwords, codes, client secrets and setup links are never shown to the AI app.

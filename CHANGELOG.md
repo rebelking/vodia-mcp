@@ -1,6 +1,20 @@
 # Version history
 
 
+## December 18, 2026 — summary of this test release
+
+What changed for people using the server:
+
+- **One simple approval choice.** Everyday changes are either **Ask me first** (the starting choice) or **Go ahead** for 1 hour, 1 day or 1 week. See [Who approves what](docs/approvals.md).
+- **Approving on the page now applies the change.** The page shows "Applying", then "Done" with the receipt. The AI app only reads the result. A second click cannot apply it twice.
+- **Plan answers tell the AI app what to call next**, so it gives you the approval link without waiting.
+- **Dangerous changes in one place.** One password turns on all three switches (deletes, tenant and history deletes, system-wide changes) for 15 minutes, 1 hour or 4 hours. **Stop asking on all three** lets them run without a link for 15 minutes to 4 hours, then asking comes back by itself. **Ask me on all three** and **Turn all off** are instant.
+- **Creating a tenant, DNS changes and AWS changes always ask**, whatever you set.
+- **Names saved in the right place.** Auto attendants, queues, ring groups, voice agents (IVR nodes), paging groups, service flags and calling cards keep their name in `display`. Conference rooms and park orbits keep it in `name`. Extensions keep first and last name. Before, a name on these accounts was accepted and then dropped, so it came back blank.
+- **Second factor for password sign-ins** (a 6-digit code), with recovery codes. Passkeys, Google and Microsoft sign-in skip the code.
+
+Tested on a live test server: Ask me first with a link, Go ahead, Stop asking with a timer, deletes, a new tenant with 20 extensions, and a named account of every type above. Not covered: CO lines, and approving inside a ChatGPT card, which ChatGPT does not allow for passkeys, so approval stays on the page.
+
 ## December 18, 2026 — names on every account type except CO lines
 
 - A batch plan's NEXT STEP note now names `apply_account_batch` (it named `apply_vodia_change`), and the field search lists the name fields: `name` for conference rooms and park orbits, `display` for queues, ring groups, paging groups, service flags, calling cards and auto attendants.
