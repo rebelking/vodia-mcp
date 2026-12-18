@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:14px system-ui,sans-serif;margin:0;padding:12px;color:#111;background:transparent}
+h1{font-size:15px;margin:0 0 8px}
+.row{display:flex;gap:8px;padding:4px 0;border-bottom:1px solid #8884}
+.k{flex:0 0 190px;color:#555}.v{font-weight:600;word-break:break-word}
+button{margin:10px 8px 0 0;padding:8px 12px;border-radius:8px;border:1px solid #888;background:#fff;font:inherit;cursor:pointer}
+.ok{color:#0a7a3d}.no{color:#b3261e}
+</style></head><body>
+<h1>Vodia in-chat card test (nothing is changed by this)</h1>
+<div id="out"></div>
+<button id="tap">1. Tap test</button><button id="key">2. Passkey test</button><button id="call">3. Call a hidden tool</button>
+<script>
+const out = document.getElementById("out"), rows = {};
+function show(k, v, good) { rows[k] = v; out.innerHTML = Object.entries(rows).map(([a, b]) => `<div class="row"><div class="k">${a}</div><div class="v ${good?.[a] === true ? "ok" : good?.[a] === false ? "no" : ""}">${String(b).replace(/</g, "&lt;")}</div></div>`).join(""); }
+const good = {};
+const set = (k, v, g) => { if (g !== undefined) good[k] = g; show(k, v, good); };
+let pending = 0, replies = {};
+function rpc(method, params) { return new Promise((resolve) => { const id = "p" + ++pending; replies[id] = resolve; parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*"); setTimeout(() => resolve({ timeout: true }), 6000); }); }
+addEventListener("message", (e) => { const m = e.data; if (m && m.id && replies[m.id]) { replies[m.id](m); delete replies[m.id]; } });
+set("Page address", location.origin || "(none)");
+set("Inside a frame", String(window.parent !== window));
+const policy = document.featurePolicy || document.permissionsPolicy;
+set("Passkeys allowed by the frame", policy && policy.allowsFeature ? String(policy.allowsFeature("publickey-credentials-get")) : "unknown", policy && policy.allowsFeature ? policy.allowsFeature("publickey-credentials-get") : undefined);
+set("Passkey API present", String(typeof PublicKeyCredential !== "undefined"));
+set("window.openai present", String(Boolean(window.openai)));
+set("window.openai.callTool", String(typeof window.openai?.callTool));
+rpc("ui/initialize", { appInfo: { name: "vodia-card-probe", version: "1" }, appCapabilities: {}, protocolVersion: "2026-01-26" }).then((r) => set("MCP Apps bridge answers", r.timeout ? "no answer" : "yes", !r.timeout));
+document.getElementById("tap").onclick = (e) => set("Tap was a real click (isTrusted)", String(e.isTrusted), e.isTrusted);
+document.getElementById("key").onclick = async () => {
+  try { await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), timeout: 8000, userVerification: "discouraged" } }); set("Passkey prompt", "opened and answered", true); }
+  catch (error) { set("Passkey prompt", `${error.name}: ${String(error.message).slice(0, 120)}`, error.name !== "SecurityError" && !/permissions policy/i.test(error.message)); }
+};
+document.getElementById("call").onclick = async () => {
+  let result;
+  try { result = window.openai?.callTool ? await window.openai.callTool("card_probe_tap", {}) : (await rpc("tools/call", { name: "card_probe_tap", arguments: {} })); }
+  catch (error) { result = { error: String(error.message || error) }; }
+  set("Hidden tool answered", JSON.stringify(result).slice(0, 160), !JSON.stringify(result).includes("rror"));
+};
+</script></body></html>
