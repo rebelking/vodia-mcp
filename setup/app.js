@@ -160,7 +160,18 @@ async function signInPage() {
   const email = field("Email", { type: "email", autocomplete: "username", required: true }), password = field("Password", { type: "password", autocomplete: "current-password", required: true });
   show(true, title("Sign in", "Use your Vodia MCP email and password."), h("div", { className: "card" },
     form([email.box, password.box], "Sign in", "Signing in\u2026", () => withCode(() => api("/login", { email: email.input.value, password: password.input.value }))), otherWays(options, {}, true)),
-    h("p", { className: "muted" }, "Forgot your password? Ask the person who invited you for a new password link."));
+    h("p", { className: "muted" }, h("button", { className: "link", type: "button", onclick: forgotPage }, "Forgot your password?")));
+  email.input.focus();
+}
+// Asks for a one-time link by email. The answer is always the same, so it never says whether an address has an account.
+function forgotPage() {
+  const email = field("Email", { type: "email", autocomplete: "username", required: true });
+  show(true, title("Forgot your password?", "Enter your email. If it has an account, we send a link that works once for 15 minutes."), h("div", { className: "card" },
+    form([email.box], "Email me a link", "Sending\u2026", async () => {
+      await api("/forgot", { email: email.input.value });
+      show(true, title("Check your email", "If that address has an account and this server can send email, a link is on its way. It works once for 15 minutes. You will still need your authenticator code. If nothing arrives, ask your administrator for a new password link."),
+        h("button", { type: "button", className: "main", onclick: signInPage }, "Back to sign in"));
+    }, h("button", { type: "button", className: "link", onclick: signInPage }, "Back to sign in"))));
   email.input.focus();
 }
 function personPage(who) {

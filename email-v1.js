@@ -160,5 +160,11 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
       deliver(config, `[Vodia MCP] ${alert.subject}`, note, renderEmail({ ...alert.card, rows: [...alert.card.rows, ["Time", new Date().toISOString()], ...(publicBase ? [["Server", publicBase]] : [])], footer: FOOT })).catch((error) => audit("email_alert_failed", { reason: reasonOf(error) }));
     } catch {}
   }
-  return { view, save, test, notify, describe, sendSummary, record };
+  // Mail to one person (not the alert list), for the "forgot password" link. Returns false when the mail server is not set up.
+  async function sendTo(address, subject, text, html) {
+    const config = load();
+    if (!config.host || !config.fromEmail || !EMAIL.test(String(address))) return false;
+    try { await deliver({ ...config, to: [String(address)] }, subject, text, html); return true; } catch (error) { audit("email_alert_failed", { reason: reasonOf(error), for: "forgot_password" }); return false; }
+  }
+  return { view, save, test, notify, describe, sendSummary, record, sendTo };
 }

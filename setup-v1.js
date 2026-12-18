@@ -7,6 +7,7 @@ import { loadProviderConnections, saveProviderConnection } from "./provider-conn
 import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
+import { renderEmail } from "./email-html-v1.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -440,6 +441,30 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Disposition", `attachment; filename="call-${call.replace(/[^\w.-]+/g, "_").slice(0, 80)}.pcap"`);
     res.send(file);
+  });
+  // "Forgot password": mails the person a one-time link that works for 15 minutes. The link only lets them choose a new password;
+  // the authenticator code is still asked for afterwards. The answer is always the same, so nobody can use this to find out who has an account.
+  const FORGOT_MINUTES = 15;
+  route("post", "/forgot", "open", (req) => {
+    limit(req, "forgot", 5);
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const reply = { ok: true, minutes: FORGOT_MINUTES };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return reply;
+    const user = auth.listUsers().find((item) => item.email === email);
+    if (!user || user.status !== "active") { audit("forgot_password_asked", { known: false }); return reply; }
+    // One link a minute per person, so this cannot be used to flood an inbox.
+    if (db.prepare("SELECT 1 FROM setup_links WHERE email=? AND created_by='forgot' AND created_at>?").get(email, now() - 60)) return reply;
+    const token = randomBytes(32).toString("base64url");
+    db.prepare("DELETE FROM setup_links WHERE email=? AND created_by='forgot' AND used_at IS NULL").run(email);
+    db.prepare("INSERT INTO setup_links (id,token_hash,kind,email,role,user_id,created_by,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(randomUUID(), sha(token), "password", email, null, user.id, "forgot", now(), now() + FORGOT_MINUTES * 60);
+    const link = `${base}/join#${token}`;
+    // Not awaited, so the answer takes the same time whether or not the email goes out.
+    mail.sendTo(email, "[Vodia MCP] Choose a new password",
+      `Someone asked to reset the Vodia MCP password for this email address.\n\nOpen this link within ${FORGOT_MINUTES} minutes to choose a new password:\n${link}\n\nIt works once. You will still be asked for your authenticator code.\nIf this was not you, ignore this email. Nothing has changed.`,
+      renderEmail({ tone: "info", heading: "Choose a new password", lead: `Open the link within ${FORGOT_MINUTES} minutes. It works once, and you will still be asked for your authenticator code. If this was not you, ignore this email.`, rows: [["Link", link], ["Server", base]], footer: "" }))
+      .then((sent) => audit("forgot_password_asked", { known: true, sent })).catch(() => {});
+    return reply;
   });
   route("post", "/join/check", "open", (req) => {
     limit(req, "join", 30);

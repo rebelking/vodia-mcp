@@ -89,3 +89,16 @@ test("html emails escape what they show", async () => {
   assert.ok(!html.includes("<script>") && !html.includes("<img") && !html.includes("<b>"));
   assert.match(html, /&lt;script&gt;/);
 });
+
+test("a mail to one person goes only to that person, and says false when mail is not set up", async () => {
+  const { mail } = make();
+  assert.equal(await mail.sendTo("me@example.com", "Hi", "text"), false);
+  const smtp = await fakeSmtp(), second = make();
+  second.mail.save(settings(smtp.port), "u");
+  assert.equal(await second.mail.sendTo("me@example.com", "Reset", "the link"), true);
+  assert.equal(smtp.mails.length, 1);
+  assert.match(smtp.mails[0], /me@example\.com/);
+  assert.ok(!/b@example\.com/.test(smtp.mails[0]));
+  assert.equal(await second.mail.sendTo("not an address", "Reset", "x"), false);
+  smtp.close();
+});

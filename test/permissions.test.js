@@ -441,3 +441,14 @@ test("the connections page opens from the setup page for 15 minutes, only with p
   assert.match(done.cookie, /vodia_admin_connections=abc/);
   assert.deepEqual(unlocks.at(-1), { key: "the-key", minutes: 15 });
 });
+
+test("forgot password answers the same for known and unknown emails, and limits tries", async () => {
+  const known = await web("/forgot", { email: "owner@example.com" }), unknown = await web("/forgot", { email: "nobody@example.com" });
+  assert.equal(known.status ?? 200, unknown.status ?? 200);
+  assert.deepEqual({ ok: known.ok, minutes: known.minutes }, { ok: unknown.ok, minutes: unknown.minutes });
+  assert.equal(known.minutes, 15);
+  assert.equal((await web("/forgot", { email: "bad" })).ok, true);
+  let last;
+  for (let n = 0; n < 6; n++) last = await web("/forgot", { email: "nobody@example.com" });
+  assert.equal(last.status, 429);
+});

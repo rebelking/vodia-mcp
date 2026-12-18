@@ -5,6 +5,11 @@
 # Version history
 
 
+## Forgot password (test branch)
+- The sign-in page has "Forgot your password?". It emails a one-time link that works for 15 minutes and only lets the person choose a new password. The authenticator code is still asked for afterwards.
+- The answer is the same for every address, so nobody can find out who has an account. One link a minute per person, five asks per 15 minutes per address.
+- It uses the mail server from "Email alerts". If that is not set up, no email goes out and the person is told to ask an administrator for a link.
+
 ## Unlock admin connections from the setup page (test branch)
 - New "AWS, Microsoft, Cloudflare" entry in the left menu with an "Unlock for 15 minutes" button. It needs your passkey or password plus code, then opens the connections page for 15 minutes with no key to copy from the command line. It locks itself again. There is no AI tool for it.
 - The setup page is wider and fills more of the screen.
