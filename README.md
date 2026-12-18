@@ -8,6 +8,8 @@ Connect Claude, ChatGPT, Codex and Grok to your Vodia PBX. Ask about phones, cal
 
 You run it on your own small server. Your PBX login stays there, encrypted.
 
+> **Test release.** This is a test version that is still being tested. It is provided as is, with no support promise and no warranty. Try it on a test or spare system first, and check every change on the approval page before you approve it. Feedback is welcome.
+
 ## Before you start
 
 You need:
