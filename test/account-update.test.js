@@ -14,6 +14,7 @@ const PASSWORD = "a long password";
 // One extension. The stand-in PBX quietly ignores "pronunciation", like a field the PBX does not take.
 let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "", dnd: "false", tz: "" };
 const writes = [];
+const phones = {};
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     const at = new URL(req.url, "http://pbx");
@@ -22,6 +23,12 @@ const pbx = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    if (req.method === "POST" && at.pathname === "/rest/system/prov_phones") {
+      const phone = JSON.parse(data); res.setHeader("content-type", "application/json");
+      if (/BB$/i.test(phone.mac)) return res.end("false");
+      phones[phone.mac] = { address: phone.mac, extensions: [phone.extension], vendor: phone.vendor, model: phone.model, name: phone.name }; return res.end("true");
+    }
+    if (at.pathname === "/rest/domain/one.example.com/macs" && phones[(at.searchParams.get("adr") || "").toUpperCase()]) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(phones[at.searchParams.get("adr").toUpperCase()])); }
     if (at.pathname === "/rest/domain/one.example.com/macs" && /0011223344FF/i.test((at.searchParams.get("adr") || "").replace(/[^0-9a-f]/gi, ""))) { res.statusCode = 404; return res.end(); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
     if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
@@ -256,4 +263,18 @@ test("portal-only read pages are listed as callable reads", async () => {
 test("adding a phone with a MAC the PBX has never seen plans fine instead of failing on the 404", async () => {
   const plan = await call("plan_provision_mac", { domain: "one.example.com", mac: "00:11:22:33:44:FF", vendor: "snom", model: "D865", extension: "7100", reason: "test" });
   assert.equal(plan.bad, false, plan.text);
+});
+
+test("a new phone is added with prov_phones, read back, and a refusal by the PBX is reported as a failure", async () => {
+  const good = await call("plan_provision_mac", { domain: "one.example.com", mac: "00:11:22:33:44:AA", vendor: "snom", model: "D865", extension: "7100", name: "Desk", reason: "test" });
+  assert.equal(good.bad, false, good.text);
+  const done = await applyApproved(good);
+  assert.equal(done.bad, false, done.text);
+  assert.match(done.text, /Phone/);
+  assert.doesNotMatch(done.text, /NOT KEPT/);
+  assert.equal(phones["0011223344AA"].extensions[0], "7100");
+  const refused = await call("plan_provision_mac", { domain: "one.example.com", mac: "00:11:22:33:44:BB", vendor: "snom", model: "D865", extension: "7100", reason: "test" });
+  const failed = await applyApproved(refused);
+  assert.equal(failed.bad, true);
+  assert.match(failed.text, /FAILED|did not add/);
 });

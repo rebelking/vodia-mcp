@@ -408,7 +408,7 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
         if (signal?.aborted) return reply("Nothing was changed. The AI app stopped waiting.");
         if (item.state === "applying" || item.state === "done") return handOver(item, signal);
         if (item.state === "denied") { desk.drop(item); return reply("Nothing was changed. A person looked at this change and said no. Do not ask again unless the person tells you to."); }
-        if (item.state !== "approved") return reply(`NOT DONE YET. Nothing was changed. A person must approve it here: ${desk.link(item.id)}\nShow the person this link and say what the change does. After they approve, call ${name} again with the same input. You cannot approve it yourself.`);
+        if (item.state !== "approved") return reply(`NOT DONE YET. Nothing was changed. A person must approve it here: ${desk.link(item.id)}\nShow the person this link and say what the change does. Then, without waiting for the person to write again, call ${name} again with the same input: it waits up to 25 seconds for the person's answer and reports the result. If it says NOT DONE YET again, keep calling it every time until it reports the result, the person says no, or the person asks you to stop. Do not ask the person to tell you they approved. You cannot approve it yourself.`);
         if (describe(title, args)?.plan !== item.plan || !desk.use(item)) return reply("Nothing was changed. The approval is no longer valid. Make a new plan.");
         approvedBy = item.by;
         desk.audit?.("change_approval_used", { actor, change_id: changeIdOf(args), request_id: item.id, tool: name, approved_by: item.by });

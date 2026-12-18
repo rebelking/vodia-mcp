@@ -1198,6 +1198,20 @@ function singleChangeReceipt({ plan, change_id, verification, fieldCheck, operat
     rows = [{ label: `Account ${plan.pathParams.ext}`, before: "existed", after: "deleted", status: verification?.accountGone === true ? "ok" : verification?.available === false ? "unchecked" : "bad", note: verification?.accountGone === true ? "Checked: it no longer exists." : undefined }];
   } else if (plan.operationId === "post_rest_domain_domain_addacc" && Array.isArray(verification?.accounts)) {
     rows = verification.accounts.map((row) => ({ label: `Account ${row.account}`, before: "did not exist", after: "created", status: row.exists ? "ok" : "bad", note: row.exists ? "Checked: it exists." : "It does not exist on the PBX." }));
+  } else if ((plan.operationId === "post_rest_system_prov_phones" || plan.operationId === "post_rest_domain_domain_macs") && verification?.available) {
+    // A phone is checked by reading it back from the PBX by its address.
+    const entry = Array.isArray(verification.data) ? verification.data[0] : verification.data;
+    const wantExt = [].concat(plan.body?.extension ?? plan.body?.extensions ?? []).map(String).filter(Boolean);
+    const has = (ext) => (entry?.extensions || []).map(String).includes(ext);
+    const same = (want, got) => (want === undefined || want === "" ? true : String(want) === String(got ?? ""));
+    const row = (label, after, okay) => ({ label, after, status: okay ? "ok" : "bad", note: okay ? "Checked on the PBX." : "The PBX does not have this." });
+    rows = [
+      row("Phone", plan.body?.mac, Boolean(entry?.address)),
+      ...wantExt.map((ext) => row(`Extension ${ext}`, ext, has(ext))),
+      row("Vendor", plan.body?.vendor, same(plan.body?.vendor, entry?.vendor)),
+      row("Model", plan.body?.model, same(plan.body?.model, entry?.model)),
+      row("Name", plan.body?.name, same(plan.body?.name, entry?.name)),
+    ];
   } else if (plan.body && Object.keys(plan.body).length) {
     const fields = changedFieldsForAudit(plan);
     rows = Object.entries(fields).map(([field, { before, after }]) => {
@@ -2729,6 +2743,12 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       });
       if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.missing) && verification.missing.length) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but these accounts do not exist afterwards: ${verification.missing.join(", ")}. ${(verification.accounts || []).filter((row) => row.exists).map((row) => row.account).join(", ") ? `Present: ${(verification.accounts || []).filter((row) => row.exists).map((row) => row.account).join(", ")}. ` : ""}The PBX may refuse the whole request when one number already exists. Do not report this as done.`), "write");
+      }
+      if (plan.operationId === "post_rest_system_prov_phones") {
+        const entry = Array.isArray(verification?.data) ? verification.data[0] : verification?.data;
+        if (result.data === false || (verification?.available && !entry?.address) || (verification?.available === false && /HTTP 404/.test(String(verification.error || "")))) {
+          return failure(new Error(`FAILED: the PBX did not add the phone (it answered ${result.data === false ? "false" : "OK"} but the phone is not there afterwards). Nothing was added. Tell the administrator it failed.`), "write");
+        }
       }
       if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.accountGone === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but account ${plan.pathParams.ext} is still there. Do not report this as deleted.`), "write");

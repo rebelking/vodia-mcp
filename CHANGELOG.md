@@ -5,6 +5,8 @@
 
 - The AI can now read 8 more things the Vodia web portal shows: cluster servers, tenants and numbers, localization text, the tenant logo, and an extension's buttons, web template and recordings. They only read.
 - Adding a brand-new phone now uses the same call the Vodia portal uses (`/rest/system/prov_phones`, one extension, tenant in the body). The old call only edits phones that already exist and silently saved nothing for a new MAC. Editing an existing phone still uses the tenant call.
+- After adding a phone, the confirmation now reads the phone back from the PBX and says "Done" with each item checked. If the PBX answers false or the phone is not there afterwards, it says it failed, and the approval page shows "It did not go through".
+- After the AI shows the approval link, it is told to keep checking for the result on its own, so the person does not have to write "I approved it".
 - A MAC the PBX has not seen (404) now counts as a new phone while planning.
 - Checked against your portal captures: trunk create, enable/disable and delete already use the right calls. Tenant settings saves use the same call too.
 
