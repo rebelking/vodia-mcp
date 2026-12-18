@@ -1957,6 +1957,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const resolvedRefresh = refresh_connection ?? ({ true: "Yes", false: "No" }[String(existing?.refresh || "").toLowerCase()] || "Automatic");
       const body = {
         mac: normalizedMac,
+        // The PBX calls this field "address" when it reads a device back and in its API example, so send both.
+        address: normalizedMac,
         vendor: canonical.vendor,
         model: canonical.model,
         siptrans: { Default: "", TLS: "tls", TCP: "tcp", UDP: "udp" }[resolvedSipTransport],
