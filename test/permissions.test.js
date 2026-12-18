@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
@@ -451,4 +451,23 @@ test("forgot password answers the same for known and unknown emails, and limits 
   let last;
   for (let n = 0; n < 6; n++) last = await web("/forgot", { email: "nobody@example.com" });
   assert.equal(last.status, 429);
+});
+
+test("history lists changes and settings, leaves reads out, and can be searched", async () => {
+  const stamp = new Date().toISOString();
+  appendFileSync(join(dir, "audit.jsonl"), [
+    { timestamp: stamp, mode: "write", tool: "change_applied_from_page", details: { actor: "user:abc", title: "Add phone 001122334455", where: "demo1.example.com", failed: false } },
+    { timestamp: stamp, mode: "write", tool: "change_applied_from_page", details: { actor: "user:abc", title: "Edit trunk", where: "demo2.example.com", failed: true } },
+    { timestamp: stamp, mode: "read", tool: "list_extensions", details: { domain: "demo1.example.com" } },
+    { timestamp: "2020-01-01T00:00:00.000Z", mode: "write", tool: "change_applied_from_page", details: { title: "Too old" } },
+  ].map((event) => JSON.stringify(event) + "\n").join(""));
+  const all = await web("/history?group=changes&days=30");
+  assert.equal(all.enabled, true);
+  const titles = all.items.map((item) => item.detail).join("|");
+  assert.match(titles, /Add phone 001122334455/);
+  assert.ok(!/list extensions/i.test(all.items.map((item) => item.what).join("|")));
+  assert.ok(!/Too old/.test(titles));
+  assert.equal(all.items.find((item) => /Edit trunk/.test(item.detail)).failed, true);
+  const found = await web("/history?group=changes&days=30&find=demo2");
+  assert.equal(found.items.length, 1);
 });

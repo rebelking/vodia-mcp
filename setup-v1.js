@@ -1,6 +1,6 @@
 // Vodia MCP setup page: one login for the PBX connection, the AI apps and people.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadProviderConnections, saveProviderConnection } from "./provider-connections-store-v1.js";
@@ -401,6 +401,38 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     res.setHeader("Set-Cookie", cookie);
     log("admin_connections_unlocked", who, { minutes: 15 });
     return { ok: true, minutes: 15 };
+  });
+  // History: who changed what, from this server's own audit log. Reads are left out. Administrators only.
+  const GROUPS = {
+    changes: /^(change_applied_from_page|change_done_without_asking|vodia_change_applied|apply_.*|.*_applied|accounts_deleted|temporary_change_.*)$/,
+    approvals: /^(change_approval_requested|change_approved|change_denied|change_rejected|change_applying_from_page|change_approval_used)$/,
+    plans: /^(plan_.*|change_planned)$/,
+    setup: /^(setup_.*|permission_.*|go_ahead_.*|personal_access_token_.*|oauth_user_.*|oauth_client_grant_revoked|learned_operation_.*|email_settings_saved|cloudflare_integration_.*|forgot_password_asked|admin_connections_unlocked|.*approve_learned.*|disable_learned_operation)$/,
+  };
+  const wordsOf = (tool) => String(tool).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  const lineOf = (event) => {
+    const d = event.details || {}, actor = typeof d.actor === "string" ? whoIs(d.actor) : "";
+    const parts = [d.title, d.where && `on ${d.where}`, d.reason, d.permission && `switch ${d.permission}`, d.kind, d.minutes && `${d.minutes} minutes`].filter((part) => typeof part === "string" || typeof part === "number").map((part) => String(part).slice(0, 200));
+    return { at: event.timestamp, what: wordsOf(event.tool), detail: parts.join(" · "), who: actor || (typeof d.actor === "string" ? d.actor.slice(0, 80) : ""), failed: d.failed === true || /failed/.test(event.tool), changeId: d.change_id ? String(d.change_id).slice(0, 60) : "" };
+  };
+  route("get", "/history", "admin", (req) => {
+    const group = String(req.query?.group || "changes"), match = GROUPS[group] || GROUPS.changes;
+    const find = String(req.query?.find || "").trim().toLowerCase().slice(0, 100);
+    const days = Math.min(365, Math.max(1, Number(req.query?.days) || 30)), since = Date.now() - days * 86_400_000;
+    const file = process.env.VODIA_AUDIT_LOG;
+    if (!file || !existsSync(file)) return { items: [], enabled: false, group, days };
+    const size = statSync(file).size, from = Math.max(0, size - 16 * 1024 * 1024), fd = openSync(file, "r");
+    let text = "";
+    try { const buffer = Buffer.alloc(size - from); readSync(fd, buffer, 0, buffer.length, from); text = buffer.toString("utf8"); } finally { closeSync(fd); }
+    const items = [];
+    for (const line of text.split("\n").slice(from ? 1 : 0)) {
+      let event; try { event = JSON.parse(line); } catch { continue; }
+      if (!event?.tool || !match.test(event.tool) || Date.parse(event.timestamp) < since) continue;
+      const item = lineOf(event);
+      if (find && !`${item.what} ${item.detail} ${item.who} ${item.changeId}`.toLowerCase().includes(find)) continue;
+      items.push(item);
+    }
+    return { items: items.reverse().slice(0, 500), enabled: true, group, days, truncated: Boolean(from) };
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;

@@ -5,6 +5,10 @@
 # Version history
 
 
+## History page (test branch)
+- New "History" entry in the left menu: who changed what, newest first. Choose Changes made, Approvals, Planned, or Settings and people; pick how far back; search by name, extension or tenant. Reads are left out. Administrators only.
+- README: tells you to create a separate PBX user for the MCP, with a password and API access on, so the PBX audit log shows exactly what the MCP did.
+
 ## Forgot password (test branch)
 - The sign-in page has "Forgot your password?". It emails a one-time link that works for 15 minutes and only lets the person choose a new password. The authenticator code is still asked for afterwards.
 - The answer is the same for every address, so nobody can find out who has an account. One link a minute per person, five asks per 15 minutes per address.

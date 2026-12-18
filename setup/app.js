@@ -290,6 +290,7 @@ function setupPage(state, link) {
     ["pbx", "Your PBX", () => [pbxCard]],
     ["apps", "AI apps", () => [section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))]],
     ["changes", "Changes and approvals", () => [changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
+    ["history", "History", () => [historyCard()]],
     ["email", "Email alerts", () => [emailCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
@@ -302,6 +303,33 @@ function setupPage(state, link) {
   const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
   show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
+}
+// Who changed what, newest first. Reads are left out. It comes from this server's own log.
+function historyCard() {
+  const groups = [["changes", "Changes made"], ["approvals", "Approvals"], ["plans", "Planned"], ["setup", "Settings and people"]];
+  const spot = h("div", { className: "stack" }), list = h("div", { className: "stack" });
+  let group = "changes", days = 30;
+  const find = h("input", { type: "search", placeholder: "Search: a name, extension, tenant\u2026", "aria-label": "Search history" });
+  const pick = h("select", { "aria-label": "Show" }, ...groups.map(([id, name]) => h("option", { value: id }, name)));
+  const range = h("select", { "aria-label": "How far back" }, ...[[1, "Today"], [7, "7 days"], [30, "30 days"], [365, "A year"]].map(([n, name]) => h("option", { value: n, selected: n === 30 }, name)));
+  let timer;
+  const load = async () => {
+    group = pick.value; days = Number(range.value);
+    try {
+      const data = await api(`/history?group=${encodeURIComponent(group)}&days=${days}&find=${encodeURIComponent(find.value)}`);
+      if (!data.enabled) return list.replaceChildren(note("note", "History is not turned on. Set VODIA_AUDIT_LOG in /etc/vodia-mcp.env, then restart the service."));
+      if (!data.items.length) return list.replaceChildren(h("p", { className: "muted" }, "Nothing here for this search."));
+      list.replaceChildren(...data.items.map((item) => h("div", { className: "card" },
+        h("div", { className: "muted" }, new Date(item.at).toLocaleString(), item.who ? " \u00b7 " + item.who : ""),
+        h("div", {}, item.failed ? h("b", {}, "FAILED \u00b7 ") : "", item.what, item.detail ? " \u2014 " + item.detail : ""))),
+        ...(data.items.length >= 500 ? [h("p", { className: "muted" }, "Showing the newest 500. Narrow the search to see more.")] : []));
+    } catch (error) { list.replaceChildren(note("bad", error.message)); }
+  };
+  for (const control of [pick, range]) control.addEventListener("change", load);
+  find.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+  load();
+  return section("\u21ba", "", "History", "What was changed, who asked and who approved. Reads are left out. To see what the MCP did on the PBX itself, open the PBX audit log and look for the MCP user.",
+    h("div", { className: "row" }, pick, range, h("div", { className: "grow" }, find)), spot, list);
 }
 // The AWS, Microsoft 365 and Cloudflare keys live on their own page. A person opens it here, for 15 minutes, with a passkey or password.
 function connectionsCard() {
