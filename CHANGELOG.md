@@ -5,6 +5,8 @@
 
 - New card for adding a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink), SIP transport, T.38 and refresh. The AI app opens it with `show_device_form`; you fill it in instead of the AI guessing.
 - Pressing Add phone plans the change with `plan_provision_mac` and applies it through the normal approval. Nothing is changed without it.
+- A phone can have several lines (extensions), and the card can create an extension that does not exist yet (that is its own approval first).
+- Not in the card yet: bulk CSV import and DECT IPEI devices.
 - Apps without cards (Codex, Grok, a terminal) are told to ask for the same fields in words.
 
 ## December 18, 2026 — email alerts look nicer (test branch)

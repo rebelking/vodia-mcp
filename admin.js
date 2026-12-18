@@ -1318,7 +1318,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     inputSchema: {
       domain: z.string().min(1),
       prefill: z.object({
-        extension: z.string().max(128).optional(), name: z.string().max(128).optional(), mac: z.string().max(32).optional(),
+        extension: z.string().max(128).optional(), extensions: z.array(z.string().max(128)).max(16).optional(), name: z.string().max(128).optional(), mac: z.string().max(32).optional(),
         vendor: z.string().max(128).optional(), model: z.string().max(128).optional(), serial_number: z.string().max(128).optional(),
         sip_transport: z.enum(["Default", "TLS", "TCP", "UDP"]).optional(), t38: z.enum(["Default", "On", "Off"]).optional(), refresh_connection: z.enum(["Automatic", "No", "Yes"]).optional(),
       }).optional(),
@@ -1331,7 +1331,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       enforceTenant({ domain });
       const catalog = await supportedPhoneCatalog(callOperation, domain);
-      const data = { domain, catalog: catalog.map(({ vendor, models }) => ({ vendor, models })), prefill: prefill || {}, apply: { planTool: "plan_provision_mac", applyTool: "apply_vodia_change" } };
+      const data = { domain, catalog: catalog.map(({ vendor, models }) => ({ vendor, models })), prefill: prefill || {}, apply: { planTool: "plan_provision_mac", applyTool: "apply_vodia_change", batchPlanTool: "plan_account_batch", batchApplyTool: "apply_account_batch" } };
       return success(data, { domain, vendorCount: catalog.length }, "The add-phone form is shown. Wait for the person to fill it in and press Add phone. If no card is shown, ask for the extension, MAC address, vendor, model and (for Yealink) the serial number, then call plan_provision_mac.");
     } catch (error) { return failure(error, "device form"); }
   });
@@ -1909,7 +1909,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     inputSchema: {
       domain: z.string().min(1),
       mac: z.string().min(12).max(32).describe("Phone MAC address; separators are accepted and removed."),
-      extension: z.string().min(1).max(128),
+      extension: z.string().min(1).max(128).optional().describe("The extension for the first line. For a phone with several lines use extensions instead."),
+      extensions: z.array(z.string().min(1).max(128)).min(1).max(16).optional().describe("Extensions for the phone's lines (slots), in order. Use this when the phone has more than one."),
       vendor: z.string().min(1).max(128),
       model: z.string().min(1).max(128),
       name: z.string().max(128).optional(),
@@ -1924,8 +1925,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, mac, extension, vendor, model, name, sip_transport, t38, refresh_connection, serial_number, reason }) => {
-    audit("plan_provision_mac", { actor, domain, mac, extension, vendor, model, name, sip_transport, t38, refresh_connection, reason });
+  }, async ({ domain, mac, extension, extensions, vendor, model, name, sip_transport, t38, refresh_connection, serial_number, reason }) => {
+    const lines = [...new Set((extensions?.length ? extensions : extension ? [extension] : []).map((item) => String(item).trim()).filter(Boolean))];
+    audit("plan_provision_mac", { actor, domain, mac, extension: lines.join(","), vendor, model, name, sip_transport, t38, refresh_connection, reason });
     try {
       enforceTenant({ domain });
       const normalizedMac = normalizeMac(mac);
@@ -1938,9 +1940,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (!isYealink && serial_number) {
         throw new Error("serial_number is only accepted for Yealink provisioning in this workflow.");
       }
-      await callOperation("get_rest_domain_domain_user_settings_ext", {
-        pathParams: { domain, ext: extension },
-      });
+      if (!lines.length) throw new Error("Give the extension (or extensions) this phone belongs to.");
+      for (const ext of lines) {
+        try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext } }); }
+        catch { throw new Error(`Extension ${ext} does not exist in ${domain}. Create it first, or tick "Create the extension if it does not exist" on the add-phone card.`); }
+      }
       const current = await callOperation("get_rest_domain_domain_macs_1", {
         pathParams: { domain },
         queryParams: { adr: normalizedMac },
@@ -1959,7 +1963,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         prov_t38: { Default: "", On: "true", Off: "false" }[resolvedT38],
         refresh: { Automatic: "", No: "false", Yes: "true" }[resolvedRefresh],
         name: name ?? existing?.name ?? "",
-        extensions: extension,
+        // One line keeps the text form used so far; several lines use the list form the API documents.
+        extensions: lines.length === 1 ? lines[0] : lines,
         // Vodia PBX 69.5.16+ maps the Yealink RPS API V2 serial number to
         // the legacy wire-level `pin` field. Keep the MCP input unambiguous.
         pin: isYealink ? serial_number : existing?.pin ?? "",

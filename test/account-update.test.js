@@ -22,6 +22,7 @@ const pbx = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
     if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
     const lists = {
@@ -231,4 +232,13 @@ test("show_device_form gives the add-phone card the phone list, any details alre
   assert.equal(form.data.apply.applyTool, "apply_vodia_change");
   const listed = await rpc(admin, "tools/list", {});
   assert.ok(listed.tools.find((tool) => tool.name === "show_device_form")?._meta?.ui?.resourceUri);
+});
+
+test("a phone can have several lines, and a missing extension gets a message the card understands", async () => {
+  const none = await call("plan_provision_mac", { domain: "one.example.com", mac: "00:15:65:AB:CD:EF", vendor: "snom", model: "D865", extensions: ["7100", "7999"], reason: "test" });
+  assert.equal(none.bad, true);
+  assert.match(none.text, /Extension 7999 does not exist in one\.example\.com/);
+  const empty = await call("plan_provision_mac", { domain: "one.example.com", mac: "00:15:65:AB:CD:EF", vendor: "snom", model: "D865", reason: "test" });
+  assert.equal(empty.bad, true);
+  assert.match(empty.text, /extension/i);
 });
