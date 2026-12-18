@@ -1146,6 +1146,7 @@ function settingOptions(data) {
 }
 
 export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
+export const DEVICE_CARD_URI = "ui://vodia/device-form/v1/mcp-app.html";
 
 function accountBatchOperation(item) {
   const operationId = item.action === 'create' ? 'post_rest_domain_domain_addacc' : 'post_rest_domain_domain_user_settings_ext';
@@ -1240,6 +1241,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   if (typeof server.registerResource === "function") server.registerResource("Vodia setting choice", SETTING_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: SETTING_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/setting-choice-app.html"), "utf8") }],
   }));
+  if (typeof server.registerResource === "function") server.registerResource("Vodia device form", DEVICE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: DEVICE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/device-form-app.html"), "utf8") }],
+  }));
   // The confirmation card: what was changed, as the PBX reports it afterwards, whatever the "Ask me" settings are.
   if (typeof server.registerResource === "function") server.registerResource("Vodia change confirmation", RECEIPT_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: RECEIPT_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/change-receipt-app.html"), "utf8") }],
@@ -1306,6 +1310,30 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : operationPolicy(operation);
       return success({ ...operation, policy }, { catalogVersion: apiCatalog.vodiaApiVersion }, `Inspected '${operation_id}'.`);
     } catch (error) { return failure(error); }
+  });
+
+  server.registerTool("show_device_form", {
+    title: "Show the add-phone form as a card",
+    description: "Show a form card for adding or changing a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink), SIP transport, T.38 and refresh. The person fills it in and presses Add phone; the change still goes through plan_provision_mac and the normal approval. Use this whenever a person wants to add a phone and has not given every detail. Pass any details they already gave as prefill. In apps without cards (Codex, Grok, a terminal), ask for the missing fields in words, then call plan_provision_mac. Read-only.",
+    inputSchema: {
+      domain: z.string().min(1),
+      prefill: z.object({
+        extension: z.string().max(128).optional(), name: z.string().max(128).optional(), mac: z.string().max(32).optional(),
+        vendor: z.string().max(128).optional(), model: z.string().max(128).optional(), serial_number: z.string().max(128).optional(),
+        sip_transport: z.enum(["Default", "TLS", "TCP", "UDP"]).optional(), t38: z.enum(["Default", "On", "Off"]).optional(), refresh_connection: z.enum(["Automatic", "No", "Yes"]).optional(),
+      }).optional(),
+    },
+    outputSchema,
+    _meta: { ui: { resourceUri: DEVICE_CARD_URI }, "ui/resourceUri": DEVICE_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, prefill }) => {
+    audit("show_device_form", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const catalog = await supportedPhoneCatalog(callOperation, domain);
+      const data = { domain, catalog: catalog.map(({ vendor, models }) => ({ vendor, models })), prefill: prefill || {}, apply: { planTool: "plan_provision_mac", applyTool: "apply_vodia_change" } };
+      return success(data, { domain, vendorCount: catalog.length }, "The add-phone form is shown. Wait for the person to fill it in and press Add phone. If no card is shown, ask for the extension, MAC address, vendor, model and (for Yealink) the serial number, then call plan_provision_mac.");
+    } catch (error) { return failure(error, "device form"); }
   });
 
   server.registerTool("list_supported_phone_models", {

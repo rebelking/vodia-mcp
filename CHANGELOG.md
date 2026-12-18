@@ -1,6 +1,12 @@
 # Version history
 
 
+## December 18, 2026 — add-phone card (test branch)
+
+- New card for adding a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink), SIP transport, T.38 and refresh. The AI app opens it with `show_device_form`; you fill it in instead of the AI guessing.
+- Pressing Add phone plans the change with `plan_provision_mac` and applies it through the normal approval. Nothing is changed without it.
+- Apps without cards (Codex, Grok, a terminal) are told to ask for the same fields in words.
+
 ## December 18, 2026 — email alerts look nicer (test branch)
 
 - Alert emails are now HTML cards with a coloured band and an icon: blue for the daily summary, red for a dangerous switch, amber for a timer, green for the test email. Plain text is still included for mail apps that need it.

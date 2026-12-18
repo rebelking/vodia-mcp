@@ -22,6 +22,7 @@ const pbx = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
     const lists = {
       "/rest/domain/one.example.com/account/7000/list/list_timezones": { list: [{ name: "", value: "" }, { name: "Eastern Time Zone - 12/16 12:08", value: "EDT" }, { name: "Eastern Time Zone (No DST) - 12/16 12:08", value: "EST" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] },
@@ -218,4 +219,16 @@ test("the field search knows the name fields of every account type", async () =>
   assert.ok((await found("conference")).includes("name"));
   assert.ok((await found("orbit")).includes("name"));
   for (const type of ["queue", "huntgroup", "paging", "srvflag", "callingcard", "attendant"]) assert.ok((await found(type)).includes("display"), type);
+});
+
+test("show_device_form gives the add-phone card the phone list, any details already given, and how to apply", async () => {
+  const form = await call("show_device_form", { domain: "one.example.com", prefill: { extension: "7100", vendor: "Yealink" } });
+  assert.equal(form.bad, false, form.text);
+  assert.deepEqual(form.data.catalog.map((row) => row.vendor), ["Yealink", "snom"]);
+  assert.deepEqual(form.data.catalog[0].models, ["T46U", "T54W"]);
+  assert.equal(form.data.prefill.extension, "7100");
+  assert.equal(form.data.apply.planTool, "plan_provision_mac");
+  assert.equal(form.data.apply.applyTool, "apply_vodia_change");
+  const listed = await rpc(admin, "tools/list", {});
+  assert.ok(listed.tools.find((tool) => tool.name === "show_device_form")?._meta?.ui?.resourceUri);
 });
