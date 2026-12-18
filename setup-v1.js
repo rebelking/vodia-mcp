@@ -404,7 +404,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   // History: who changed what, from this server's own audit log. Reads are left out. Administrators only.
   const GROUPS = {
-    changes: /^(change_applied_from_page|change_done_without_asking|vodia_change_applied|apply_.*|.*_applied|accounts_deleted|temporary_change_.*)$/,
+    changes: /^(change_applied_from_page|change_done_without_asking|vodia_change_applied|.*_applied|accounts_deleted|temporary_change_.*)$/,
     approvals: /^(change_approval_requested|change_approved|change_denied|change_rejected|change_applying_from_page|change_approval_used)$/,
     plans: /^(plan_.*|change_planned)$/,
     setup: /^(setup_.*|permission_.*|go_ahead_.*|personal_access_token_.*|oauth_user_.*|oauth_client_grant_revoked|learned_operation_.*|email_settings_saved|cloudflare_integration_.*|forgot_password_asked|admin_connections_unlocked|.*approve_learned.*|disable_learned_operation)$/,
@@ -424,12 +424,30 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const size = statSync(file).size, from = Math.max(0, size - 16 * 1024 * 1024), fd = openSync(file, "r");
     let text = "";
     try { const buffer = Buffer.alloc(size - from); readSync(fd, buffer, 0, buffer.length, from); text = buffer.toString("utf8"); } finally { closeSync(fd); }
-    const items = [];
+    // First pass: who asked and who approved each change, so every row can say so.
+    const events = [], approver = new Map(), asker = new Map(), shown = new Set();
     for (const line of text.split("\n").slice(from ? 1 : 0)) {
       let event; try { event = JSON.parse(line); } catch { continue; }
-      if (!event?.tool || !match.test(event.tool) || Date.parse(event.timestamp) < since) continue;
-      const item = lineOf(event);
-      if (find && !`${item.what} ${item.detail} ${item.who} ${item.changeId}`.toLowerCase().includes(find)) continue;
+      if (!event?.tool) continue;
+      events.push(event);
+      const d = event.details || {}, key = String(d.change_id || d.request_id || "");
+      if (!key) continue;
+      if (event.tool === "change_approved" && typeof d.actor === "string") approver.set(key, whoIs(d.actor));
+      if (event.tool === "change_approval_requested" && typeof d.actor === "string") asker.set(key, d.actor);
+      if (event.tool === "change_applied_from_page" || event.tool === "change_done_without_asking") shown.add(String(d.change_id || ""));
+    }
+    const items = [];
+    for (const event of events) {
+      if (!match.test(event.tool) || Date.parse(event.timestamp) < since) continue;
+      const d = event.details || {};
+      // The tool's own "applied" line repeats the page's line for the same change.
+      if (event.tool !== "change_applied_from_page" && event.tool !== "change_done_without_asking" && /_applied$/.test(event.tool) && shown.has(String(d.change_id || ""))) continue;
+      const item = lineOf(event), key = String(d.change_id || d.request_id || "");
+      if (!item.who && approver.get(key)) item.who = approver.get(key);
+      item.approvedBy = event.tool === "change_done_without_asking" ? "" : (approver.get(key) || (event.tool === "change_applied_from_page" ? item.who : ""));
+      item.askedBy = String(d.requested_by || asker.get(key) || (event.tool === "change_done_without_asking" ? d.actor : "") || "").slice(0, 80);
+      item.pbxUser = typeof d.pbx_user === "string" ? d.pbx_user.slice(0, 80) : "";
+      if (find && !`${item.what} ${item.detail} ${item.who} ${item.approvedBy} ${item.askedBy} ${item.pbxUser} ${item.changeId}`.toLowerCase().includes(find)) continue;
       items.push(item);
     }
     return { items: items.reverse().slice(0, 500), enabled: true, group, days, truncated: Boolean(from) };

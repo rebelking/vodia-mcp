@@ -321,7 +321,9 @@ function historyCard() {
       if (!data.items.length) return list.replaceChildren(h("p", { className: "muted" }, "Nothing here for this search."));
       list.replaceChildren(...data.items.map((item) => h("div", { className: "card" },
         h("div", { className: "muted" }, new Date(item.at).toLocaleString(), item.who ? " \u00b7 " + item.who : ""),
-        h("div", {}, item.failed ? h("b", {}, "FAILED \u00b7 ") : "", item.what, item.detail ? " \u2014 " + item.detail : ""))),
+        h("div", {}, item.failed ? h("b", {}, "FAILED \u00b7 ") : "", item.what, item.detail ? " \u2014 " + item.detail : ""),
+        (item.approvedBy || item.askedBy || item.pbxUser) && h("div", { className: "muted" },
+          [item.approvedBy && "Approved by " + item.approvedBy, item.askedBy && "Asked by " + item.askedBy, item.pbxUser && "Made on the PBX as " + item.pbxUser].filter(Boolean).join(" \u00b7 ")))),
         ...(data.items.length >= 500 ? [h("p", { className: "muted" }, "Showing the newest 500. Narrow the search to see more.")] : []));
     } catch (error) { list.replaceChildren(note("bad", error.message)); }
   };

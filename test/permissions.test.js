@@ -471,3 +471,19 @@ test("history lists changes and settings, leaves reads out, and can be searched"
   const found = await web("/history?group=changes&days=30&find=demo2");
   assert.equal(found.items.length, 1);
 });
+
+test("history rows say who approved, who asked and which PBX user made the change", async () => {
+  const at = new Date().toISOString(), id = "hist-who-1";
+  appendFileSync(join(dir, "audit.jsonl"), [
+    { timestamp: at, mode: "plan", tool: "change_approval_requested", details: { actor: "chatgpt-app", change_id: id, request_id: "r1", title: "Rename extension 2012", where: "demo1.example.com" } },
+    { timestamp: at, mode: "read", tool: "change_approved", details: { actor: "user:abc", person: "x", change_id: id, request_id: "r1", requested_by: "chatgpt-app" } },
+    { timestamp: at, mode: "write", tool: "change_applied_from_page", details: { actor: "user:abc", change_id: id, request_id: "r1", title: "Rename extension 2012", where: "demo1.example.com", requested_by: "chatgpt-app", pbx_user: "mcp", failed: false } },
+    { timestamp: at, mode: "write", tool: "vodia_change_applied", details: { change_id: id } },
+  ].map((event) => JSON.stringify(event) + "\n").join(""));
+  const rows = (await web("/history?group=changes&days=1&find=hist-who-1")).items;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].pbxUser, "mcp");
+  assert.equal(rows[0].askedBy, "chatgpt-app");
+  assert.ok(rows[0].approvedBy);
+  assert.equal((await web("/history?group=changes&days=1&find=mcp")).items.length >= 1, true);
+});

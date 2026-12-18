@@ -323,7 +323,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       item.state = "applying"; item.until = now() + RESULT_SECONDS;
       audit("change_applying_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, title: item.view.title, requested_by: item.actor });
       Promise.resolve().then(() => item.run(item)).then((result) => { item.result = result; }, (error) => { item.result = reply(`The change did not finish: ${error?.message || "unknown error"}. Check the PBX before trying again.`); })
-        .finally(() => { item.state = "done"; item.until = now() + RESULT_SECONDS; audit("change_applied_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, title: item.view.title, where: item.view.where, failed: Boolean(item.result?.isError) }); });
+        .finally(() => { item.state = "done"; item.until = now() + RESULT_SECONDS; audit("change_applied_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, title: item.view.title, where: item.view.where, requested_by: item.actor, pbx_user: process.env.VODIA_USER || "", failed: Boolean(item.result?.isError) }); });
       return true;
     },
     // A change applied from the page: its request, found by the same call the AI app makes again.
@@ -388,7 +388,7 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");
       // The administrator chose not to be asked for this kind of change: run it now, and log it.
       if (seen.plan && desk.mustAsk && !desk.mustAsk(seen.needs)) {
-        desk.audit?.("change_done_without_asking", { actor, change_id: changeIdOf(args), tool: name, title: seen.title, where: seen.where, needs: seen.needs });
+        desk.audit?.("change_done_without_asking", { actor, change_id: changeIdOf(args), tool: name, title: seen.title, where: seen.where, needs: seen.needs, pbx_user: process.env.VODIA_USER || "" });
         return approvedWork.run({ name, notAsked: true, approval: { asked: false, at: new Date().toISOString() } }, () => handler(...input));
       }
       let approvedBy = null;

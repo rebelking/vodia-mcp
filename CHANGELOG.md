@@ -5,6 +5,10 @@
 # Version history
 
 
+## History shows who (test branch)
+- Every change row now says "Approved by" (the person), "Asked by" (the AI app) and "Made on the PBX as" (the PBX login, such as mcp). Rows that had no name before get it from the matching approval. The duplicate "Vodia change applied" line is hidden when the page's own line is there.
+- The PBX user is recorded from now on, so changes made before this update will not show it.
+
 ## History page (test branch)
 - New "History" entry in the left menu: who changed what, newest first. Choose Changes made, Approvals, Planned, or Settings and people; pick how far back; search by name, extension or tenant. Reads are left out. Administrators only.
 - README: tells you to create a separate PBX user for the MCP, with a password and API access on, so the PBX audit log shows exactly what the MCP did.
