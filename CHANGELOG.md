@@ -3,7 +3,7 @@
 
 ## Unreleased (fix-account-names): names on every account type except CO lines
 
-- Creating or naming an auto attendant, queue, ring group, conference, IVR node, paging group, service flag or calling card now saves the name in the PBX field `display`, and a park orbit in `name`. Before, the name was sent as `display_name`, which the PBX accepts and then drops, so the name came back blank. Extensions are unchanged: first name and last name. An existing account is recognised by the settings it has.
+- Creating or naming an auto attendant, queue, ring group, IVR node, paging group, service flag or calling card now saves the name in the PBX field `display`, and a conference room or park orbit in `name` (checked against the real PBX). Before, the name was sent as `display_name`, which the PBX accepts and then drops, so the name came back blank. Extensions are unchanged: first name and last name. An existing account is recognised by the settings it has.
 ## Unreleased (ask-boxes-all): the three "Ask me" boxes together
 
 - Two buttons in the Dangerous changes box handle the three "Ask me on the approval page before each change" boxes at once. **Ask me on all three** is instant, because asking is the safe side. **Stop asking on all three** needs your passkey or password once, and only works while all three switches are on. Turning a switch off and on again still brings the asking back.

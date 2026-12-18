@@ -198,7 +198,7 @@ test("accounts that have one name get it in the right field, and extensions keep
   assert.deepEqual(await changesOf("attendants", { display_name: "Main Menu" }), { display: "Main Menu" });
   assert.deepEqual(await changesOf("hunts", { first_name: "Front", last_name: "Desk" }), { display: "Front Desk" });
   assert.deepEqual(await changesOf("acds", { display_name: "Support" }), { display: "Support" });
-  assert.deepEqual(await changesOf("conferences", { display_name: "Board Room" }), { display: "Board Room" });
+  assert.deepEqual(await changesOf("conferences", { display_name: "Board Room" }), { name: "Board Room" });
   assert.deepEqual(await changesOf("hoots", { display_name: "Test Paging" }), { display: "Test Paging" });
   assert.deepEqual(await changesOf("srvflags", { display_name: "Test Flag" }), { display: "Test Flag" });
   assert.deepEqual(await changesOf("callingcards", { display_name: "Test Card" }), { display: "Test Card" });
