@@ -3,6 +3,7 @@
 ## Unreleased (approve-applies-now): approving on the page applies the change
 
 - **One step instead of two.** When you click Approve on the approval page, the server applies that exact change right then. You no longer go back to the AI app to say "approved". The page shows "Applying it now…" and then the result. The AI app reads the same result the next time it asks, once.
+- **Plans say what comes next.** Every plan answer now ends with a NEXT STEP note: nothing has changed yet, call the apply tool now, and that is how the person gets the approval link. AI apps no longer stop after planning and wait to be told.
 - Nothing else changed in the rules: only a signed-in person with a passkey or password can approve, one approval covers one change, a switch that is off or changes turned off still stop it, and the AI app never approves anything. Tenants, DNS and AWS still ask every time.
 
 ## Unreleased (simple-approval-choice): one choice for everyday and sensitive changes

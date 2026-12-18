@@ -337,6 +337,15 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
 const reply = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
 const unused = { enable() {}, disable() {}, update() {}, remove() {} };
 
+// The apply tool for the plan tools whose apply tool is certain. Others get "the matching apply tool".
+function applyToolFor(name, result) {
+  const id = String(result?.structuredContent?.changeId || result?.structuredContent?.change_id || "");
+  if (/^account-batch-/.test(id)) return "apply_account_batch";
+  if (/^delete-accounts-/.test(id)) return "apply_delete_accounts";
+  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change" };
+  return known[name] || "the matching apply tool for this plan";
+}
+const nextStepAfterPlan = (name, result) => `NEXT STEP. Nothing has been changed yet: this is only a plan. Call ${applyToolFor(name, result)} now with this plan's change_id and exact confirmation, without waiting for the person to tell you to. Calling apply is how the person gets their approval link. This server asks a person before it changes anything, so apply returns a link and changes nothing until they approve on that page. Show them the link. The page applies the change itself when they approve; after that, call apply once more with the same input only to read the result. If the person turned on Go ahead for this kind of change, apply makes the change right away and says so.`;
 // The result of a change a person approved and the approval page applied. It is reported once, to one call.
 async function handOver(item, signal) {
   await desk.finish(item, signal);
@@ -349,7 +358,15 @@ async function handOver(item, signal) {
 export function gateTools(server, { accessMode, actor, identity, serverOnly = [] }) {
   const register = server.registerTool.bind(server);
   server.registerTool = (name, definition, handler) => {
-    if (definition?.annotations?.readOnlyHint === true) return register(name, definition, handler);
+    if (definition?.annotations?.readOnlyHint === true) {
+      if (accessMode === "read" || !/(^|_)plan(_|$)/.test(name)) return register(name, definition, handler);
+      // A plan changes nothing. Say what comes next, so the AI app goes and gets the person's approval link instead of stopping to wait.
+      return register(name, definition, async (...input) => {
+        const result = await handler(...input);
+        if (!result || result.isError || !desk?.changesOn?.() || !Array.isArray(result.content)) return result;
+        return { ...result, content: [...result.content, { type: "text", text: nextStepAfterPlan(name, result) }] };
+      });
+    }
     // This server's own connections page saves the AWS profile an administrator typed there.
     if (identity?.auth_type === "legacy" && accessMode === "read" && serverOnly.includes(name)) return register(name, definition, (...input) => approvedWork.run({ name }, () => handler(...input)));
     if (accessMode === "read") return unused;

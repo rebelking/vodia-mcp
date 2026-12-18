@@ -294,3 +294,9 @@ test("the page shows the result, and a second click cannot apply it twice", asyn
   assert.equal(writes.length, before + 1);
   assert.equal((await call("apply_vodia_change", change)).bad, false); assert.equal(writes.length, before + 1);
 });
+test("a plan tells the AI app what to call next, and still changes nothing", async () => {
+  const before = writes.length, made = await call("plan_update_tenant_settings", { domain: "one.example.com", changes: { timeout: "47" }, reason: "The person asked" });
+  assert.equal(made.bad, false); assert.match(made.text, /NEXT STEP/); assert.match(made.text, /apply_vodia_change/);
+  assert.match(made.text, /nothing until they approve/); assert.equal(writes.length, before);
+  const read = await call("list_domains", {}); assert.doesNotMatch(read.text, /NEXT STEP/);
+});
