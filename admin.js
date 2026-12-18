@@ -1962,32 +1962,47 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const resolvedSipTransport = sip_transport ?? ({ tls: "TLS", tcp: "TCP", udp: "UDP" }[String(existing?.siptrans || "").toLowerCase()] || "Default");
       const resolvedT38 = t38 ?? ({ true: "On", false: "Off" }[String(existing?.prov_t38 || "").toLowerCase()] || "Default");
       const resolvedRefresh = refresh_connection ?? ({ true: "Yes", false: "No" }[String(existing?.refresh || "").toLowerCase()] || "Automatic");
-      const body = {
-        mac: normalizedMac,
-        // The PBX calls this field "address" when it reads a device back and in its API example, so send both.
-        address: normalizedMac,
-        vendor: canonical.vendor,
-        model: canonical.model,
-        siptrans: { Default: "", TLS: "tls", TCP: "tcp", UDP: "udp" }[resolvedSipTransport],
-        prov_t38: { Default: "", On: "true", Off: "false" }[resolvedT38],
-        refresh: { Automatic: "", No: "false", Yes: "true" }[resolvedRefresh],
-        name: name ?? existing?.name ?? "",
-        // One line keeps the text form used so far; several lines use the list form the API documents.
-        extensions: lines.length === 1 ? lines[0] : lines,
-        // Vodia PBX 69.5.16+ maps the Yealink RPS API V2 serial number to
-        // the legacy wire-level `pin` field. Keep the MCP input unambiguous.
-        pin: isYealink ? serial_number : existing?.pin ?? "",
-      };
-      const plan = await makePlan({
-        operationId: "post_rest_domain_domain_macs",
-        pathParams: { domain },
-        body,
-        reason,
-        actor,
-        callOperation,
-        preimageOverride: { available: true, operationId: "get_rest_domain_domain_macs_1", data: current.data },
-        precondition: { type: "mac-entry-state", domain, mac: normalizedMac, expectedHash: stateHash(current.data) },
-      });
+      const siptrans = { Default: "", TLS: "tls", TCP: "tcp", UDP: "udp" }[resolvedSipTransport];
+      const prov_t38 = { Default: "", On: "true", Off: "false" }[resolvedT38];
+      const pin = isYealink ? serial_number : existing?.pin ?? "";
+      // The Vodia portal adds a NEW phone with POST /rest/system/prov_phones (one extension, the tenant in the body)
+      // and only uses POST /rest/domain/{d}/macs to change a phone that already exists. Posting a new MAC to
+      // /macs answers OK but saves nothing, so the two cases are kept apart here.
+      const creating = !existing;
+      if (creating && lines.length > 1) {
+        throw new Error("A new phone is added with one extension first. Add it with the first extension, then plan again to add the other lines.");
+      }
+      const plan = creating
+        ? await makePlan({
+            operationId: "post_rest_system_prov_phones",
+            pathParams: {},
+            body: { mac: normalizedMac, pin, vendor: canonical.vendor, model: canonical.model, extension: lines[0], name: name ?? "", siptrans, prov_t38, domain },
+            reason,
+            actor,
+            callOperation,
+            preimageOverride: { available: true, operationId: "get_rest_domain_domain_macs_1", data: current.data },
+            precondition: { type: "mac-entry-state", domain, mac: normalizedMac, expectedHash: stateHash(current.data) },
+          })
+        : await makePlan({
+            operationId: "post_rest_domain_domain_macs",
+            pathParams: { domain },
+            body: {
+              mac: normalizedMac,
+              vendor: canonical.vendor,
+              model: canonical.model,
+              siptrans,
+              prov_t38,
+              refresh: { Automatic: "", No: "false", Yes: "true" }[resolvedRefresh],
+              name: name ?? existing?.name ?? "",
+              extensions: lines.length === 1 ? lines[0] : lines,
+              pin,
+            },
+            reason,
+            actor,
+            callOperation,
+            preimageOverride: { available: true, operationId: "get_rest_domain_domain_macs_1", data: current.data },
+            precondition: { type: "mac-entry-state", domain, mac: normalizedMac, expectedHash: stateHash(current.data) },
+          });
       return success(publicPlan(plan, redactSensitive), {
         expiresAt: plan.expiresAt,
         vendorSource: "live-pbx-catalog",

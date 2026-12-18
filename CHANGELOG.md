@@ -4,7 +4,8 @@
 ## December 18, 2026 — new read-only pages (test branch)
 
 - The AI can now read 8 more things the Vodia web portal shows: cluster servers, tenants and numbers, localization text, the tenant logo, and an extension's buttons, web template and recordings. They only read.
-- Phone provisioning also sends the MAC under the name `address`, which is what the PBX uses.
+- Adding a brand-new phone now uses the same call the Vodia portal uses (`/rest/system/prov_phones`, one extension, tenant in the body). The old call only edits phones that already exist and silently saved nothing for a new MAC. Editing an existing phone still uses the tenant call.
+- A MAC the PBX has not seen (404) now counts as a new phone while planning.
 - Checked against your portal captures: trunk create, enable/disable and delete already use the right calls. Tenant settings saves use the same call too.
 
 ## December 18, 2026 — add-phone card (test branch)
