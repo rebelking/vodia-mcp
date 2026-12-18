@@ -342,9 +342,22 @@ function permRow(item, refresh, withAsk = true) {
       h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip),
       withAsk && item.on && askChoice(item.name, item.noAsk, spot, refresh), spot);
   }
+// One password for all three dangerous switches, with one short timer shared by them.
+function allThree(state, refresh) {
+  const danger = (state.permissions || []).filter((item) => item.name !== "sensitive"), spot = h("div", { className: "stack" }), id = "p" + ++ids;
+  const anyOn = danger.some((item) => item.on), allowed = danger.every((item) => item.allowedByProfile);
+  const timer = h("select", { id }, [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
+  const on = h("button", { type: "button", className: "main" }, "Turn on all three"), off = h("button", { type: "button" }, "Turn all off");
+  on.disabled = !allowed;
+  on.addEventListener("click", () => run(on, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: true, minutes: Number(timer.value) }); await refresh(); }));
+  off.addEventListener("click", () => run(off, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: false }); await refresh(); }));
+  return h("div", { className: "stack" }, h("p", { className: "muted" }, "Doing a big clean-up? One password turns on all three, for the same short time."),
+    h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, on, anyOn && off), spot);
+}
 function permissionsCard(state, refresh) {
   const rows = (state.permissions || []).filter((item) => item.name !== "sensitive").map((item) => permRow(item, refresh));
   return section("\u26BF", "", "Dangerous changes", "Deleting things and system-wide changes are always off until you turn one on. Each has its own switch and timer, and you choose whether you\u2019re asked before each change.", null,
+    allThree(state, refresh),
     h("ul", { className: "perms" }, rows),
     note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."),
     state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`));

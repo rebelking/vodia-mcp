@@ -1,5 +1,10 @@
 # Version history
 
+## Unreleased (danger-one-click): all three dangerous switches with one password
+
+- A new **Turn on all three** button in the Dangerous changes box turns on Deletes, Tenant and history deletes, and System-wide changes together. It asks for your passkey or password once, and they share one timer: 15 minutes, 1 hour (the starting choice) or 4 hours. There is no "until I turn it off" for this button. **Turn all off** is instant. Each switch keeps its own "ask me" box, and the one-at-a-time switches work as before.
+
+
 ## Unreleased (approve-applies-now): approving on the page applies the change
 
 - **One step instead of two.** When you click Approve on the approval page, the server applies that exact change right then. You no longer go back to the AI app to say "approved". The page shows "Applying it now…" and then the result. The AI app reads the same result the next time it asks, once.

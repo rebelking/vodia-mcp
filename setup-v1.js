@@ -336,6 +336,23 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     log(on ? "setup_permission_on" : "setup_permission_off", who, { permission: name, minutes });
     return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
   });
+  // The three dangerous switches together: one password or passkey turns them all on, for one shared timer. Off is instant.
+  const DANGER = () => Object.keys(PERMISSIONS).filter((name) => name !== "sensitive");
+  const ALL_TIMERS = [15, 60, 240];
+  route("post", "/permissions-all", "admin", (req, _res, who) => {
+    const on = req.body?.on === true, names = DANGER();
+    let minutes = null;
+    if (on) {
+      minutes = Number(req.body?.minutes);
+      if (!ALL_TIMERS.includes(minutes)) throw new Problem(422, "Choose 15 minutes, 1 hour or 4 hours.");
+      const blocked = names.filter((name) => !profileAllows(name));
+      if (blocked.length) throw new Problem(409, `The server settings do not allow: ${blocked.map((name) => PERMISSIONS[name].title).join(", ")}. Nothing was turned on.`);
+      extra.prove(req, who, `permissions-all:on:${minutes}`);
+    }
+    for (const name of names) desk.setPermission(name, on, minutes, `user:${who.user.id}`);
+    log(on ? "setup_permissions_all_on" : "setup_permissions_all_off", who, { permissions: names, minutes });
+    return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
+  });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;
     if (on) extra.prove(req, who, "changes-on");

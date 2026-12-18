@@ -382,3 +382,18 @@ test("Go ahead needs changes to be on, and the off switch beats it", async () =>
   await web("/changes", { on: true, proof: proof(PASSWORD) });
   assert.equal((await (await fetch(base + "/setup-api/state", { headers: { cookie } })).json()).noAskChanges, false);
 });
+
+test("one password turns on all three danger switches for one short time, and off is instant", async () => {
+  const all = (body) => web("/permissions-all", body);
+  assert.equal((await all({ on: true, minutes: 60 })).status, 428);
+  assert.equal((await all({ on: true, minutes: 1440, proof: proof(PASSWORD) })).status, 422);
+  assert.equal((await all({ on: true, proof: proof(PASSWORD) })).status, 422);
+  await web("/permissions", { name: "bigdeletes", on: false }); await web("/permissions", { name: "system", on: false }); await web("/permissions", { name: "deletes", on: false });
+  const sensitiveBefore = (await state("sensitive")).on;
+  const done = await all({ on: true, minutes: 60, proof: proof(PASSWORD) });
+  assert.equal(done.ok, true);
+  for (const name of ["deletes", "bigdeletes", "system"]) { const one = await state(name); assert.equal(one.on, true, name); assert.ok(one.until > Date.now() + 59 * 60_000 && one.until < Date.now() + 61 * 60_000, name); assert.equal(one.noAsk, false, name); }
+  assert.equal((await state("sensitive")).on, sensitiveBefore);
+  assert.equal((await all({ on: false })).ok, true);
+  for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).on, false, name);
+});
