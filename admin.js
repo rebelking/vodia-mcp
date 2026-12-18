@@ -1222,6 +1222,23 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   if (typeof server.registerResource === "function") server.registerResource("Vodia change confirmation", RECEIPT_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: RECEIPT_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/change-receipt-app.html"), "utf8") }],
   }));
+  // A test card, to learn what ChatGPT's card frame allows (passkeys, real clicks, tools hidden from the AI). It changes nothing.
+  const PROBE_URI = "ui://vodia/card-probe/v1/mcp-app.html";
+  if (typeof server.registerResource === "function") {
+    server.registerResource("Vodia card test", PROBE_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+      contents: [{ uri: PROBE_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/card-probe-app.html"), "utf8") }],
+    }));
+    server.registerTool("card_probe", {
+      title: "Card test", description: "Shows a test card that reports what this AI app's card frame allows. It changes nothing on the PBX. Only call it when a person asks to run the card test.",
+      inputSchema: {}, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { resourceUri: PROBE_URI }, "ui/resourceUri": PROBE_URI },
+    }, async () => ({ content: [{ type: "text", text: "The card test is shown. Ask the person to press the three buttons on the card and read out what it says. Nothing was changed." }] }));
+    // Meant for the card only: hidden from the AI by the app standard. The server still counts who calls it.
+    server.registerTool("card_probe_tap", {
+      title: "Card test button", description: "Used by the card test only.", inputSchema: {}, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: { ui: { resourceUri: PROBE_URI, visibility: ["app"] }, "ui/visibility": ["app"] },
+    }, async () => { audit("card_probe_tap", { actor }); return { content: [{ type: "text", text: "Tap received by the server. Nothing was changed." }] }; });
+  }
   const parameterValue = z.union([z.string().max(4096), z.number(), z.boolean()]);
   const parameterMap = z.record(z.string(), parameterValue);
   const outputSchema = { data: z.any(), meta: z.record(z.string(), z.any()) };
