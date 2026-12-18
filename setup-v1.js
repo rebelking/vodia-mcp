@@ -263,7 +263,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const permissionNow = (name) => desk.permission(name);
   route("get", "/approvals", "admin", (req, _res, who) => {
     const one = req.query.id ? desk.get(req.query.id) : null;
-    return { ...me(who.user, who.csrf), changes: desk.changesOn(), time: now(), waiting: desk.waiting().map(shown), ...(req.query.id ? { state: one?.state || "gone" } : {}) };
+    return { ...me(who.user, who.csrf), changes: desk.changesOn(), time: now(), waiting: desk.waiting().map(shown), ...(req.query.id ? { state: one?.state || "gone", ...(one?.state === "done" ? { result: String(one.result?.content?.[0]?.text || "").slice(0, 3000), failed: Boolean(one.result?.isError) } : {}) } : {}) };
   });
   route("post", "/approvals/decide", "admin", (req, _res, who) => {
     const id = String(req.body?.id || ""), seal = String(req.body?.seal || ""), yes = req.body?.yes === true;
@@ -271,8 +271,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
       if (!desk.changesOn()) throw new Problem(409, "Changes are turned off.");
       extra.prove(req, who, `approve:${id}:${seal}`);
     }
-    if (!desk.decide(id, seal, yes, `user:${who.user.id}`)) throw new Problem(409, "This request is no longer waiting. Nothing was changed.");
-    return { ok: true };
+    const item = desk.decide(id, seal, yes, `user:${who.user.id}`);
+    if (!item) throw new Problem(409, "This request is no longer waiting. Nothing was changed.");
+    // Approving applies it right here, so nobody has to go back to the AI app and say "approved".
+    return { ok: true, applying: yes && desk.execute(item) };
   });
   // --- What AI apps may do: one switch per kind of risky change. ---
   const TIMERS = [15, 60, 240, 1440];

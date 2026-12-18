@@ -10,6 +10,7 @@ const approvedWork = new AsyncLocalStorage();
 export const approvalInfo = () => approvedWork.getStore()?.approval || null;
 const WAIT_SECONDS = 900;   // How long a request waits for a person
 const USE_SECONDS = 300;    // How long an approval can be used
+const RESULT_SECONDS = 900; // How long the result of a change applied from the approval page waits for the AI app
 const MAX_WAITING = 10;     // Requests one person's AI apps can have open
 const HOLD_MS = 25_000;     // How long a repeated call waits for the answer
 const ID_FIELDS = ["change_id", "changeId", "planId", "plan_id", "agreementRequestId"];
@@ -291,13 +292,13 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       audit(on ? "changes_turned_on" : "changes_turned_off", { actor: by });
     },
     link: (id) => `${publicBase}/approve#${id}`,
-    ask({ key, plan, view, actor, who, app, until, changeId = null }) {
+    ask({ key, plan, view, actor, who, app, until, changeId = null, run = null }) {
       tidy();
-      for (const item of requests.values()) if (item.key === key && ["waiting", "approved", "denied"].includes(item.state)) return { item, isNew: false };
+      for (const item of requests.values()) if (item.key === key && ["waiting", "approved", "denied", "applying", "done"].includes(item.state)) return { item, isNew: false };
       if ([...requests.values()].filter((item) => item.actor === actor && item.state === "waiting").length >= MAX_WAITING) {
         throw new NotApproved(`There are already ${MAX_WAITING} changes waiting for a person. Approve or deny those first.`);
       }
-      const item = { id: randomBytes(16).toString("base64url"), key, plan, view, seal: seal({ key, plan, view }), actor, who, app, changeId, asked: now(), askedMs: Date.now(), until: Math.min(now() + WAIT_SECONDS, until || Infinity), state: "waiting" };
+      const item = { id: randomBytes(16).toString("base64url"), key, plan, view, run, seal: seal({ key, plan, view }), actor, who, app, changeId, asked: now(), askedMs: Date.now(), until: Math.min(now() + WAIT_SECONDS, until || Infinity), state: "waiting" };
       requests.set(item.id, item);
       audit("change_approval_requested", { actor, change_id: changeId, request_id: item.id, title: view.title, where: view.where });
       return { item, isNew: true };
@@ -314,6 +315,20 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     },
     // An approval works once, for exactly what the person saw.
     use(item) { tidy(); if (requests.get(item.id) !== item || item.state !== "approved" || item.until < now() || !changesOn()) return false; requests.delete(item.id); return true; },
+    // The page applies the change itself, right after a person approves it. Same checks as use(), but the request stays
+    // so the AI app can read the result when it asks again. The change runs once, for exactly the plan the person saw.
+    execute(item) {
+      tidy();
+      if (!item.run || requests.get(item.id) !== item || item.state !== "approved" || item.until < now() || !changesOn()) return false;
+      item.state = "applying"; item.until = now() + RESULT_SECONDS;
+      audit("change_applying_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, title: item.view.title, requested_by: item.actor });
+      Promise.resolve().then(() => item.run(item)).then((result) => { item.result = result; }, (error) => { item.result = reply(`The change did not finish: ${error?.message || "unknown error"}. Check the PBX before trying again.`); })
+        .finally(() => { item.state = "done"; item.until = now() + RESULT_SECONDS; audit("change_applied_from_page", { actor: item.by, change_id: item.changeId, request_id: item.id, failed: Boolean(item.result?.isError) }); });
+      return true;
+    },
+    // A change applied from the page: its request, found by the same call the AI app makes again.
+    finishedFor(key) { tidy(); return [...requests.values()].find((item) => item.key === key && (item.state === "applying" || item.state === "done")) || null; },
+    async finish(item, signal) { const end = Date.now() + HOLD_MS; while (item.state === "applying" && Date.now() < end && !signal?.aborted) await new Promise((done) => setTimeout(done, 500)); },
     drop: (item) => requests.delete(item.id),
     async answer(item, signal) { const end = Date.now() + HOLD_MS; while (item.state === "waiting" && item.until >= now() && Date.now() < end && changesOn() && !signal?.aborted) await new Promise((done) => setTimeout(done, 500)); },
   };
@@ -322,6 +337,14 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
 const reply = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
 const unused = { enable() {}, disable() {}, update() {}, remove() {} };
 
+// The result of a change a person approved and the approval page applied. It is reported once, to one call.
+async function handOver(item, signal) {
+  await desk.finish(item, signal);
+  if (item.state === "applying") return reply("STILL APPLYING. The approved change is running right now. Call this tool again with the same input in a few seconds to read the result. Do not make a new plan.");
+  if (item.delivered) return reply("Nothing more to do. This approved change was already applied and its result was already reported.");
+  item.delivered = true; desk.drop(item);
+  return item.result || reply("Nothing more to report. The approved change was applied from the approval page.");
+}
 // Puts the first lock on every tool that is not marked read-only. Call before any tool is registered.
 export function gateTools(server, { accessMode, actor, identity, serverOnly = [] }) {
   const register = server.registerTool.bind(server);
@@ -339,6 +362,10 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       // The wrong apply tool for a batch or bulk delete plan: say which one to use, and do not ask a person to approve it.
       if (name === "apply_vodia_change" && /^account-batch-/.test(String(args?.change_id || ""))) return reply("Nothing was changed. This is an account batch plan. Apply it with apply_account_batch, using the same change_id and confirmation.");
       if (name === "apply_vodia_change" && /^delete-accounts-/.test(String(args?.change_id || ""))) return reply("Nothing was changed. This is a bulk delete plan. Apply it with apply_delete_accounts, using the same change_id and confirmation.");
+      // A person approved this on the approval page and it was applied there: hand over the result, once.
+      const calledKey = seal({ name, args, actor });
+      const finished = desk.finishedFor?.(calledKey);
+      if (finished) return handOver(finished, signal);
       let seen;
       try { seen = describe(title, args); } catch (error) { if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`); throw error; }
       if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");
@@ -350,11 +377,19 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       let approvedBy = null;
       try {
         const view = finishView(seen);
-        const { item, isNew } = desk.ask({ key: seal({ name, args, actor }), changeId: changeIdOf(args), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until });
+        const applyHere = (item) => {
+          // Runs from the approval page, outside the AI app's request, so it gets its own copy of the input with no stop signal.
+          const later = input.length > 1 ? [...input.slice(0, -1), { ...input.at(-1), signal: undefined }] : input;
+          if (describe(title, args)?.plan !== item.plan) return reply("Nothing was changed. The plan changed after it was shown for approval. Make a new plan.");
+          desk.audit?.("change_approval_used", { actor, change_id: changeIdOf(args), request_id: item.id, tool: name, approved_by: item.by, applied_on: "approval page" });
+          return approvedWork.run({ name, approval: { asked: true, approvedBy: desk.whoIs(item.by) || item.by, at: new Date().toISOString(), appliedOn: "the approval page" } }, () => handler(...later));
+        };
+        const { item, isNew } = desk.ask({ key: calledKey, changeId: changeIdOf(args), plan: seen.plan, view, actor, who: identity?.email || identity?.display_name || actor, app: identity?.client || "", until: seen.until, run: applyHere });
         // The plan must still be the one the person saw.
         if (item.plan !== seen.plan) { desk.drop(item); return reply("Nothing was changed. The plan changed after it was shown for approval. Make a new plan."); }
         if (!isNew) await desk.answer(item, signal);
         if (signal?.aborted) return reply("Nothing was changed. The AI app stopped waiting.");
+        if (item.state === "applying" || item.state === "done") return handOver(item, signal);
         if (item.state === "denied") { desk.drop(item); return reply("Nothing was changed. A person looked at this change and said no. Do not ask again unless the person tells you to."); }
         if (item.state !== "approved") return reply(`NOT DONE YET. Nothing was changed. A person must approve it here: ${desk.link(item.id)}\nShow the person this link and say what the change does. After they approve, call ${name} again with the same input. You cannot approve it yourself.`);
         if (describe(title, args)?.plan !== item.plan || !desk.use(item)) return reply("Nothing was changed. The approval is no longer valid. Make a new plan.");

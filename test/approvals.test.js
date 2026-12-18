@@ -96,14 +96,29 @@ test("an AI with the right confirmation still cannot change anything", async () 
   assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) }, { origin: "https://evil.example" })).status, 403);
   assert.equal((await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) }, { "x-setup-csrf": "no" })).status, 403);
   assert.equal(writes.length, 0);
-  assert.equal((await approve(item)).ok, true);
+  const answer = await approve(item);
+  assert.equal(answer.ok, true); assert.equal(answer.applying, true);
+  // Approving applies it right there, on the page: nobody has to go back to the AI app.
+  for (let tries = 0; tries < 40 && writes.length < 1; tries++) await new Promise((done) => setTimeout(done, 100));
+  assert.equal(writes.length, 1); assert.match(writes[0].body, /45/);
   // Approving one change does not allow another.
   const other = await call("apply_vodia_change", await plan({ timeout: "99" }));
-  assert.match(other.text, /NOT DONE YET/); assert.equal(writes.length, 0);
+  assert.match(other.text, /NOT DONE YET/); assert.equal(writes.length, 1);
+  // The AI app asks again and just reads the result. It is not applied a second time.
   const done = await call("apply_vodia_change", change);
-  assert.equal(done.bad, false, done.text); assert.equal(writes.length, 1); assert.match(writes[0].body, /45/);
-  // It works once.
+  assert.equal(done.bad, false, done.text); assert.equal(writes.length, 1); assert.match(done.text, /Approved Vodia change applied/);
+  // The result is given once, and it works once.
   assert.ok((await call("apply_vodia_change", change)).bad); assert.equal(writes.length, 1);
+});
+test("the page shows the result, and a second click cannot apply it twice", async () => {
+  const change = await plan({ timeout: "63" }); await call("apply_vodia_change", change);
+  const item = (await waiting()).find((one) => one.view.rows[0].after === "63"), before = writes.length;
+  assert.equal((await approve(item)).applying, true);
+  assert.equal((await approve(item)).status, 409);
+  let page; for (let tries = 0; tries < 40; tries++) { page = await web(`/approvals?id=${encodeURIComponent(item.id)}`); if (page.state === "done") break; await new Promise((done) => setTimeout(done, 100)); }
+  assert.equal(page.state, "done"); assert.equal(page.failed, false); assert.match(page.result, /applied/i);
+  assert.equal(writes.length, before + 1);
+  assert.equal((await call("apply_vodia_change", change)).bad, false); assert.equal(writes.length, before + 1);
 });
 test("a denied change stays denied", async () => {
   const change = await plan({ timeout: "60" }); await call("apply_vodia_change", change);
@@ -113,8 +128,10 @@ test("a denied change stays denied", async () => {
 });
 test("turning changes off stops an approved change", async () => {
   const change = await plan({ timeout: "61" }); await call("apply_vodia_change", change);
-  await approve((await waiting()).find((one) => one.view.rows[0].after === "61"));
+  const item = (await waiting()).find((one) => one.view.rows[0].after === "61");
   assert.equal(cli("changes", "off"), "off");
+  // Turned off before the person clicked: the click cannot apply anything.
+  assert.notEqual((await approve(item)).ok, true);
   assert.match((await call("apply_vodia_change", change)).text, /turned off/);
   assert.equal(cli("changes", "on"), "on");
   assert.match((await call("apply_vodia_change", change)).text, /NOT DONE YET/); assert.equal(writes.length, 1);

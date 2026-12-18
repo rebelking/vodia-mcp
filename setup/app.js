@@ -358,7 +358,21 @@ async function approvalPage() {
   if (!data.admin) return;
   signedIn(data);
   const again = () => { approvalTimer = setTimeout(async () => { if (document.querySelector("dialog[open]") || main.querySelector("button:disabled")) return again(); try { const next = await api("/approvals"); if (next.changes !== data.changes || next.waiting.map((item) => item.id).join() !== data.waiting.map((item) => item.id).join()) return approvalPage(); } catch (error) { if (error.status === 401) return start(); } again(); }, 3000); };
-  const done = (yes, item) => { history.replaceState(null, "", "/approve"); show(true, title(yes ? "Approved" : "Denied", yes ? `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.` : "Nothing was changed."), h("a", { className: "button", href: "/approve" }, "See other requests")); clearTimeout(approvalTimer); };
+  const done = async (yes, item, applying) => {
+    history.replaceState(null, "", "/approve"); clearTimeout(approvalTimer);
+    const back = h("a", { className: "button", href: "/approve" }, "See other requests");
+    if (!yes) return show(true, title("Denied", "Nothing was changed."), back);
+    if (!applying) return show(true, title("Approved", `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.`), back);
+    show(true, title("Approved. Applying it now\u2026", "You don\u2019t need to go back to your AI app. It will read the result by itself."), back);
+    // Wait for the change to finish, then show what happened.
+    for (let tries = 0; tries < 60; tries++) {
+      await new Promise((wait) => setTimeout(wait, 1500));
+      let next; try { next = await api("/approvals?id=" + encodeURIComponent(item.id)); } catch (error) { if (error.status === 401) return start(); continue; }
+      if (next.state === "done") return show(true, title(next.failed ? "It did not go through" : "Done", next.failed ? "Nothing may have changed. Check the details below before trying again." : "The change was applied. Your AI app will report the same result."), next.result && h("pre", { className: "scroll" }, next.result), back);
+      if (next.state === "gone") break;
+    }
+    show(true, title("Still working, or finished", `Ask ${item.app || "your AI app"} for the result, or check the PBX.`), back);
+  };
   const list = data.waiting.sort((a, b) => (b.id === first) - (a.id === first));
   const old = { approved: "This was already approved.", denied: "This was already denied. Nothing was changed.", expired: "This request has expired. Nothing was changed.", gone: "This request is finished or has expired." }[data.state];
   show(false, title(list.length ? "Approve this change?" : "Nothing to approve", !data.changes ? "Changes are turned off. AI apps can only look things up." : list.length ? "Only approve what you asked for yourself." : old || "When an AI app asks for a change, it shows up here."),
@@ -368,7 +382,7 @@ async function approvalPage() {
 const NAMES = { cfa: "Forward all calls to", cfb: "Forward to when busy", ani: "Outgoing caller ID", e911: "Emergency number" };
 function requestCard(item, done) {
   const { view } = item, spot = h("div", { className: "stack" }), hidden = (text) => text === "[REDACTED]" ? "(hidden)" : text === "" ? "(empty)" : text;
-  const decide = (yes) => async () => { await sure("/approvals/decide", { id: item.id, seal: item.seal, yes }); done(yes, item); };
+  const decide = (yes) => async () => { const answer = await sure("/approvals/decide", { id: item.id, seal: item.seal, yes }); done(yes, item, Boolean(answer?.applying)); };
   const approve = h("button", { type: "button", className: "main" }, "Approve"), deny = h("button", { type: "button" }, "Deny");
   approve.addEventListener("click", () => run(approve, spot, "Confirming\u2026", decide(true)));
   deny.addEventListener("click", () => run(deny, spot, "Denying\u2026", decide(false)));

@@ -100,8 +100,9 @@ test("turning a switch off stops a plan that was already approved", async () => 
   await call("apply_delete_accounts", change);
   const [item] = await waiting();
   assert.deepEqual(item.view.allowedBy.map((sw) => [sw.name, sw.on]), [["deletes", true]]);
-  await approve(item);
+  // The switch goes off before the person clicks Approve: the click cannot apply it.
   await web("/permissions", { name: "deletes", on: false });
+  await approve(item);
   const done = await call("apply_delete_accounts", change);
   assert.ok(done.bad); assert.match(done.text, /"Deletes" is turned off/); assert.equal(deletes.length, 0);
   assert.equal((await flip("deletes", true)).ok, true);
