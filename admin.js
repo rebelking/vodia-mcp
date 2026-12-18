@@ -651,7 +651,7 @@ async function findActiveCall(callOperation, account, callId) {
 // Anything else on an account (forwarding, dial plan, recording, passwords, capture...) keeps the
 // full-admin rating of the endpoint. A change that mixes both stays full-admin.
 const OPERATOR_ACCOUNT_FIELDS = new Set([
-  "first_name", "display_name", "email_address", "position", "department", "building", "room",
+  "first_name", "display_name", "display", "name", "email_address", "position", "department", "building", "room",
   "location", "comment", "pronunciation", "shortname", "tz", "dnd",
 ]);
 function accountChangeRisk(changes) {
@@ -791,6 +791,28 @@ function lastNameAsDisplayName(changes) {
     throw new Error("last_name and display_name are the same setting on this PBX (the last name is stored in display_name). Give one value, not two different ones.");
   }
   return { ...rest, display_name: String(last_name).trim() || rest.display_name || "" };
+}
+// Only extensions have a first and last name. The other account types keep one name, in "display"
+// (attendants, conferences, ring groups, queues, IVR nodes) or in "name" (park orbits). A name saved in
+// display_name on those is accepted by the PBX and then silently dropped, so it is moved to the right field.
+const ONE_NAME_FIELD = { attendants: "display", conferences: "display", hunts: "display", acds: "display", ivrnodes: "display", orbits: "name" };
+function nameFieldForType(type) { return ONE_NAME_FIELD[String(type || "").toLowerCase()] || null; }
+// What an existing account is, from the setting names it has. Extensions have first_name or display_name.
+function nameFieldFromSettings(row) {
+  if (!row || typeof row !== "object") return null;
+  if (Object.hasOwn(row, "first_name") || Object.hasOwn(row, "display_name")) return null;
+  if (Object.hasOwn(row, "display")) return "display";
+  if (Object.hasOwn(row, "name")) return "name";
+  return null;
+}
+function moveNameToField(field, changes) {
+  if (!field || !changes || typeof changes !== "object") return changes;
+  const { first_name, display_name, display, name, ...rest } = changes;
+  const given = field === "display" ? display : name;
+  const parts = [first_name, display_name].map((value) => (typeof value === "string" ? value.trim() : "")).filter(Boolean);
+  const value = typeof given === "string" && given.trim() ? given.trim() : parts.join(" ");
+  if (!value) return changes;
+  return { ...rest, [field]: value };
 }
 // What to say after an apply when there is no field-by-field check: say what was verified.
 function appliedCheckNote(plan, verification) {
@@ -1636,6 +1658,16 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const normalized = normalizeAccountBatchOperations(operations);
       const tenant = enforceTenant({ domain });
       for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes, item.account);
+      // Names go where the account type keeps them: the type made in this same batch, or else what the account has now.
+      const madeHere = new Map(normalized.filter((item) => item.action === 'create').map((item) => [item.accounts, item.type]));
+      for (const item of normalized) {
+        if (item.action !== 'update' || !["first_name", "display_name", "display", "name"].some((key) => Object.hasOwn(item.changes, key))) continue;
+        let field = madeHere.has(item.account) ? nameFieldForType(madeHere.get(item.account)) : null;
+        if (!field && !madeHere.has(item.account)) {
+          try { field = nameFieldFromSettings((await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: tenant || domain, ext: item.account } })).data); } catch { field = null; }
+        }
+        if (field) item.changes = moveNameToField(field, item.changes);
+      }
       // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
       for (const [index, item] of normalized.entries()) {
         const operation = accountBatchOperation(item);

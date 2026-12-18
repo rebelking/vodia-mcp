@@ -22,6 +22,7 @@ const pbx = createServer((req, res) => {
       res.setHeader("content-type", "application/json");
       return res.end(JSON.stringify(ext));
     }
+    if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
     const lists = {
       "/rest/domain/one.example.com/account/7000/list/list_timezones": { list: [{ name: "", value: "" }, { name: "Eastern Time Zone - 12/16 12:08", value: "EDT" }, { name: "Eastern Time Zone (No DST) - 12/16 12:08", value: "EST" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] },
       "/rest/domain/one.example.com/account/7000/list/list_moh,extensions:moh:user,moh,moh_def,dom_acd.htm": { list: [{ name: "Domain Default", value: "" }, { name: "moh.wav", value: "1" }, { name: "moh2.wav", value: "2" }] },
@@ -186,4 +187,25 @@ test("last_name is written to display_name, and two different values are refused
   assert.doesNotMatch(JSON.stringify(made.data), /last_name/);
   const clash = await plan({ last_name: "Altman", display_name: "Someone Else" });
   assert.ok(clash.bad); assert.match(clash.text, /same setting/);
+});
+
+test("accounts that have one name get it in the right field, and extensions keep first and last name", async () => {
+  const changesOf = async (type, names) => {
+    const made = await call("plan_create_account", { domain: "one.example.com", type, accounts: "7300", reason: "name test", ...names });
+    assert.equal(made.bad, false, made.text);
+    return made.data.operations.find((row) => row.action === "update").changes;
+  };
+  assert.deepEqual(await changesOf("attendants", { display_name: "Main Menu" }), { display: "Main Menu" });
+  assert.deepEqual(await changesOf("hunts", { first_name: "Front", last_name: "Desk" }), { display: "Front Desk" });
+  assert.deepEqual(await changesOf("acds", { display_name: "Support" }), { display: "Support" });
+  assert.deepEqual(await changesOf("conferences", { display_name: "Board Room" }), { display: "Board Room" });
+  assert.deepEqual(await changesOf("orbits", { display_name: "Orbit One" }), { name: "Orbit One" });
+  assert.deepEqual(await changesOf("extensions", { first_name: "Eric", last_name: "Altman" }), { first_name: "Eric", display_name: "Altman" });
+  // An account that already exists is recognised by the settings it has.
+  const existing = await call("plan_account_batch", { domain: "one.example.com", reason: "rename", operations: [{ action: "update", account: "7100", changes: { display_name: "New Queue" } }] });
+  assert.equal(existing.bad, false, existing.text);
+  assert.deepEqual(existing.data.operations[0].changes, { display: "New Queue" });
+  // And an extension is left alone.
+  const person = await call("plan_account_batch", { domain: "one.example.com", reason: "rename", operations: [{ action: "update", account: "7000", changes: { first_name: "Sam", display_name: "Lee" } }] });
+  assert.deepEqual(person.data.operations[0].changes, { first_name: "Sam", display_name: "Lee" });
 });
