@@ -21,7 +21,7 @@ You need:
 1. **A server** with Ubuntu 22.04 or newer, or Debian 12 or newer. 1 GB of memory is enough. Use a new one, or one without another web server.
 2. **A web address** for it, such as `mcp.example.com`.
 3. **A Vodia PBX**, version 70 or newer, that the server can reach over HTTPS.
-4. **A PBX administrator login** with **API access** set to **Enabled** (on the PBX: Settings, Security, Administrators). A separate login just for this is best.
+4. **A PBX user just for the MCP**, with a password and **API access** set to **Enabled** (on the PBX: Settings, Security, Administrators). Do not reuse a person's login. Every change the MCP makes is then recorded in the PBX audit log under this user's name, so you can see exactly what the MCP did and what people did by hand. A name like `mcp` works well.
 
 ## Install
 
