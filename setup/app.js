@@ -387,8 +387,7 @@ function emailCard() {
     const values = () => ({ host: host.input.value, port: Number(port.input.value), security: security.value, user: user.input.value, password: password.input.value, fromEmail: fromEmail.input.value, fromName: fromName.input.value, to: to.value, summaryHour: Number(hour.value), alerts: Object.fromEntries(boxes.map((box) => [box.name, box.input.checked])) });
     const saveButton = h("button", { type: "button", className: "main" }, "Save"), testButton = h("button", { type: "button" }, "Send a test email");
     saveButton.addEventListener("click", () => run(saveButton, spot, "Saving\u2026", async () => { const answer = await sure("/email", values()); draw(answer.email); body.prepend(note("good", "Saved.")); }));
-    testButton.disabled = !cfg.ready;
-    testButton.addEventListener("click", () => run(testButton, spot, "Sending\u2026", async () => { const answer = await api("/email/test", {}); spot.replaceChildren(note("good", `Test email sent to ${answer.sentTo} address${answer.sentTo === 1 ? "" : "es"}. Check the inbox.`)); }));
+    testButton.addEventListener("click", () => run(testButton, spot, "Sending\u2026", async () => { if (!cfg.ready) throw new Error("Not saved yet. Fill in the mail server, the From email and at least one address under Send alerts to, press Save, then try again."); const answer = await api("/email/test", {}); spot.replaceChildren(note("good", `Test email sent to ${answer.sentTo} address${answer.sentTo === 1 ? "" : "es"}. Check the inbox.`)); }));
     body.replaceChildren(
       h("div", { className: "row" }, host.box, port.box, h("div", {}, h("label", { htmlFor: securityId }, "Security"), security)),
       h("div", { className: "row" }, user.box, password.box),
