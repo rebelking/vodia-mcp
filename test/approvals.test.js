@@ -256,3 +256,24 @@ test("every request that changes something has the second lock", () => {
     }
   }
 });
+
+test("one approval covers one change: the next change waits for its own approval", async () => {
+  const before = writes.length;
+  const first = await plan({ timeout: "70" }); await call("apply_vodia_change", first);
+  await approve((await waiting()).find((one) => one.view.rows[0].after === "70"));
+  assert.equal((await call("apply_vodia_change", first)).bad, false); assert.equal(writes.length, before + 1);
+  const second = await plan({ timeout: "71" });
+  assert.match((await call("apply_vodia_change", second)).text, /NOT DONE YET/); assert.equal(writes.length, before + 1);
+  assert.ok((await waiting()).some((one) => one.view.rows[0].after === "71"));
+  await web("/approvals/decide", { id: (await waiting()).find((one) => one.view.rows[0].after === "71").id, seal: (await waiting()).find((one) => one.view.rows[0].after === "71").seal, yes: false });
+});
+
+test("turning changes off from the server clears a waiting request, and nothing changes", async () => {
+  const before = writes.length;
+  const change = await plan({ timeout: "72" }); await call("apply_vodia_change", change);
+  assert.ok((await waiting()).some((one) => one.view.rows[0].after === "72"));
+  assert.equal(cli("changes", "off"), "off");
+  assert.ok(!(await waiting()).some((one) => one.view.rows[0].after === "72"));
+  assert.match((await call("apply_vodia_change", change)).text, /turned off/); assert.equal(writes.length, before);
+  assert.equal(cli("changes", "on"), "on");
+});

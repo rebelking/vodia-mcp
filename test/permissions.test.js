@@ -283,3 +283,27 @@ test("get_change_history follows a bulk delete from plan to approval to the PBX,
   for (const step of ["change_planned", "change_approval_requested", "change_approved", "change_approval_used", "accounts_deleted"]) assert.ok(steps.includes(step), step);
   assert.equal((await call("get_change_history", { change_id: "no-such-change" })).data.found, false);
 });
+
+test("a bad extension name is refused when it is planned: commas, run-together numbers, letters", async () => {
+  const bad = ["7300,7301,7302", "73007302", "7500,7501,7502", "76017602", "20402045", "80008019", "90919100", "12 34", "ab12"];
+  for (const name of bad) {
+    const one = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: name, reason: "name guard" });
+    assert.ok(one.bad, `${name} should be refused by plan_create_account`);
+    const batch = await call("plan_account_batch", { domain: "one.example.com", reason: "name guard", operations: [{ action: "create", type: "extensions", accounts: name }] });
+    if (!name.includes(",") && !/\s/.test(name) && /^\d+$/.test(name) && name.length <= 6) continue;
+    if (name.includes(",")) { assert.equal(batch.bad, false, "a comma list is split into separate numbers in a batch"); continue; }
+    assert.ok(batch.bad, `${name} should be refused by plan_account_batch`);
+  }
+  const refused = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: "73007302", reason: "name guard" });
+  assert.match(refused.text, /1 to 6 digits/);
+});
+
+test("good extension numbers still plan: 2 digits, 3 digits, 6 digits and ranges", async () => {
+  for (const name of ["35", "7450", "123456"]) {
+    const one = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: name, reason: "name guard" });
+    assert.equal(one.bad, false, `${name}: ${one.text}`);
+  }
+  const range = await call("plan_account_batch", { domain: "one.example.com", reason: "name guard", operations: [{ action: "create", type: "extensions", accounts: "7500-7502" }] });
+  assert.equal(range.bad, false, range.text);
+  assert.deepEqual(range.data.operations.map((op) => op.accounts), ["7500", "7501", "7502"]);
+});

@@ -10,6 +10,7 @@
 - Passkeys, Google and Microsoft sign-in are unchanged, because they already prove two things.
 - Administrators can reset someone's app from the People list ("Reset authenticator") or with `sudo vodia-mcp reset-2fa name@example.com`.
 - Adds the `qrcode` package (MIT) to draw the QR code on the server.
+- **Extension-name guard.** A new extension number must be 1 to 6 digits. A comma, a space, a letter or a run of 7 or more digits is refused when the change is planned, with a clear reason, so a list or range can never be saved as one odd account name. (Deleting such an account with `exact_accounts` still works.) A range like 7500-7502 still creates each number on its own.
 
 ## 1.1.0 follow-up — December 17, 2026
 

@@ -812,7 +812,7 @@ function normalizeAccountBatchOperations(operations) {
       if (!type || !/^[A-Za-z0-9_.-]+$/.test(type)) throw new Error(`operations[${index}].type is invalid.`);
       if (!accounts || !/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error(`operations[${index}].accounts contains unsupported characters.`);
       // The PBX makes one account per request and takes the text as the name, so each number is its own create.
-      return expandAccountRanges(accounts).split(",").filter(Boolean).map((number) => ({ action, type, accounts: number }));
+      return expandAccountRanges(accounts).split(",").filter(Boolean).map((number) => ({ action, type, accounts: assertValidNewAccountName(type, number) }));
     }
     const account = String(item.account || "").trim();
     const changes = item.changes;
@@ -842,6 +842,17 @@ function expandAccountRanges(accounts) {
     } else out.push(part);
   }
   return out.join(",");
+}
+
+// A new extension is 1 to 6 digits and nothing else. A comma, a space, a letter or a run of 7 or
+// more digits is never an extension number: it is the sign of a list or range that was glued into one name.
+function assertValidNewAccountName(type, name) {
+  const value = String(name || "");
+  if (/[,\s]/.test(value)) throw new Error(`"${value}" cannot be an account name: it contains a comma or a space. Create each number on its own, or give a range like 7500-7502.`);
+  if (String(type || "").trim().toLowerCase() === "extensions" && !/^\d{1,6}$/.test(value)) {
+    throw new Error(`"${value}" cannot be an extension number. An extension is 1 to 6 digits, with no commas, spaces or letters. Nothing was planned.`);
+  }
+  return value;
 }
 
 function requestedAccounts(accounts) {
@@ -1665,6 +1676,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       if (!/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error("Account identifiers contain unsupported characters.");
       accounts = expandAccountRanges(accounts);
+      if (!accounts.includes(",")) assertValidNewAccountName(type, accounts);
       if (accounts.includes(",")) throw new Error("The PBX creates one account per request, and takes a list as one odd name. Create one number here, or use plan_account_batch with a create operation (accounts like 7500-7502 works there, each number is created on its own).");
       const names = lastNameAsDisplayName(Object.fromEntries(Object.entries({ first_name, last_name, display_name, email_address }).filter(([, value]) => typeof value === "string" && value.trim()).map(([key, value]) => [key, value.trim()])));
       if (Object.keys(names).length) {
