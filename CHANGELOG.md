@@ -1,6 +1,11 @@
 # Version history
 
 
+## December 18, 2026 — email alerts look nicer (test branch)
+
+- Alert emails are now HTML cards with a coloured band and an icon: blue for the daily summary, red for a dangerous switch, amber for a timer, green for the test email. Plain text is still included for mail apps that need it.
+- No pictures are loaded and no links are included, so nothing breaks or tracks.
+
 ## December 18, 2026 — email alerts (test branch)
 
 - New **Email alerts** card on the setup page. You enter your own mail server; saving needs your passkey or password. The password is stored encrypted and never shown again.

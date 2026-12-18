@@ -6,6 +6,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import nodemailer from "nodemailer";
+import { renderEmail } from "./email-html-v1.js";
 
 export const ALERTS = {
   summary: "Once a day, a summary of the changes that were made (only on days with changes)",
@@ -17,6 +18,7 @@ const MAX_PER_HOUR = 10;
 const KEEP = 500;
 const EMAIL = /^[^\s@,;<>"'()]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$/;
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/;
+const FOOT = "You are getting this because email alerts are turned on on the Vodia MCP setup page. This email never contains approval links, passwords or codes.";
 const plain = (value, max) => String(value ?? "").replace(/[\r\n\0]/g, " ").trim().slice(0, max);
 
 export class EmailProblem extends Error { constructor(message) { super(message); this.status = 422; } }
@@ -72,7 +74,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     return view();
   }
 
-  async function deliver(config, subject, text) {
+  async function deliver(config, subject, text, html) {
     if (!ready(config)) throw new EmailProblem("Fill in the mail server, the From address and at least one recipient first.");
     const transport = nodemailer.createTransport({
       host: config.host, port: config.port, secure: config.security === "ssl", requireTLS: config.security === "starttls", ignoreTLS: config.security === "none",
@@ -80,7 +82,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
       connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000, tls: { rejectUnauthorized: true },
     });
     try {
-      await transport.sendMail({ from: { name: config.fromName, address: config.fromEmail }, to: config.to, subject, text });
+      await transport.sendMail({ from: { name: config.fromName, address: config.fromEmail }, to: config.to, subject, text, ...(html ? { html } : {}) });
     } finally { transport.close(); }
   }
   // A short reason a person can act on. Never the server's full answer, which could hold addresses or tokens.
@@ -98,7 +100,9 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
   async function test(by) {
     const config = load();
     try {
-      await deliver(config, "[Vodia MCP] Test email", `This is a test email from your Vodia MCP server${publicBase ? ` (${publicBase})` : ""}.\nIf you can read it, alert emails will reach you.\nSent for ${whoIs ? whoIs(by) : by} at ${new Date().toISOString()}.`);
+      const who = whoIs ? whoIs(by) : by, stamp = new Date().toISOString();
+      await deliver(config, "[Vodia MCP] Test email", `This is a test email from your Vodia MCP server${publicBase ? ` (${publicBase})` : ""}.\nIf you can read it, alert emails will reach you.\nSent for ${who} at ${stamp}.`,
+        renderEmail({ tone: "good", heading: "Test email", lead: "If you can read this, alert emails will reach you.", rows: [["Server", publicBase || "-"], ["Sent for", who], ["Time", stamp]], footer: FOOT }));
       audit("email_test_sent", { actor: by, recipients: config.to.length });
       return { ok: true, sentTo: config.to.length };
     } catch (error) {
@@ -115,10 +119,10 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     switch (event) {
       case "change_applied_from_page": return { kind: "summary", line: `${details.failed ? "FAILED" : "Done"}: ${title || "a Vodia change"}${where}, approved by ${who(details.actor)}`, subject: `${details.failed ? "Change did not go through" : "Change made"}: ${title || "a Vodia change"}`, text: `${details.failed ? "A change that was approved on the approval page did not go through." : "A change was approved on the approval page and applied."}\n\nChange: ${title || "(no title)"}${where}\nApproved by: ${who(details.actor)}` };
       case "change_done_without_asking": return { kind: "summary", line: `Done without asking: ${title || "a Vodia change"}${where}, by ${plain(details.actor, 80) || "an AI app"}`, subject: `Change made without asking: ${title || "a Vodia change"}`, text: `An AI app made a change without an approval link, because the setup page lets this kind of change run.\n\nChange: ${title || "(no title)"}${where}\nAsked by: ${plain(details.actor, 80) || "an AI app"}` };
-      case "permission_timer_ended": return { kind: "timer", subject: `Timer ran out: ${plain(details.permission, 40)} is off`, text: `The timer on the "${plain(details.permission, 40)}" switch ran out, so it turned itself off. AI apps can no longer make those changes.` };
-      case "go_ahead_timer_ended": return { kind: "timer", subject: "Timer ran out: AI apps ask first again", text: "The Go ahead timer ran out. AI apps give you an approval link again before they change anything." };
-      case "permission_turned_on": return { kind: "danger", subject: `Switch turned on: ${plain(details.permission, 40)}`, text: `${who(details.actor)} turned on the "${plain(details.permission, 40)}" switch${details.until ? ` until ${details.until}` : ""}. AI apps may now make those changes${details.until ? " until then" : ""}.` };
-      case "approval_not_asked_on": return { kind: "danger", subject: `Asking stopped: ${plain(details.permission, 40)}`, text: `${who(details.actor)} stopped the approval link for "${plain(details.permission, 40)}" changes. AI apps now make them right away, with a receipt. Asking comes back when the timer ends or when it is turned back on.` };
+      case "permission_timer_ended": return { kind: "timer", card: { tone: "warn", heading: "Timer ran out", lead: `The timer on the "${plain(details.permission, 40)}" switch ran out, so it turned itself off. AI apps can no longer make those changes.`, rows: [["Switch", plain(details.permission, 40)], ["Now", "Off"]] }, subject: `Timer ran out: ${plain(details.permission, 40)} is off`, text: `The timer on the "${plain(details.permission, 40)}" switch ran out, so it turned itself off. AI apps can no longer make those changes.` };
+      case "go_ahead_timer_ended": return { kind: "timer", card: { tone: "warn", heading: "Go ahead timer ran out", lead: "AI apps give you an approval link again before they change anything.", rows: [["Setting", "Ask me first"]] }, subject: "Timer ran out: AI apps ask first again", text: "The Go ahead timer ran out. AI apps give you an approval link again before they change anything." };
+      case "permission_turned_on": return { kind: "danger", card: { tone: "danger", heading: "Dangerous switch turned on", lead: "AI apps may now make this kind of change. Turn it off on the setup page if this was not you.", rows: [["Switch", plain(details.permission, 40)], ["Turned on by", who(details.actor)], ["Until", details.until ? String(details.until) : "Until you turn it off"]] }, subject: `Switch turned on: ${plain(details.permission, 40)}`, text: `${who(details.actor)} turned on the "${plain(details.permission, 40)}" switch${details.until ? ` until ${details.until}` : ""}. AI apps may now make those changes${details.until ? " until then" : ""}.` };
+      case "approval_not_asked_on": return { kind: "danger", card: { tone: "danger", heading: "Approval links stopped", lead: "AI apps now make these changes right away and leave a receipt. Asking comes back when the timer ends or when you turn it back on.", rows: [["Switch", plain(details.permission, 40)], ["Stopped by", who(details.actor)]] }, subject: `Asking stopped: ${plain(details.permission, 40)}`, text: `${who(details.actor)} stopped the approval link for "${plain(details.permission, 40)}" changes. AI apps now make them right away, with a receipt. Asking comes back when the timer ends or when it is turned back on.` };
       default: return null;
     }
   }
@@ -135,7 +139,8 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     putPile({ items: [], last: day(now) });
     if (!items.length && !force) return false;
     const lines = items.map((item) => `${new Date(item.at).toTimeString().slice(0, 5)}  ${item.line}`);
-    await deliver(config, `[Vodia MCP] Daily summary: ${items.length} change${items.length === 1 ? "" : "s"}`, `Changes made through your AI apps on ${day(now)}:\n\n${lines.join("\n") || "(none)"}${items.length >= KEEP ? "\n\n(Only the most recent entries are kept.)" : ""}\n\nServer: ${publicBase || ""}\nYou are getting this because email alerts are turned on on the Vodia MCP setup page.`).catch((error) => audit("email_alert_failed", { reason: reasonOf(error) }));
+    await deliver(config, `[Vodia MCP] Daily summary: ${items.length} change${items.length === 1 ? "" : "s"}`, `Changes made through your AI apps on ${day(now)}:\n\n${lines.join("\n") || "(none)"}${items.length >= KEEP ? "\n\n(Only the most recent entries are kept.)" : ""}\n\nServer: ${publicBase || ""}\n${FOOT}`,
+      renderEmail({ tone: items.some((item) => /^FAILED/.test(item.line)) ? "warn" : "info", heading: `Daily summary: ${items.length} change${items.length === 1 ? "" : "s"}`, lead: `Changes made through your AI apps on ${day(now)}.`, list: items.map((item) => ({ time: new Date(item.at).toTimeString().slice(0, 5), text: item.line.replace(/^(FAILED|Done): /, ""), bad: /^FAILED/.test(item.line) })), rows: publicBase ? [["Server", publicBase]] : [], footer: FOOT })).catch((error) => audit("email_alert_failed", { reason: reasonOf(error) }));
     return true;
   }
   const clock = setInterval(() => { sendSummary().catch(() => {}); }, 60_000); clock.unref?.();
@@ -152,7 +157,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
       if (sent.length >= MAX_PER_HOUR) return;
       sent.push(Date.now());
       const note = `${alert.text}\n\nTime: ${new Date().toISOString()}${publicBase ? `\nServer: ${publicBase}` : ""}\n\nYou are getting this because email alerts are turned on on the Vodia MCP setup page.`;
-      deliver(config, `[Vodia MCP] ${alert.subject}`, note).catch((error) => audit("email_alert_failed", { reason: reasonOf(error) }));
+      deliver(config, `[Vodia MCP] ${alert.subject}`, note, renderEmail({ ...alert.card, rows: [...alert.card.rows, ["Time", new Date().toISOString()], ...(publicBase ? [["Server", publicBase]] : [])], footer: FOOT })).catch((error) => audit("email_alert_failed", { reason: reasonOf(error) }));
     } catch {}
   }
   return { view, save, test, notify, describe, sendSummary, record };

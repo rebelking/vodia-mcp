@@ -59,6 +59,7 @@ test("test email is sent; changes are collected for one daily summary", async ()
   assert.equal(smtp.mails.length, 2);
   assert.match(smtp.mails[1], /Daily summary: 2 changes/);
   assert.match(smtp.mails[1], /Create extension 7100/);
+  assert.match(smtp.mails[1], /text\/html/);
   // Only once a day, and never an empty one.
   assert.equal(await mail.sendSummary(new Date(new Date().setHours(23, 30, 0, 0))), false);
   assert.ok(!events.some(([name]) => name === "email_alert_failed"));
@@ -80,4 +81,11 @@ test("a wrong server gives a short reason, not the raw error", async () => {
   const { mail } = make();
   mail.save(settings(1), "u");
   await assert.rejects(mail.test("u"), /refused the connection|did not answer/);
+});
+
+test("html emails escape what they show", async () => {
+  const { renderEmail } = await import("../email-html-v1.js");
+  const html = renderEmail({ tone: "danger", heading: "<script>x</script>", rows: [["a", "<img src=x onerror=1>"]], list: [{ time: "1", text: "\"q\" & <b>" }] });
+  assert.ok(!html.includes("<script>") && !html.includes("<img") && !html.includes("<b>"));
+  assert.match(html, /&lt;script&gt;/);
 });
