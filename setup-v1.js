@@ -192,6 +192,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     changes: desk.changesOn(),
     permissions: permissionList(),
     noAskChanges: desk.noAsk("changes"),
+    noAskChangesUntil: desk.goAheadUntil("changes"),
     server: approvalSnapshot(),
     waiting: desk.waiting().length,
     people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id, secondFactor: auth.secondFactor.enrolled(user.id) })),
@@ -280,7 +281,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     return Object.entries(PERMISSIONS).map(([name, item]) => {
       const state = states[name], by = /^user:(.+)$/.exec(state.changedBy || "");
       const person = by ? auth.listUsers().find((user) => user.id === by[1]) : null;
-      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, noAsk: state.noAsk, changedAt: state.changedAt,
+      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, noAsk: state.noAsk, noAskUntil: state.noAskUntil || null, changedAt: state.changedAt,
         changedBy: person ? person.email : state.changedBy === "timer" ? "the timer" : state.changedBy === "server" ? "the server command line" : state.changedBy || "server settings",
         allowedByProfile: profileAllows(name), profileNeeded: item.profile };
     });
@@ -297,6 +298,24 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     desk.setNoAsk(name, value, `user:${who.user.id}`);
     log(value ? "setup_no_ask_on" : "setup_no_ask_off", who, { permission: name });
     return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes") };
+  });
+  // One choice for everyday and sensitive changes: "Ask me first" or "Go ahead", with one timer.
+  // Going ahead needs proof; asking again does not. It never touches the danger switches.
+  const GO_AHEAD_TIMERS = [60, 1440, 10080];
+  route("post", "/go-ahead", "admin", (req, _res, who) => {
+    const on = req.body?.on === true;
+    const minutes = req.body?.minutes == null || req.body.minutes === "" ? null : Number(req.body.minutes);
+    if (on) {
+      if (!desk.changesOn()) throw new Problem(409, "Turn changes on first.");
+      if (minutes !== null && !GO_AHEAD_TIMERS.includes(minutes)) throw new Problem(422, "Choose how long it lasts.");
+      extra.prove(req, who, `go-ahead:${minutes ?? "always"}`);
+    }
+    const by = `user:${who.user.id}`;
+    desk.setNoAsk("changes", on, by, minutes);
+    // Sensitive changes (forwarding, trunks, dial plans) follow the same choice, but only while their own switch is on.
+    if (desk.permission("sensitive").on) desk.setNoAsk("sensitive", on, by, minutes);
+    log(on ? "setup_go_ahead_on" : "setup_go_ahead_off", who, { minutes });
+    return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), server: approvalSnapshot() };
   });
   route("post", "/permissions", "admin", (req, _res, who) => {
     const name = String(req.body?.name || ""), on = req.body?.on === true;

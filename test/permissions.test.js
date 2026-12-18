@@ -307,3 +307,77 @@ test("good extension numbers still plan: 2 digits, 3 digits, 6 digits and ranges
   assert.equal(range.bad, false, range.text);
   assert.deepEqual(range.data.operations.map((op) => op.accounts), ["7500", "7501", "7502"]);
 });
+
+// --- One choice for everyday and sensitive changes: Ask me first, or Go ahead for a set time. ---
+const everyday = async (number) => {
+  const made = await call("plan_create_account", { domain: "one.example.com", type: "extensions", accounts: String(number), reason: "go ahead test" });
+  return call("apply_vodia_change", { change_id: made.data.changeId, confirmation: made.data.confirmationRequired });
+};
+
+test("Go ahead needs proof, and only the three timers are allowed", async () => {
+  await web("/go-ahead", { on: false });
+  assert.equal((await web("/go-ahead", { on: true, minutes: 60 })).status, 428);
+  assert.equal((await web("/go-ahead", { on: true, minutes: 7, proof: proof(PASSWORD) })).status, 422);
+  assert.equal((await web("/go-ahead", { on: true, minutes: 15, proof: proof(PASSWORD) })).status, 422);
+  for (const minutes of [60, 1440, 10080, null]) assert.equal((await web("/go-ahead", { on: true, minutes, proof: proof(PASSWORD) })).ok, true);
+  await web("/go-ahead", { on: false });
+});
+
+test("Go ahead lets everyday changes run without a link, until its timer ends, then asking comes back", async () => {
+  await web("/go-ahead", { on: false });
+  assert.match((await everyday(7410)).text, /NOT DONE YET/);
+  const on = await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  assert.equal(on.ok, true); assert.equal(on.noAskChanges, true); assert.ok(on.noAskChangesUntil > Date.now() + 59 * 60_000);
+  const done = await everyday(7411);
+  assert.equal(done.bad, false, done.text); assert.match(done.text, /applied without asking/);
+  assert.equal((await call("get_connector_info", {})).data.admin.approvals.everydayChanges.result, "runs now");
+  // Pretend the hour has passed.
+  sql(`UPDATE mcp_settings SET value='no@${Date.now() - 1000}' WHERE name='ask:changes'`);
+  assert.equal((await (await fetch(base + "/setup-api/state", { headers: { cookie } })).json()).noAskChanges, false);
+  assert.match((await everyday(7412)).text, /NOT DONE YET/);
+  assert.equal((await call("get_connector_info", {})).data.admin.approvals.everydayChanges.result, "asks first");
+});
+
+test("Back to asking is instant and needs no proof", async () => {
+  await web("/go-ahead", { on: true, minutes: null, proof: proof(PASSWORD) });
+  assert.equal((await web("/go-ahead", { on: false })).ok, true);
+  assert.match((await everyday(7413)).text, /NOT DONE YET/);
+});
+
+test("Go ahead never covers the dangerous switches", async () => {
+  await flip("deletes", true); await web("/go-ahead", { on: true, minutes: 1440, proof: proof(PASSWORD) });
+  assert.equal((await state("deletes")).noAsk, false);
+  accounts.set("7420", { alias: ["7420"] });
+  const made = await call("plan_delete_accounts", { domain: "one.example.com", accounts: "7420", reason: "go ahead must not cover deletes" });
+  assert.match((await call("apply_delete_accounts", { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation })).text, /NOT DONE YET/);
+  assert.ok(!deletes.includes("7420"));
+  for (const name of ["bigdeletes", "system"]) assert.equal((await state(name)).on, false);
+  await web("/go-ahead", { on: false }); await web("/permissions", { name: "deletes", on: false });
+});
+
+test("Sensitive changes follow the choice only while their own switch is on, and with the same timer", async () => {
+  await web("/go-ahead", { on: false }); await web("/permissions", { name: "sensitive", on: false });
+  // Sensitive off: Go ahead does not turn it on.
+  await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  assert.equal((await state("sensitive")).on, false); assert.equal((await state("sensitive")).noAsk, false);
+  await web("/go-ahead", { on: false });
+  // Sensitive on: Go ahead covers it for the same time, and Back to asking removes it.
+  assert.equal((await flip("sensitive", true)).ok, true); assert.equal((await state("sensitive")).noAsk, false);
+  await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  const going = await state("sensitive"); assert.equal(going.noAsk, true); assert.ok(going.noAskUntil > Date.now() + 59 * 60_000);
+  sql(`UPDATE mcp_settings SET value='{"on":true,"until":null,"noAsk":true,"noAskUntil":${Date.now() - 1000}}' WHERE name='perm:sensitive'`);
+  const ended = await state("sensitive"); assert.equal(ended.on, true); assert.equal(ended.noAsk, false);
+  await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  await web("/go-ahead", { on: false });
+  assert.equal((await state("sensitive")).noAsk, false);
+  await web("/permissions", { name: "sensitive", on: false });
+});
+
+test("Go ahead needs changes to be on, and the off switch beats it", async () => {
+  await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  await web("/changes", { on: false });
+  assert.equal((await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) })).status, 409);
+  assert.match((await everyday(7414)).text, /turned off/);
+  await web("/changes", { on: true, proof: proof(PASSWORD) });
+  assert.equal((await (await fetch(base + "/setup-api/state", { headers: { cookie } })).json()).noAskChanges, false);
+});

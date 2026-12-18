@@ -281,8 +281,33 @@ function changesCard(state, refresh) {
   const flip = h("button", { type: "button" }, on ? "Turn off" : "Turn on");
   flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => { await sure("/changes", { on: !on }); await refresh(); }));
   return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? (state.noAskChanges ? "AI apps can make everyday changes right away. Risky ones follow the switches below." : "AI apps can ask for a change. Nothing happens until you approve it.") : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
-    h("div", { className: "stack" }, spot, on && h("p", { className: "muted small" }, "Everyday changes: creating accounts, names, buttons, DIDs and similar."), on && askChoice("changes", state.noAskChanges, spot, refresh),
+    h("div", { className: "stack" }, spot, on && h("p", { className: "muted small" }, "Everyday changes: creating accounts, names, buttons, DIDs and similar. Sensitive changes: call forwarding, trunks, dial plans, tenant settings and greetings."), on && goAheadChoice(state, spot, refresh),
+      on && sensitiveRow(state, refresh),
       on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
+}
+// One choice for everyday and sensitive changes: ask me first, or go ahead for a set time.
+const GO_TIMERS = { 60: "1 hour", 1440: "1 day", 10080: "1 week" };
+function goAheadChoice(state, spot, refresh) {
+  const going = state.noAskChanges, id = "g" + ++ids;
+  const timer = h("select", { id }, Object.entries(GO_TIMERS).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
+  const button = h("button", { type: "button", className: going ? "" : "main" }, going ? "Back to asking me" : "Let AI apps go ahead");
+  button.addEventListener("click", () => run(button, spot, "Saving\u2026", async () => {
+    await sure("/go-ahead", going ? { on: false } : { on: true, ...(timer.value ? { minutes: Number(timer.value) } : {}) });
+    await refresh();
+  }));
+  return h("div", { className: "stack goahead" },
+    h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), going ? "Go ahead" : "Ask me first"),
+    h("p", { className: "muted" }, going
+      ? `AI apps make these changes right away. Each one is logged, and you get a receipt of what changed. ${state.noAskChangesUntil ? `This lasts until ${whenText(state.noAskChangesUntil)}, then it asks again.` : "This stays on until you turn it off."}`
+      : "AI apps show a card, and nothing happens until you approve it on the approval page."),
+    h("div", { className: "perm-act" }, !going && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), button),
+    !going && h("p", { className: "muted small" }, "Going ahead asks for your passkey or password once. It never covers the dangerous changes below."));
+}
+// Sensitive changes keep their own on/off, so forwarding and trunks stay blocked until you allow them.
+function sensitiveRow(state, refresh) {
+  const item = (state.permissions || []).find((one) => one.name === "sensitive");
+  return item && h("div", { className: "stack" }, h("ul", { className: "perms" }, permRow(item, refresh, false)),
+    h("p", { className: "muted small" }, item.on ? (item.noAsk ? "Go ahead covers these too, until the same time." : "These still ask you first.") : "These are blocked until you turn this on. Turning it on asks for your passkey or password."));
 }
 // "Ask me each time" for one kind of change. Off means the AI app does it without a link.
 function askChoice(name, noAsk, spot, refresh) {
@@ -297,8 +322,7 @@ function askChoice(name, noAsk, spot, refresh) {
 // What AI apps may do: one switch per kind of risky change, with an optional timer.
 const TIMER_NAMES = { 15: "15 minutes", 60: "1 hour", 240: "4 hours", 1440: "1 day" };
 const whenText = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-function permissionsCard(state, refresh) {
-  const rows = (state.permissions || []).map((item) => {
+function permRow(item, refresh, withAsk = true) {
     const spot = h("div", { className: "stack" }), id = "p" + ++ids;
     // One hour is the starting choice, so a switch does not stay on by accident. "Until I turn it off" is last.
     const timer = h("select", { id }, Object.entries(TIMER_NAMES).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
@@ -316,9 +340,11 @@ function permissionsCard(state, refresh) {
         h("p", { className: "perm-state" }, status),
         !item.allowedByProfile && h("p", { className: "muted small" }, `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${item.profileNeeded}.`)),
       h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip),
-      item.on && askChoice(item.name, item.noAsk, spot, refresh), spot);
-  });
-  return section("\u26BF", "", "What AI apps may do", "Each kind of risky change has its own switch. While a switch is on, you choose whether you\u2019re asked before each change.", null,
+      withAsk && item.on && askChoice(item.name, item.noAsk, spot, refresh), spot);
+  }
+function permissionsCard(state, refresh) {
+  const rows = (state.permissions || []).filter((item) => item.name !== "sensitive").map((item) => permRow(item, refresh));
+  return section("\u26BF", "", "Dangerous changes", "Deleting things and system-wide changes are always off until you turn one on. Each has its own switch and timer, and you choose whether you\u2019re asked before each change.", null,
     h("ul", { className: "perms" }, rows),
     note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."),
     state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`));

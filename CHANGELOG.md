@@ -1,5 +1,12 @@
 # Version history
 
+## Unreleased (simple-approval-choice): one choice for everyday and sensitive changes
+
+- **One choice, one timer.** The setup page now has a single choice for everyday and sensitive changes: **Ask me first** (the default) or **Go ahead**. Going ahead asks for your passkey or password once, and lasts for 1 hour, 1 day, 1 week or until you turn it off. When the time runs out, asking comes back on its own. Going back to asking is instant.
+- Sensitive changes (call forwarding, trunks, dial plans, tenant settings, greetings) follow the same choice, but only while their own "Sensitive settings" switch is on, and with the same timer.
+- **The dangerous switches are unchanged**: Deletes, Tenant and history deletes, and System-wide changes keep their own switch, timer and "Ask me" box, and Go ahead never covers them. They now sit in their own "Dangerous changes" section.
+- `get_connector_info` shows when a Go ahead ends (`goAheadUntil`).
+
 ## Unreleased (security-1.1.0): second factor for password sign-ins
 
 - Signing in with a password now also needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy). This covers the connector sign-in that Claude, ChatGPT, Codex and Grok open, the setup page, invite links and new-password links.

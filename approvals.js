@@ -61,7 +61,7 @@ export function approvalSnapshot() {
     settingsRevision: desk.revision(),
     adminProfile: profile(),
     changes: { on: changesOn, changedAt: when(meta.changes?.changed_at), changedBy: desk.whoIs(meta.changes?.changed_by) },
-    everydayChanges: { askBeforeEachChange: changesOn ? ask : null, changedAt: when(meta.ask?.changed_at), changedBy: desk.whoIs(meta.ask?.changed_by), ...outcome({ changesOn, ask }) },
+    everydayChanges: { askBeforeEachChange: changesOn ? ask : null, goAheadUntil: when(desk.goAheadUntil("changes")), changedAt: when(meta.ask?.changed_at), changedBy: desk.whoIs(meta.ask?.changed_by), ...outcome({ changesOn, ask }) },
     switches,
     alwaysAsks: ["Creating tenants", "DNS changes", "AWS changes"],
     // Kept for apps that read the 1.1.0 names.
@@ -205,12 +205,27 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
       audit("permission_timer_ended", { actor: "timer", permission: name });
       return { on: false, until: null, changedAt: value.until, changedBy: "timer" };
     }
-    return { on: Boolean(value.on), until: value.on ? value.until || null : null, noAsk: Boolean(value.on && value.noAsk), changedAt: row.changed_at, changedBy: row.changed_by };
+    // "Go ahead" can have its own timer; when it runs out, asking comes back on its own.
+    const goAhead = Boolean(value.on && value.noAsk && (!value.noAskUntil || value.noAskUntil > Date.now()));
+    return { on: Boolean(value.on), until: value.on ? value.until || null : null, noAsk: goAhead, noAskUntil: goAhead ? value.noAskUntil || null : null, changedAt: row.changed_at, changedBy: row.changed_by };
   }
   // "Don't ask me each time": for everyday changes (name "changes") and for each switch that is on.
   function noAsk(name) {
-    if (name === "changes") { const row = db.prepare("SELECT value FROM mcp_settings WHERE name='ask:changes'").get(); return row?.value === "no"; }
+    if (name === "changes") return changesGoAhead().on;
     return permission(name).noAsk;
+  }
+  // Everyday changes: "no" means go ahead, "no@<ms>" means go ahead until that time, then ask again.
+  function changesGoAhead() {
+    const row = db.prepare("SELECT value FROM mcp_settings WHERE name='ask:changes'").get();
+    const match = /^no(?:@(\d+))?$/.exec(row?.value || "");
+    if (!match) return { on: false, until: null };
+    const until = match[1] ? Number(match[1]) : null;
+    if (until && until <= Date.now()) {
+      db.prepare("UPDATE mcp_settings SET value='yes',changed_at=?,changed_by='timer' WHERE name='ask:changes'").run(until);
+      audit("go_ahead_timer_ended", { actor: "timer", permission: "changes" });
+      return { on: false, until: null };
+    }
+    return { on: true, until };
   }
   // Whether a person must approve this change on the page. Plans that say what they need
   // (account and PBX changes) can skip it; anything else (tenants, AWS, DNS) always asks.
@@ -247,15 +262,17 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     revision() { Object.keys(PERMISSIONS).forEach(permission); return sha(JSON.stringify(db.prepare("SELECT name,value,changed_at FROM mcp_settings ORDER BY name").all())).slice(0, 12); },
     meta: () => ({ changes: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='changes'").get(), ask: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='ask:changes'").get() }),
     whoIs: (by) => (by ? whoIs(by) : null),
-    setNoAsk(name, value, by) {
+    goAheadUntil: (name) => (name === "changes" ? changesGoAhead().until : permission(name).noAskUntil),
+    setNoAsk(name, value, by, minutes = null) {
+      const until = value && minutes ? Date.now() + Math.round(minutes) * 60_000 : null;
       if (name === "changes") {
-        db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(value ? "no" : "yes", Date.now(), by);
+        db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(value ? (until ? `no@${until}` : "no") : "yes", Date.now(), by);
       } else {
         if (!PERMISSIONS[name]) throw new Error("Unknown switch.");
         const current = permission(name);
         if (value && !current.on) throw new Error("Turn the switch on first.");
         // Only the "ask me" part changes. When the switch was turned on, and by whom, stays as it was, so the timer and the "turned on" line still agree.
-        db.prepare("UPDATE mcp_settings SET value=? WHERE name=?").run(JSON.stringify({ on: current.on, until: current.until, noAsk: Boolean(value) }), `perm:${name}`);
+        db.prepare("UPDATE mcp_settings SET value=? WHERE name=?").run(JSON.stringify({ on: current.on, until: current.until, noAsk: Boolean(value), ...(until ? { noAskUntil: until } : {}) }), `perm:${name}`);
       }
       audit(value ? "approval_not_asked_on" : "approval_not_asked_off", { actor: by, permission: name });
       return noAsk(name);
