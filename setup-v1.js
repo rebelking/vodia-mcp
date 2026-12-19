@@ -532,6 +532,20 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const user = acceptLink(req.body?.token, password);
     return askForCode(user);
   });
+  // Feature requests and bug reports from the setup page, sent through this server's own mail settings.
+  const FEEDBACK_TO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.VODIA_MCP_FEEDBACK_TO || "") ? process.env.VODIA_MCP_FEEDBACK_TO : "hc@vodia.com";
+  route("post", "/feedback", "signed-in", async (req, _res, who) => {
+    limit(req, "feedback", 5);
+    const kind = req.body?.kind === "bug" ? "Bug" : "Feature request";
+    const clean = (value, max) => String(value || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, max);
+    const title = clean(req.body?.title, 120).replace(/\s+/g, " "), details = clean(req.body?.details, 5000);
+    if (title.length < 3 || details.length < 10) throw new Problem(422, "Add a short title and a few words about it.");
+    const text = `${kind} from the Vodia MCP setup page\n\nFrom: ${who.user.email}\nServer: ${base}\nVersion: ${CONNECTOR_VERSION}${BUILD ? ` (${BUILD})` : ""}\n\n${title}\n\n${details}\n`;
+    const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text);
+    log("setup_feedback_sent", who, { kind, title, sent });
+    if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
+    return { ok: true };
+  });
   // Updates: which branches are on GitHub, which one is running, and installing one.
   route("get", "/updates", "admin", async () => {
     let branches = [], problem = "";

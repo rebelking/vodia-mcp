@@ -57,3 +57,8 @@ test("only known AI apps can register", async () => {
   for (const uri of ["https://claude.ai/api/mcp/auth_callback", "https://chatgpt.com/connector/oauth/abc_1", "https://grok.com/connectors-oauth-exchange-code/", "http://127.0.0.1:5555/callback/abc"]) assert.equal(await register(uri), 201, uri);
   for (const uri of ["https://evil.example/callback", "https://chatgpt.com.evil.example/connector/oauth/a", "https://chatgpt.com/share/x", "http://evil.example/callback"]) assert.equal(await register(uri), 400, uri);
 });
+test("updates and feature requests need a signed-in person", async () => {
+  assert.equal((await fetch(`${base}/setup-api/updates`, { headers: { accept: "application/json" } })).status, 401);
+  assert.equal((await post("/setup-api/updates", { ref: "main" })).status, 401);
+  assert.equal((await post("/setup-api/feedback", { kind: "bug", title: "x", details: "y" })).status, 401);
+});

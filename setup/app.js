@@ -295,6 +295,7 @@ function setupPage(state, link) {
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
+    ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
     ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
   ];
   const wanted = link ? "people" : location.hash.slice(1);
@@ -304,6 +305,20 @@ function setupPage(state, link) {
   const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
   show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, h("p", { className: "muted", style: "font-size:12px;margin:14px 0 0" }, "Version " + (state.version || "") + (state.build ? " \u00b7 " + state.build : ""))), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
+}
+// Feature requests and bug reports go by email to the people who build Vodia MCP.
+function feedbackCard() {
+  const spot = h("div", { className: "stack" }), kindId = "k" + ++ids, detailsId = "d" + ++ids;
+  const kind = h("select", { id: kindId }, h("option", { value: "feature" }, "A feature I'd like"), h("option", { value: "bug" }, "Something is broken"));
+  const name = field("Title", { required: true, maxLength: 120, placeholder: "For example: show the trunk name on the receipt" });
+  const details = h("textarea", { id: detailsId, required: true, maxLength: 5000, rows: 7, placeholder: "What you'd like, or what happened and what you expected. Don't paste passwords or HAR files." });
+  const github = h("a", { href: "https://github.com/rebelking/vodia-mcp/issues/new", target: "_blank", rel: "noopener" }, "Or open an issue on GitHub \u2197");
+  const body = form([h("div", {}, h("label", { htmlFor: kindId }, "This is"), kind), name.box, h("div", {}, h("label", { htmlFor: detailsId }, "Details"), details)], "Send", "Sending\u2026", async () => {
+    await api("/feedback", { kind: kind.value, title: name.input.value, details: details.value });
+    name.input.value = ""; details.value = "";
+    spot.replaceChildren(note("good", "Sent. Thank you."));
+  });
+  return section("\u2709", "", "Request a feature or report a bug", "It goes by email to the Vodia MCP team, with your email address, this server's address and the version, so they can answer you.", null, body, spot, github);
 }
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
 function updatesCard() {
