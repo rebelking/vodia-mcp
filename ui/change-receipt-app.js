@@ -37,10 +37,28 @@ function render(receipt) {
   $("foot").replaceChildren(...foot.map((line) => el("div", {}, line)));
 }
 
+// A change waiting for a person: show the approval page as a button, so the link is never lost in the chat.
+function waiting(url) {
+  $("card").hidden = true; $("empty").hidden = false;
+  const open = el("button", { className: "approve", type: "button" }, "Open the approval page");
+  open.addEventListener("click", async () => {
+    try { const { isError } = await app.openLink({ url }); if (isError) throw new Error("blocked"); }
+    catch { window.open(url, "_blank", "noopener"); }
+  });
+  $("empty").replaceChildren(
+    el("div", { className: "waithead" }, "Waiting for your approval"),
+    el("div", { className: "waitsub" }, "Nothing has changed yet. Open the approval page, check the change and approve it there."),
+    open,
+    el("div", { className: "waitlink" }, el("a", { href: url, target: "_blank", rel: "noopener" }, url)));
+};
+
 app.ontoolresult = (result) => {
   const sc = result?.structuredContent;
   const receipt = (sc?.data || sc)?.receipt;
+  const text = (result?.content || []).map((part) => part?.text || "").join(" ");
+  const link = /NOT DONE YET[\s\S]*?(https:\/\/[^\s"'<>]+\/approve#[\w-]+)/.exec(text)?.[1];
   if (receipt?.rows) render(receipt);
+  else if (link) waiting(link);
   else { $("card").hidden = true; $("empty").hidden = false; $("empty").textContent = result?.isError ? "Nothing was changed." : "No change to confirm."; }
 };
 app.onhostcontextchanged = (context) => theme(context);
