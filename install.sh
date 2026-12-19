@@ -184,7 +184,9 @@ get_code() {
     for f in control-center-api-v1.js control-center-v2; do [[ ! -e "$APP/$f" || -e "$NEW/$f" ]] || cp -a "$APP/$f" "$NEW/$f"; done
   fi
   # So a person can tell which branch is running (the version number alone stays the same between test branches).
-  printf '%s %s\n' "$(printf '%s' "${SOURCE:+local}${SOURCE:-$REF}" | tr -c 'A-Za-z0-9._-' '_')" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$NEW/build.txt"
+  # The commit, from the folder name inside GitHub's download (repo-<commit>/), so the setup page can tell when GitHub has a newer one.
+  local sha=""; [[ -z "$SOURCE" ]] && sha="$( (tar -tzf "$TMP/code.tgz" 2>/dev/null || true) | sed -nE '1s#^[^/]*-([0-9a-f]{7,40})/.*#\1#p' | cut -c1-7)"
+  printf '%s %s%s\n' "$(printf '%s' "${SOURCE:+local}${SOURCE:-$REF}" | tr -c 'A-Za-z0-9._-' '_')" "$(date -u +%Y-%m-%dT%H:%MZ)" "${sha:+ $sha}" > "$NEW/build.txt"
   chown -R root:root "$NEW"; chmod -R u=rwX,go=rX "$NEW"
   ok "version $VERSION ($(cut -d' ' -f1 "$NEW/build.txt"))"
 }

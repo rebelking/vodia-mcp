@@ -340,11 +340,15 @@ function updatesCard() {
       if (waiting) { body.replaceChildren(note("note", `Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
       return body.replaceChildren(note("bad", error.message));
     }
-    const running = (data.build || "").split(" ")[0] || "unknown", when = (data.build || "").split(" ")[1] || "";
+    const [running = "unknown", when = "", commit = ""] = (data.build || "").split(" ");
+    const onGitHub = data.branches.find((b) => b.name === running);
+    const newer = Boolean(commit && onGitHub?.sha && onGitHub.sha !== commit);
     const busy = data.pending || data.last?.state === "running";
     const parts = [h("div", { className: "card" },
       h("div", {}, h("b", {}, "Running now: "), `version ${data.version}, branch ${running}`),
-      when && h("div", { className: "muted" }, "Installed " + new Date(when).toLocaleString()))];
+      when && h("div", { className: "muted" }, "Installed " + new Date(when).toLocaleString() + (commit ? ` \u00b7 ${commit}` : "")),
+      newer ? h("div", {}, h("b", {}, "Newer on GitHub: "), `${running} has changed since you installed it (${onGitHub.sha}).`)
+        : commit && onGitHub ? h("div", { className: "muted" }, "Up to date with GitHub.") : null)];
     if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
     if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
       `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
@@ -354,15 +358,18 @@ function updatesCard() {
     if (data.branches.length) {
       // Short list by default: live, the test branch and what is running. The rest only on request.
       const short = new Set(["main", running, data.testBranch]);
-      const label = (b) => b.name + (b.name === running ? " (running now)" : b.name === "main" ? " (live)" : b.name === data.testBranch ? " (test)" : "") + (b.sha ? " \u00b7 " + b.sha : "");
+      const label = (b) => b.name + (b.name === running ? (newer ? " (running now \u00b7 newer version ready)" : " (running now)") : b.name === "main" ? " (live)" : b.name === data.testBranch ? " (test)" : "") + (b.sha ? " \u00b7 " + b.sha : "");
       const pick = h("select", { "aria-label": "Branch" });
       const fill = () => { const keep = pick.value || running; pick.replaceChildren(...data.branches.filter((b) => showAll || short.has(b.name)).map((b) => h("option", { value: b.name, selected: b.name === keep }, label(b)))); };
       fill();
+      setTimeout(() => install(), 0);
       const more = data.branches.length > data.branches.filter((b) => short.has(b.name)).length && h("label", { className: "muted", style: "font-size:13px" },
         h("input", { type: "checkbox", checked: showAll, onchange: (event) => { showAll = event.target.checked; fill(); pick.dispatchEvent(new Event("change")); } }), " Show all branches");
       const compare = h("a", { href: `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`, target: "_blank", rel: "noopener" }, "See what\u2019s different \u2197");
       pick.addEventListener("change", () => { compare.href = `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`; });
       const go = h("button", { type: "button", className: "main", disabled: busy || !data.helper }, "Install this branch");
+      const install = () => { go.textContent = pick.value === running ? (newer ? "Get the newer version" : "Reinstall") : "Install this branch"; };
+      pick.addEventListener("change", install);
       go.addEventListener("click", () => run(go, spot, "Starting\u2026", async () => {
         const ref = pick.value;
         if (!confirm(`Install ${ref} on this server? It restarts for a few seconds. Accounts, settings and the PBX login are kept, and if the install fails the previous version keeps running.`)) return;
