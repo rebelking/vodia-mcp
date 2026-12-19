@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- New read-only tool `get_page_choices`: the real dropdown choices from the full PBX page scan (conference, park orbit, queue, hotel/PMS, SMS providers, buttons, audio, admin settings and more), by page and field. Saved in `generated/scanned-page-choices.json`.
+
 - The page scanner report has a "What the PBX needs" section: lists that came back empty (ring melodies, dial plans, DIDs, locations, queues...) with what to create so the next scan sees their choices. Also saved as `scan-needs.json`.
 
 - Page scanner reads every known PBX edit page by default (extensions, attendants, ring groups, queues, conferences, orbits, service flags, dial plans, DIDs, SMS, hotel, tenant and system settings), keeps each field's label, and writes one merged `scan-fields.json`.
