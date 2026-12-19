@@ -73,3 +73,9 @@ test("--deep follows links, reads live lists with GET only, and reports pages it
   const md = readFileSync(`${dir}/scan-report.md`, "utf8");
   assert.match(md, /## Second pass/); assert.match(md, /secret_page\.htm/); assert.match(md, /empty: rest\/domain\/127\.0\.0\.1:\d+\/list_empty/);
 });
+
+test("the crawl skips pages that sound like actions", async () => {
+  const { SKIP_CRAWL } = await import("../scripts/scan-pbx-pages.mjs");
+  for (const p of ["admin/reboot.htm", "admin/snapshot.htm", "admin/setup.htm", "tenant/logout.htm", "admin/swupdate.htm"]) assert.ok(SKIP_CRAWL.test(p), p);
+  for (const p of ["tenant/ext2.htm", "admin/moh.htm", "tenant/attendants_list.htm"]) assert.ok(!SKIP_CRAWL.test(p), p);
+});

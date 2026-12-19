@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- The `--deep` crawl never follows links to pages that sound like actions (reboot, restart, shutdown, logout, snapshot, setup, software update, delete, reset).
+
 - Page scanner second pass (`--deep`): follows every link to more pages (up to 250), finds the lists a page fills in after it opens (ring melodies, dial plans, locations...) and reads them with GET only, skips anything that looks like a secret, lists every page it could not open, and writes `scan-live-lists.json`. The report gets a "Second pass" section.
 
 - Update card page renamed to v2 so AI apps drop their saved copy of the old page.

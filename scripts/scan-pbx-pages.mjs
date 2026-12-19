@@ -84,6 +84,8 @@ const NEEDS = {
 
 
 // Second pass: the REST addresses a page's own script reads after it opens (ring melodies, dial plans, locations...).
+// Pages the crawl never opens by following a link, even though a GET only draws a page: anything that sounds like an action.
+export const SKIP_CRAWL = /(?:^|\/)(?:reboot|restart|shutdown|logout|signout|snapshot|setup|upgrade|swupdate|delete|reset|wipe)[\w-]*\.htm$/i;
 const SECRET_PATH = /pass|secret|token|key|credential|pin\b|cookie|session|auth/i;
 export function extractRestPaths(html) {
   const found = new Set();
@@ -141,7 +143,7 @@ async function main() {
       const page = list[i]; if (done.has(page)) continue; done.add(page);
       try {
         const html = await getPage(base, page, auth); pages.push({ page, html });
-        if (arg("discover") === "true" || deep) for (const l of parsePage(html).links) { const n = l.replace(/^\.?\/?/, ""), full = n.includes("/") ? n : `${page.includes("/") ? page.split("/")[0] : "tenant"}/${n}`; if (/^[\w-]+(?:\/[\w-]+)?\.htm$/.test(n) && !done.has(full) && !list.includes(full) && !list.includes(n)) list.push(full); }
+        if (arg("discover") === "true" || deep) for (const l of parsePage(html).links) { const n = l.replace(/^\.?\/?/, ""), full = n.includes("/") ? n : `${page.includes("/") ? page.split("/")[0] : "tenant"}/${n}`; if (/^[\w-]+(?:\/[\w-]+)?\.htm$/.test(n) && !SKIP_CRAWL.test(full) && !done.has(full) && !list.includes(full) && !list.includes(n)) list.push(full); }
       } catch (e) { reports.push({ page, error: String(e.message || e) }); }
     }
     if (deep) live = await readLiveLists(base, pages, auth);
