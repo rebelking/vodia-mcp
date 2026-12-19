@@ -6276,8 +6276,8 @@ function updateCardFor(connectedBuild) {
   const behind = Boolean(connectedBuild) && connectedBuild !== running && connectedBuild !== BUILD_REF;
   const base = { version: CONNECTOR_VERSION, branch: BUILD_REF || null, builtAt: Number.isFinite(builtMs) ? new Date(builtMs).toISOString() : null, connectedBuild: connectedBuild || null };
   if (behind) return { ...base, state: "amber", headline: "Refresh your connector", note: "Your AI app connected to an older build than the server runs. Turn the connector off and on, or start a new chat." };
-  if (fresh) return { ...base, state: "green", headline: "Server was updated today", note: REFRESH_NOTICE };
-  return { ...base, state: "plain", headline: "Server is running", note: REFRESH_NOTICE };
+  if (fresh) return { ...base, state: "green", headline: "Server was updated today", note: "" };
+  return { ...base, state: "plain", headline: "Server is running", note: "" };
 }
 
 server.registerTool(

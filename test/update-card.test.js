@@ -39,7 +39,7 @@ test("built today: green card with version, branch and build time", async () => 
   const client = await start("fresh", `update-notice ${stamp}`);
   const one = await card(client);
   assert.equal(one.state, "green"); assert.equal(one.headline, "Server was updated today");
-  assert.equal(one.branch, "update-notice"); assert.match(one.version, /^\d+\.\d+\.\d+$/); assert.ok(Date.parse(one.builtAt));
+  assert.equal(one.note, ""); assert.equal(one.branch, "update-notice"); assert.match(one.version, /^\d+\.\d+\.\d+$/); assert.ok(Date.parse(one.builtAt));
 });
 
 test("matching connected build stays green; an older one turns amber", async () => {
@@ -49,7 +49,7 @@ test("matching connected build stays green; an older one turns amber", async () 
   assert.equal((await card(client, { connected_build: `${version}+update-notice` })).state, "green");
   assert.equal((await card(client, { connected_build: "update-notice" })).state, "green");
   const old = await card(client, { connected_build: "1.0.2+main" });
-  assert.equal(old.state, "amber"); assert.equal(old.headline, "Refresh your connector"); assert.equal(old.connectedBuild, "1.0.2+main");
+  assert.match(old.note, /off and on/); assert.equal(old.state, "amber"); assert.equal(old.headline, "Refresh your connector"); assert.equal(old.connectedBuild, "1.0.2+main");
 });
 
 test("built over a day ago, or with no build file: plain card", async () => {
@@ -66,5 +66,6 @@ test("the card is a real app: the tool points at it and the page is served", asy
   assert.equal(uri, "ui://vodia/update-card/v1/mcp-app.html");
   const page = (await client.readResource({ uri })).contents[0];
   assert.equal(page.mimeType, "text/html;profile=mcp-app");
+  assert.match(page.text, /\[hidden\]\{display:none/);
   for (const id of ["headline", "version", "branch", "built"]) assert.ok(page.text.includes(`id="${id}"`), `card page has ${id}`);
 });

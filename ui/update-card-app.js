@@ -16,7 +16,7 @@ function render(card) {
   $("card").className = `card ${card.state}`;
   $("icon").textContent = card.state === "amber" ? "!" : card.state === "green" ? "\u2713" : "\u2022";
   $("headline").textContent = card.headline;
-  $("sub").textContent = card.note || "";
+  $("sub").textContent = card.note || ""; $("sub").hidden = !card.note;
   $("version").textContent = card.version || "";
   $("branch").textContent = card.branch || "unknown";
   $("built").textContent = card.builtAt ? when(card.builtAt) : "unknown";

@@ -7,6 +7,7 @@
 
 ## Unreleased
 
+- Update card: the "connected with" row is hidden when empty, and the refresh note shows only on the amber card.
 - Real update card in chats (MCP app): `get_connector_info` now opens a drawn card with a banner, version, branch and build time. Green "Server was updated today", plain "Server is running" after a day, amber "Refresh your connector" when `connected_build` shows the app is behind. Built with `node scripts/build-update-card.mjs`.
 - Update card on the setup page (green "Server was updated today" with version, branch and build time; plain "Server is running" after a day). `get_connector_info` returns the card text (`updateCard`) with the green and amber rules for chats.
 - Update notice: the setup page menu shows the version, branch and build time with a reminder to refresh the connector after an update. `get_connector_info` returns the same (`builtAt`, `updateNotice`) so an AI can compare it with the build the app connected to.
