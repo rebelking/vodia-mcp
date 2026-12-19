@@ -970,6 +970,15 @@ const FIELD_LISTS = {
     choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
   moh: { title: "Music on hold", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_moh_extensions_moh_user_moh_moh_def_dom_acd_htm_1", empty: "Tenant default",
     choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
+  // Fixed dropdowns on the tenant settings page (PBX 70.10), read by scripts/scan-pbx-pages.mjs.
+  anipolicy: { title: "Caller-ID (ANI) policy", scope: "fixed", empty: "Cannot change ANI", fixed: [["own", "Only own ANI"], ["domain", "Any ANI in this domain"], ["nanpa", "Any NANPA ANI"], ["ani", "Enter any ANI"]] },
+  cell_night: { title: "Cell phone night times", scope: "fixed", empty: "Domain Default", fixed: [["specify", "Explicitly specify times"]] },
+  contact_format: { title: "Contact name format", scope: "fixed", empty: "Only the name", fixed: [["{name} {company:optional}", "Name or organization"], ["{name} {company:parentheses}", "Name and organization"]] },
+  redirect_destination: { title: "Where calls may be redirected", scope: "fixed", empty: "Default", fixed: [["all", "No restrictions"], ["dial", "All numbers that the user can dial"], ["internal", "Only internal numbers"], ["external", "Only external numbers that the user can dial"], ["list", "Select extensions to show"], ["none", "Disabled"]] },
+  display_format: { title: "Name display format", scope: "fixed", empty: "FirstName LastName", fixed: [["l_space_f", "LastName FirstName"], ["f_comma_l", "FirstName, LastName"], ["l_comma_f", "LastName, FirstName"]] },
+  cdr_as_att: { title: "Call report format", scope: "fixed", empty: "Default", fixed: [["charts", "Send charts"], ["embed", "Embedded HTML"], ["html", "HTML attachment"], ["txt", "Text attachment"]] },
+  transcription_provider: { title: "Voicemail transcription", scope: "fixed", empty: "None", fixed: [["whisper", "Whisper"], ["oaiw", "OpenAI Whisper"]] },
+  anonymous: { title: "Anonymous callers", scope: "fixed", empty: "", fixed: [["false", "No special treatment"], ["reject", "Reject Call"], ["mailbox", "Send to mailbox"], ["true", "Pretend to be busy"], ["ask", "Ask for name"], ["all", "Ask for name even if caller-ID is valid"]] },
   // Fixed dropdowns on the extension page. The choices are built into the PBX page, so no call is needed.
   // Taken from the PBX 70.10 extension page; ask for a new capture if a later version adds choices.
   euse: { title: "Extension feature set", scope: "fixed", empty: "Regular extension", fixed: [
@@ -1025,7 +1034,7 @@ const SETTING_TARGETS = {
     title: "Tenant", needsAccount: false, readOperationId: "get_rest_domain_domain_settings",
     readParams: (domain) => ({ domain }),
     writeOperationId: "post_rest_domain_domain_settings",
-    lists: { tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh", default_dialplan: "dial_plan", default_location: "location" },
+    lists: { tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh", default_dialplan: "dial_plan", default_location: "location", anipolicy: "anipolicy", cell_night: "cell_night", contact_format: "contact_format", redirect_destination: "redirect_destination", display_format: "display_format", cdr_as_att: "cdr_as_att", transcription_provider: "transcription_provider", anonymous: "anonymous" },
     plan: (domain, _account, changes, reason) => ({ tool: "plan_update_tenant_settings", args: { domain, changes, reason } }),
   },
   attendant: {

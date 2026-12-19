@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Tenant settings dropdowns read from the PBX 70.10 page: caller-ID policy, anonymous callers, display format, contact format, redirect destinations, call report format, transcription provider, cell night times. All fixed dropdowns found on 40 PBX pages are saved in `generated/page-dropdowns.json` for reference.
+
 - Extension dropdowns the PBX page has but the MCP did not know: feature set (`euse`: app only, classroom, hotel room, mailbox only, cell phone, residential, call queue agent, hot desk), room label (`room_name`), number of queues (`num_acds`), wallboard page (`page`) and caller-ID style (`from_header`). `get_field_choices` and `choose_setting` list the real choices, and `plan_update_account` and `plan_account_batch` take the name as shown on the PBX page and refuse anything not on the list. Taken from a PBX 70.10 extension page.
 
 ## Which build is running (test branch)

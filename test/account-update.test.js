@@ -160,12 +160,12 @@ test("choose_setting gives the card the choices, the current value and how to ap
 
 test("tenant settings: on/off fields and lists come from the API and the PBX", async () => {
   const anon = await call("choose_setting", { domain: "one.example.com", target: "tenant", field: "anonymous" });
-  assert.equal(anon.bad, false, anon.text); assert.equal(anon.data.currentLabel, "Off");
+  assert.equal(anon.bad, false, anon.text); assert.equal(anon.data.currentLabel, "No special treatment");
   assert.equal(anon.data.apply.planTool, "plan_update_tenant_settings");
   const tz = await call("choose_setting", { domain: "one.example.com", target: "tenant", field: "tz" });
   assert.equal(tz.data.currentLabel, "Eastern Time Zone");
   const wrong = await call("plan_update_tenant_settings", { domain: "one.example.com", changes: { anonymous: "maybe" }, reason: "test" });
-  assert.ok(wrong.bad); assert.match(wrong.text, /Anonymous must be one of: true, false/);
+  assert.ok(wrong.bad); assert.match(wrong.text, /Anonymous|anonymous/); assert.match(wrong.text, /Reject Call/);
 });
 
 test("the card is served to apps that show cards", async () => {

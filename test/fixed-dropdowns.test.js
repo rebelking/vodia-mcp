@@ -66,3 +66,13 @@ test("choose_setting offers the feature set as a dropdown", async () => {
   assert.match(result.content[0].text, /Hotel room/);
   await client.close();
 });
+
+test("the tenant settings dropdowns read from the PBX page are offered", async () => {
+  const client = await connect("tenant-lists");
+  const result = await client.callTool({ name: "get_field_choices", arguments: { domain: "one.example.com", target: "tenant", field: "anonymous" } });
+  assert.equal(result.isError, undefined, JSON.stringify(result.content).slice(0, 300));
+  assert.deepEqual(result.structuredContent.data.choices.map((c) => c.value), ["false", "reject", "mailbox", "true", "ask", "all"]);
+  const policy = await client.callTool({ name: "get_field_choices", arguments: { domain: "one.example.com", target: "tenant", field: "anipolicy" } });
+  assert.deepEqual(policy.structuredContent.data.choices.map((c) => c.value), ["own", "domain", "nanpa", "ani"]);
+  await client.close();
+});
