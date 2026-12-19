@@ -77,6 +77,9 @@ test("the env file gives the starting state, once", async () => {
   assert.deepEqual(list.map((item) => [item.name, item.on]), [["sensitive", true], ["deletes", true], ["bigdeletes", false], ["system", false]]);
   const info = await call("get_connector_info", {});
   assert.equal(info.data.admin.destructiveEnabled, true); assert.equal(info.data.admin.permissions.bigdeletes.on, false);
+  assert.equal(info.data.card.state, "plain"); assert.equal(info.data.card.headline, "Server is running");
+  const behind = await call("get_connector_info", { connected_build: "0.9.0+old" });
+  assert.equal(behind.data.card.state, "amber"); assert.equal(behind.data.card.headline, "Refresh your connector");
   assert.match(info.data.updateNotice.running, /^1\.\d+\.\d+/); assert.match(info.data.updateNotice.refresh, /refresh/i);
 });
 

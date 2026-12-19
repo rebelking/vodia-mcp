@@ -6263,12 +6263,30 @@ server.registerTool(
   }
 );
 
+const UPDATE_CARD_URI = "ui://vodia/update-card/v1/mcp-app.html";
+server.registerResource("Vodia update card", UPDATE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => {
+  const { readFile } = await import("node:fs/promises");
+  return { contents: [{ uri: UPDATE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: await readFile(resolve(projectRoot, "ui/update-card-app.html"), "utf8") }] };
+});
+
+function updateCardFor(connectedBuild) {
+  const running = `${CONNECTOR_VERSION}${BUILD_REF ? `+${BUILD_REF}` : ""}`;
+  const builtMs = BUILD_DATE ? Date.parse(BUILD_DATE) : NaN;
+  const fresh = Number.isFinite(builtMs) && Date.now() - builtMs < 86400000;
+  const behind = Boolean(connectedBuild) && connectedBuild !== running && connectedBuild !== BUILD_REF;
+  const base = { version: CONNECTOR_VERSION, branch: BUILD_REF || null, builtAt: Number.isFinite(builtMs) ? new Date(builtMs).toISOString() : null, connectedBuild: connectedBuild || null };
+  if (behind) return { ...base, state: "amber", headline: "Refresh your connector", note: "Your AI app connected to an older build than the server runs. Turn the connector off and on, or start a new chat." };
+  if (fresh) return { ...base, state: "green", headline: "Server was updated today", note: REFRESH_NOTICE };
+  return { ...base, state: "plain", headline: "Server is running", note: REFRESH_NOTICE };
+}
+
 server.registerTool(
   "get_connector_info",
   {
     title: "Get Vodia connector information",
-    description: "Show connector version, API catalog coverage and enforced safety limits. admin.approvals shows, for everyday changes and each setup-page switch, whether a change runs now, asks first or is blocked, and why, with who changed it and when, plus serverInstance.id and settingsRevision, which the setup page also shows.",
-    inputSchema: {},
+    description: "Shows an update card (version, branch, build time, green when updated today, amber when the AI app is behind), then connector version, API catalog coverage and enforced safety limits. Pass connected_build (the version+branch your app showed when it connected) to check whether the app is behind. admin.approvals shows, for everyday changes and each setup-page switch, whether a change runs now, asks first or is blocked, and why, with who changed it and when, plus serverInstance.id and settingsRevision, which the setup page also shows.",
+    inputSchema: { connected_build: z.string().max(80).optional().describe("The server version your AI app showed when it connected, for example 1.1.0+update-notice") },
+    _meta: { ui: { resourceUri: UPDATE_CARD_URI }, "ui/resourceUri": UPDATE_CARD_URI },
     outputSchema: toolOutputSchema,
     annotations: {
       readOnlyHint: true,
@@ -6276,10 +6294,11 @@ server.registerTool(
       openWorldHint: false,
     },
   },
-  async () => {
+  async ({ connected_build } = {}) => {
     scopedAudit("get_connector_info");
     return scopedSuccess(
       {
+        card: updateCardFor(connected_build),
         connectorVersion: CONNECTOR_VERSION,
         build: BUILD_REF || null,
         builtAt: BUILD_DATE || null,
