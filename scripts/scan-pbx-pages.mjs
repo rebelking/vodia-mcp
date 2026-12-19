@@ -105,8 +105,10 @@ export function listChoices(json) {
   }
   return out;
 }
-async function readLiveLists(base, pages, auth) {
-  const host = new URL(base).host, seen = new Map(), result = { lists: {}, needsAccount: [], skipped: [] };
+// Lists the extension page loads after it opens, seen in a real browser capture; the page script builds these addresses at run time, so reading its text misses them.
+export const KNOWN_LIVE_LISTS = ["groups", "dialplans", "moh", "audiofiles", "ringtones/en", "locations", "did"];
+async function readLiveLists(base, pages, auth, domain) {
+  const host = domain || new URL(base).host, seen = new Map(), result = { lists: {}, needsAccount: [], skipped: [] };
   for (const { page, html } of pages) {
     for (const raw of extractRestPaths(html)) {
       const path = fillPath(raw, host);
@@ -121,6 +123,16 @@ async function readLiveLists(base, pages, auth) {
         try { entry.choices = listChoices(JSON.parse(text)); } catch { entry.error = "not JSON"; }
       } catch (e) { entry.error = String(e.message || e); }
     }
+  }
+  for (const name of KNOWN_LIVE_LISTS) {
+    const path = `rest/domain/${host}/${name}`;
+    if (seen.has(path)) continue;
+    const entry = { pages: ["(known list)"] }; seen.set(path, entry);
+    try {
+      const res = await fetch(`${base}/${path}`, { method: "GET", headers: { Accept: "application/json", Authorization: auth, "User-Agent": "vodia-mcp-scan" }, signal: AbortSignal.timeout(30_000), redirect: "manual" });
+      if (res.status >= 300) { entry.error = `HTTP ${res.status}`; continue; }
+      try { entry.choices = listChoices(JSON.parse(await res.text())); } catch { entry.error = "not JSON"; }
+    } catch (e) { entry.error = String(e.message || e); }
   }
   for (const [path, entry] of seen) result.lists[path] = entry;
   return result;
@@ -146,7 +158,7 @@ async function main() {
         if (arg("discover") === "true" || deep) for (const l of parsePage(html).links) { const n = l.replace(/^\.?\/?/, ""), full = n.includes("/") ? n : `${page.includes("/") ? page.split("/")[0] : "tenant"}/${n}`; if (/^[\w-]+(?:\/[\w-]+)?\.htm$/.test(n) && !SKIP_CRAWL.test(full) && !done.has(full) && !list.includes(full) && !list.includes(n)) list.push(full); }
       } catch (e) { reports.push({ page, error: String(e.message || e) }); }
     }
-    if (deep) live = await readLiveLists(base, pages, auth);
+    if (deep) live = await readLiveLists(base, pages, auth, arg("domain", ""));
   }
   for (const { page, html } of pages) {
     const p = parsePage(html);

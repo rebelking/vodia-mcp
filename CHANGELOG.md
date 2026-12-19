@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- The `--deep` scan also reads the lists a real browser capture showed an extension page loading late (groups, dial plans, music on hold, audio files, ring tones, locations, DIDs); `--domain` picks the tenant to read them from.
+
 - The `--deep` crawl never follows links to pages that sound like actions (reboot, restart, shutdown, logout, snapshot, setup, software update, delete, reset).
 
 - Page scanner second pass (`--deep`): follows every link to more pages (up to 250), finds the lists a page fills in after it opens (ring melodies, dial plans, locations...) and reads them with GET only, skips anything that looks like a secret, lists every page it could not open, and writes `scan-live-lists.json`. The report gets a "Second pass" section.

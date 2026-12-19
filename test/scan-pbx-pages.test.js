@@ -56,6 +56,7 @@ test("--deep follows links, reads live lists with GET only, and reports pages it
     if (url.pathname === "/tenant/secret_page.htm") { res.statusCode = 302; return res.end(); }
     if (/list_melodies$/.test(url.pathname)) return res.end(JSON.stringify({ list: [{ name: "Classic", value: "1" }] }));
     if (/list_empty$/.test(url.pathname)) return res.end(JSON.stringify({ list: [] }));
+    if (/\/ringtones\/en$/.test(url.pathname)) return res.end(JSON.stringify([{ index: 1, value: "external", text: "External Call" }]));
     res.statusCode = 404; res.end();
   });
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
@@ -68,6 +69,9 @@ test("--deep follows links, reads live lists with GET only, and reports pages it
   assert.deepEqual(melodies[1].choices, [{ value: "1", label: "Classic" }]);
   assert.deepEqual(Object.entries(live.lists).find(([path]) => /list_empty$/.test(path))[1].choices, []);
   assert.ok(live.skipped.some((s) => /api_token/.test(s.path)), "secret-looking path is not read");
+  const rings = Object.entries(live.lists).find(([path]) => /ringtones\/en$/.test(path));
+  assert.ok(rings, "known late lists are read even when the page script hides the address");
+  assert.equal(rings[1].choices[0].value, "external");
   const fields = JSON.parse(readFileSync(`${dir}/scan-fields.json`, "utf8"));
   assert.ok(fields.found, "a page found by following a link was scanned");
   const md = readFileSync(`${dir}/scan-report.md`, "utf8");
