@@ -34,7 +34,7 @@ import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools 
 import { resolveCallRecordId } from "./calls.js";
 import { redactSensitive } from "./redact.js";
 import { gateTools, keepPlans, requireApproved } from "./approvals.js";
-import { BUILD_REF, CONNECTOR_VERSION } from "./version.js";
+import { BUILD_REF, BUILD_DATE, CONNECTOR_VERSION, REFRESH_NOTICE } from "./version.js";
 import {
   getAwsChimeConfig,
   getAwsChimeVoiceConnector,
@@ -6282,6 +6282,8 @@ server.registerTool(
       {
         connectorVersion: CONNECTOR_VERSION,
         build: BUILD_REF || null,
+        builtAt: BUILD_DATE || null,
+        updateNotice: { running: `${CONNECTOR_VERSION}${BUILD_REF ? ` on ${BUILD_REF}` : ""}${BUILD_DATE ? `, built ${BUILD_DATE}` : ""}`, refresh: REFRESH_NOTICE, check: "Compare this build with the version your AI app showed when it connected (serverInfo, shown as version+branch). If they differ, or a tool added in a recent update is missing, the app has the old list." },
         mode: approvalMode ? "learning-approval-only" : adminMode ? "policy-controlled-full-admin" : "strict-read-only",
         vodiaApiVersion: catalog.vodiaApiVersion,
         totalGetOperations: catalog.totalGetOperations,

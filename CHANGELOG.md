@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Update notice: the setup page menu shows the version, branch and build time with a reminder to refresh the connector after an update. `get_connector_info` returns the same (`builtAt`, `updateNotice`) so an AI can compare it with the build the app connected to.
+
 - New read-only tool `get_page_choices`: the real dropdown choices from the full PBX page scan (conference, park orbit, queue, hotel/PMS, SMS providers, buttons, audio, admin settings and more), by page and field. Saved in `generated/scanned-page-choices.json`.
 
 - The page scanner report has a "What the PBX needs" section: lists that came back empty (ring melodies, dial plans, DIDs, locations, queues...) with what to create so the next scan sees their choices. Also saved as `scan-needs.json`.

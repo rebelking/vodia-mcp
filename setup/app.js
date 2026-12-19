@@ -301,7 +301,7 @@ function setupPage(state, link) {
   const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
   const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, name));
   const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
-  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, h("p", { className: "muted", style: "font-size:12px;margin:14px 0 0" }, "Version " + (state.version || "") + (state.build ? " \u00b7 " + state.build : ""))), h("div", { className: "pane" }, current[2]())));
+  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, h("p", { className: "muted", style: "font-size:12px;margin:14px 0 0" }, "Version " + (state.version || "") + (state.build ? " \u00b7 " + state.build : "")), h("p", { className: "muted", style: "font-size:12px;margin:6px 0 0" }, "Just updated this server? Refresh the connector in your AI app, or start a new chat, so it sees the new tools.")), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
 }
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
