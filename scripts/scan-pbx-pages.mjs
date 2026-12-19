@@ -4,6 +4,7 @@
 //   node scripts/scan-pbx-pages.mjs --url https://pbx.example.com --user admin --pass-env VODIA_PASS
 //   node scripts/scan-pbx-pages.mjs --url ... --user ... --pass-env VODIA_PASS --pages ext.htm,attendant.htm
 //   node scripts/scan-pbx-pages.mjs --url ... --user ... --pass-env VODIA_PASS --discover
+//   (with no --pages it reads every known edit page: extensions, attendants, ring groups, queues, conferences, trunks, tenant and system settings...)
 //   node scripts/scan-pbx-pages.mjs --file saved-page.html        (a page saved from the browser; no login)
 //
 // Writes scan-report.json and scan-report.md in the current folder (or --out DIR).
@@ -34,8 +35,11 @@ export function parsePage(html) {
     if (!id || seen.has(id) || ["submit", "button", "hidden", "file", "search"].includes(type)) continue;
     seen.add(id); others.push({ id, type });
   }
+  const labels = {};
+  for (const m of html.matchAll(/<label\b([^>]*)>([\s\S]*?)<\/label>/gi)) { const f = attr(m[1], "for"); const t = decode(m[2].replace(/<[^>]*>/g, "")); if (f && t && !labels[f]) labels[f] = t; }
+  for (const x of [...selects, ...others]) if (labels[x.id]) x.label = labels[x.id];
   const links = [...new Set([...html.matchAll(/(?:href|src)\s*=\s*"([^"#?]*\.htm)(?:[?#][^"]*)?"/gi)].map((m) => m[1]))];
-  return { selects, others, links };
+  return { selects, others, links, labels };
 }
 
 async function knownNames() {
@@ -49,12 +53,14 @@ async function knownNames() {
 }
 
 async function getPage(base, page, auth) {
-  const res = await fetch(`${base}/tenant/${page}`, { headers: { Accept: "text/html", Authorization: auth, "User-Agent": "vodia-mcp-scan" }, signal: AbortSignal.timeout(30_000), redirect: "manual" });
+  const res = await fetch(`${base}/${page.includes("/") ? page : `tenant/${page}`}`, { headers: { Accept: "text/html", Authorization: auth, "User-Agent": "vodia-mcp-scan" }, signal: AbortSignal.timeout(30_000), redirect: "manual" });
   if (res.status >= 300) throw new Error(`HTTP ${res.status}${res.status < 400 ? "" : ""} (the PBX wanted a browser sign-in for ${page})`);
   return await res.text();
 }
 
-const DEFAULT_PAGES = ["ext.htm", "attendant.htm", "hunt.htm", "acd.htm", "conf.htm", "orbit.htm", "hoot.htm", "ivrnode.htm", "srvflag.htm", "callingcard.htm", "dialplan.htm", "tenant_settings.htm", "trunk.htm"];
+// Real edit pages seen on PBX 70.10. They are templates: the same page serves every account, so no example account is needed.
+const EDIT_PAGES = ["tenant/ext.htm", "tenant/exta.htm", "tenant/extb.htm", "tenant/exte.htm", "tenant/att.htm", "tenant/hunt.htm", "tenant/acd.htm", "tenant/acd2.htm", "tenant/acd3.htm", "tenant/acd4.htm", "tenant/acd6.htm", "tenant/acd7.htm", "tenant/acd8.htm", "tenant/acd9.htm", "tenant/conf.htm", "tenant/orbit.htm", "tenant/srvflag.htm", "tenant/callcard.htm", "tenant/colines.htm", "tenant/ivrnode.htm", "tenant/ivrnode2.htm", "tenant/ptt.htm", "tenant/dialplan_edit.htm", "tenant/did.htm", "tenant/settings.htm", "tenant/sms.htm", "tenant/pms.htm", "tenant/mailbox.htm", "tenant/moh.htm", "tenant/audiofiles.htm", "tenant/buttons.htm", "tenant/feature_codes.htm", "tenant/locations.htm", "tenant/macs.htm", "tenant/teams.htm", "tenant/crm.htm", "tenant/msgs.htm", "tenant/logo.htm", "tenant/texts.htm", "tenant/usr_control.htm", "tenant/usr_texts.htm", "tenant/ext_user_portal.htm", "admin/settings.htm", "admin/sipsettings.htm", "admin/rtpsettings.htm", "admin/security.htm", "admin/email.htm", "admin/pnp_settings.htm", "admin/recording.htm", "admin/ports.htm", "admin/dns.htm", "admin/failover.htm", "admin/cluster.htm", "admin/certificate.htm", "admin/license.htm"];
+const DEFAULT_PAGES = EDIT_PAGES;
 
 async function main() {
   const out = resolve(arg("out", "."));
@@ -85,7 +91,10 @@ async function main() {
       otherFields: p.others.map((f) => ({ ...f, knownField: known.has(f.id) })),
     });
   }
+  const merged = {};
+  for (const r of reports) for (const f of [...(r.dropdowns || []), ...(r.otherFields || [])]) { (merged[f.id] ||= { pages: [] }).pages.push(r.page); if (f.choices) merged[f.id].choices = f.choices; if (f.label) merged[f.id].label = f.label; if (f.type) merged[f.id].type = f.type; }
   mkdirSync(out, { recursive: true });
+  writeFileSync(resolve(out, "scan-fields.json"), JSON.stringify(merged, null, 2));
   writeFileSync(resolve(out, "scan-report.json"), JSON.stringify(reports, null, 2));
   const md = ["# PBX page scan", ""];
   for (const r of reports) {
@@ -102,6 +111,6 @@ async function main() {
   }
   writeFileSync(resolve(out, "scan-report.md"), md.join("\n"));
   console.log(md.join("\n"));
-  console.log(`\nSaved ${resolve(out, "scan-report.md")} and scan-report.json`);
+  console.log(`\nSaved ${resolve(out, "scan-report.md")}, scan-report.json and scan-fields.json (every field once, with its page, label and choices)`);
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

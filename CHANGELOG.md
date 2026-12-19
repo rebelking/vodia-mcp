@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Page scanner reads every known PBX edit page by default (extensions, attendants, ring groups, queues, conferences, orbits, service flags, dial plans, DIDs, SMS, hotel, tenant and system settings), keeps each field's label, and writes one merged `scan-fields.json`.
+
 - Tenant settings dropdowns read from the PBX 70.10 page: caller-ID policy, anonymous callers, display format, contact format, redirect destinations, call report format, transcription provider, cell night times. All fixed dropdowns found on 40 PBX pages are saved in `generated/page-dropdowns.json` for reference.
 - `scripts/scan-pbx-pages.mjs`: reads the PBX's own web pages (read-only, GET only) and lists every dropdown with its choices and every field, marking what the MCP does not know yet. Replaces sending HAR files. Writes scan-report.md and scan-report.json.
 

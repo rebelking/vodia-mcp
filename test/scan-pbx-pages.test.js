@@ -13,3 +13,9 @@ test("the page scanner reads the PBX's own dropdown tag, plain selects and other
   assert.deepEqual(p.others, [{ id: "ename", type: "text" }]);
   assert.deepEqual(p.links, ["../tenant/acd.htm"]);
 });
+
+test("the scanner reads field labels", () => {
+  const p = parsePage(`<label for="euse" class="x">Extension feature set</label><pbx-select id="euse"><option value="a">A</option></pbx-select><label for="ename">Name <b>*</b></label><input id="ename">`);
+  assert.equal(p.selects[0].label, "Extension feature set");
+  assert.equal(p.others[0].label, "Name *");
+});
