@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- Page scanner second pass (`--deep`): follows every link to more pages (up to 250), finds the lists a page fills in after it opens (ring melodies, dial plans, locations...) and reads them with GET only, skips anything that looks like a secret, lists every page it could not open, and writes `scan-live-lists.json`. The report gets a "Second pass" section.
+
 - Update card page renamed to v2 so AI apps drop their saved copy of the old page.
 - Update card: the "connected with" row is hidden when empty, and the refresh note shows only on the amber card.
 - Real update card in chats (MCP app): `get_connector_info` now opens a drawn card with a banner, version, branch and build time. Green "Server was updated today", plain "Server is running" after a day, amber "Refresh your connector" when `connected_build` shows the app is behind. Built with `node scripts/build-update-card.mjs`.
