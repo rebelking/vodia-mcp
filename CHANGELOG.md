@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- `scripts/scan-pbx-pages.mjs`: reads the PBX's own web pages (read-only, GET only) and lists every dropdown with its choices and every field, marking what the MCP does not know yet. Replaces sending HAR files. Writes scan-report.md and scan-report.json.
+
 - Extension dropdowns the PBX page has but the MCP did not know: feature set (`euse`: app only, classroom, hotel room, mailbox only, cell phone, residential, call queue agent, hot desk), room label (`room_name`), number of queues (`num_acds`), wallboard page (`page`) and caller-ID style (`from_header`). `get_field_choices` and `choose_setting` list the real choices, and `plan_update_account` and `plan_account_batch` take the name as shown on the PBX page and refuse anything not on the list. Taken from a PBX 70.10 extension page.
 
 ## Which build is running (test branch)
