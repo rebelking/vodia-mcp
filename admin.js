@@ -841,6 +841,9 @@ function normalizeAccountBatchOperations(operations) {
     if (action === 'create') {
       const type = String(item.type || "").trim();
       const accounts = String(item.accounts || "").trim();
+      // A create only makes the account. Settings sent with it used to be dropped without a word.
+      const extraKeys = Object.keys(item).filter((key) => !["action", "type", "accounts"].includes(key));
+      if (extraKeys.length) throw new Error(`operations[${index}] is a create, and a create cannot carry settings (${extraKeys.join(", ")}). Add a separate update operation for the same account after it, with the names, PINs and other settings in "changes".`);
       if (!type || !/^[A-Za-z0-9_.-]+$/.test(type)) throw new Error(`operations[${index}].type is invalid.`);
       if (!accounts || !/^[A-Za-z0-9*#._/,-]+$/.test(accounts)) throw new Error(`operations[${index}].accounts contains unsupported characters.`);
       // The PBX makes one account per request and takes the text as the name, so each number is its own create.
@@ -1225,18 +1228,22 @@ function singleChangeReceipt({ plan, change_id, verification, fieldCheck, operat
   return { title, tenant: plan.tenant, changeId: change_id, reason: plan.reason, rows };
 }
 
+// Settings the PBX takes but never shows again, plus anything named like a credential.
+const isSecretSetting = (field) => WRITE_ONLY_FIELDS.has(String(field)) || SECRET_FIELD.test(String(field)) || /^pin|_pin|pass|auth/i.test(String(field));
 function batchReceipt({ plan, results }) {
   const rows = results.map((row) => {
     const item = plan.operations[row.index] || {};
     const missing = row.verification?.missing?.length;
     const missed = row.verification?.fieldCheck?.notApplied?.length;
     const unchecked = row.success && (row.verification?.available === false || row.verification?.fieldCheck?.cannotCheck?.length);
-    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${value === "" ? "(empty)" : value}`).join(", ") : "created";
+    // Secrets (voicemail PINs, passwords, keys) are never shown, here or anywhere else in the answer.
+    const hidden = Object.keys(item.changes || {}).filter(isSecretSetting);
+    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : value}`).join(", ") : "created";
     return {
       label: `${item.action === "create" ? "Create" : "Update"} account ${row.target}`,
       after,
       status: !row.success || missing || missed ? "bad" : unchecked ? "unchecked" : "ok",
-      note: !row.success ? row.error : missing ? "It does not exist on the PBX afterwards." : missed ? `These did not take: ${row.verification.fieldCheck.notApplied.map((miss) => friendlyField(miss.field)).join(", ")}.` : undefined,
+      note: !row.success ? row.error : missing ? "It does not exist on the PBX afterwards." : missed ? `These did not take: ${row.verification.fieldCheck.notApplied.map((miss) => friendlyField(miss.field)).join(", ")}.` : hidden.length ? `Sent: ${hidden.map(friendlyField).join(", ")}. The PBX never shows these back, so they were submitted but cannot be verified.` : undefined,
     };
   });
   for (const item of plan.operations.slice(results.length)) rows.push({ label: `${item.action === "create" ? "Create" : "Update"} account ${item.action === "create" ? item.accounts : item.account}`, status: "skipped", note: "Not attempted: an earlier step failed." });

@@ -278,3 +278,28 @@ test("a new phone is added with prov_phones, read back, and a refusal by the PBX
   assert.equal(failed.bad, true);
   assert.match(failed.text, /FAILED|did not add/);
 });
+
+test("a batch never shows a voicemail PIN, sends the real one to the PBX, and says it cannot be verified", async () => {
+  const PIN = "482913";
+  // Setting a voicemail PIN is a sensitive change, so that switch has to be on first.
+  assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);
+  const planned = await rpc(admin, "tools/call", { name: "plan_account_batch", arguments: { domain: "one.example.com", reason: "pin test", operations: [{ action: "update", account: "7000", changes: { mb_pin: PIN, room: "14" } }] } });
+  assert.ok(!JSON.stringify(planned).includes(PIN), "the plan shows the PIN");
+  assert.ok(planned.structuredContent, JSON.stringify(planned).slice(0, 600));
+  const data = planned.structuredContent.data, change = { change_id: data.changeId, confirmation: data.requiredConfirmation };
+  const before = writes.length;
+  await call("apply_account_batch", change); await approve((await waiting()).at(-1));
+  const done = await rpc(admin, "tools/call", { name: "apply_account_batch", arguments: change });
+  assert.ok(!JSON.stringify(done).includes(PIN), "the apply answer shows the PIN");
+  assert.equal(writes.length, before + 1);
+  assert.equal(writes.at(-1).mb_pin, PIN);
+  assert.match(JSON.stringify(done), /submitted but cannot be verified/);
+  assert.match(JSON.stringify(done), /\(set, hidden\)/);
+});
+
+test("a create that carries settings is refused instead of dropping them", async () => {
+  const bad = await call("plan_account_batch", { domain: "one.example.com", reason: "create with settings", operations: [{ action: "create", type: "extensions", accounts: "7300", changes: { mb_pin: "1111" } }] });
+  assert.ok(bad.bad);
+  assert.match(bad.text, /create cannot carry settings/);
+  assert.match(bad.text, /separate update operation/);
+});

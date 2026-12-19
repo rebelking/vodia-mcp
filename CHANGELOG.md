@@ -5,6 +5,10 @@
 # Version history
 
 
+## Voicemail PINs no longer shown after a batch (test branch)
+- The receipt after `apply_account_batch` printed the real voicemail PIN (and any password, key or token) in the "After" column. Now every write-only or credential-like setting shows as "(set, hidden)" and the row says it was submitted but cannot be verified, because the PBX never shows it back. The real value is still sent to the PBX.
+- A batch "create" that carries settings (names, PINs) is now refused with a clear message to add a separate update operation. Before, the settings were dropped silently.
+
 ## History shows who (test branch)
 - Every change row now says "Approved by" (the person), "Asked by" (the AI app) and "Made on the PBX as" (the PBX login, such as mcp). Rows that had no name before get it from the matching approval. The duplicate "Vodia change applied" line is hidden when the page's own line is there.
 - The PBX user is recorded from now on, so changes made before this update will not show it.
