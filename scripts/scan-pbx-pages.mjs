@@ -62,18 +62,21 @@ async function getPage(base, page, auth) {
 const EDIT_PAGES = ["tenant/ext.htm", "tenant/exta.htm", "tenant/extb.htm", "tenant/exte.htm", "tenant/att.htm", "tenant/hunt.htm", "tenant/acd.htm", "tenant/acd2.htm", "tenant/acd3.htm", "tenant/acd4.htm", "tenant/acd6.htm", "tenant/acd7.htm", "tenant/acd8.htm", "tenant/acd9.htm", "tenant/conf.htm", "tenant/orbit.htm", "tenant/srvflag.htm", "tenant/callcard.htm", "tenant/colines.htm", "tenant/ivrnode.htm", "tenant/ivrnode2.htm", "tenant/ptt.htm", "tenant/dialplan_edit.htm", "tenant/did.htm", "tenant/settings.htm", "tenant/sms.htm", "tenant/pms.htm", "tenant/mailbox.htm", "tenant/moh.htm", "tenant/audiofiles.htm", "tenant/buttons.htm", "tenant/feature_codes.htm", "tenant/locations.htm", "tenant/macs.htm", "tenant/teams.htm", "tenant/crm.htm", "tenant/msgs.htm", "tenant/logo.htm", "tenant/texts.htm", "tenant/usr_control.htm", "tenant/usr_texts.htm", "tenant/ext_user_portal.htm", "admin/settings.htm", "admin/sipsettings.htm", "admin/rtpsettings.htm", "admin/security.htm", "admin/email.htm", "admin/pnp_settings.htm", "admin/recording.htm", "admin/ports.htm", "admin/dns.htm", "admin/failover.htm", "admin/cluster.htm", "admin/certificate.htm", "admin/license.htm"];
 const DEFAULT_PAGES = EDIT_PAGES;
 
-const CHROME = /^(tz$|lang_|translation|ai-chat|lookup-page|page-size|pagesize|inbound-page|outbound-page|dir|link-search|slideOver|filter)/i;
+const CHROME = /^(tz$|lang_|did-numbers|sms-numbers|actionSelect|keySelector|addKeySelector|editKeySelector|search-user|add-trunk|add-user|mac$|vendor|model|teams-user-select|edit-|new-|translation|ai-chat|lookup-page|page-size|pagesize|inbound-page|outbound-page|dir|link-search|slideOver|filter)/i;
 // Dropdowns that come back empty only because the tenant has nothing to put in them yet.
 // Tells a person what to create so the next scan can see the choices.
 const NEEDS = {
-  melody: "an uploaded ring melody (Audio files page)", melodyt: "an uploaded ring melody (Audio files page)", melodyh: "an uploaded ring melody (Audio files page)",
-  rf: "an uploaded ringback file (Audio files page)", rb: "an uploaded ringback file (Audio files page)", rbb: "an uploaded ringback file (Audio files page)",
-  dp: "at least one dial plan", dial_plan: "at least one dial plan", default_dialplan: "at least one dial plan", roomdp: "at least one dial plan", roomdp0: "at least one dial plan", roomdp1: "at least one dial plan", dialplan: "at least one dial plan",
+  melody: "an uploaded ring melody (Audio files page, not a ringback)", melodyt: "an uploaded ring melody (Audio files page, not a ringback)", melodyh: "an uploaded ring melody (Audio files page, not a ringback)",
+  rf: "an uploaded ringback file (Audio files page, type Ringback)", rb: "an uploaded ringback file (Audio files page, type Ringback)", rbb: "an uploaded ringback file (Audio files page, type Ringback)",
+  dp: "at least one dial plan", dial_plan: "at least one dial plan", default_dialplan: "at least one dial plan", callback_dialplan: "at least one dial plan", roomdp: "at least one dial plan", roomdp0: "at least one dial plan", roomdp1: "at least one dial plan", dialplan: "at least one dial plan",
   location: "at least one location", default_location: "at least one location",
   moh: "an uploaded music-on-hold set", wakeup_acd: "at least one call queue (ACD)",
-  "did-numbers": "at least one DID number", dids: "at least one DID number", "sms-numbers": "at least one SMS number",
-  selected_account: "at least one extension or other account", copyTenant: "a second tenant to copy to", vendor: "a SIP trunk template (read from the PBX when the page opens)",
-  epage: "an uploaded page-announcement file", efile: "an uploaded announcement file", locale_tones: "an extra tone scheme (only the default exists)", dndflag: "a service flag",
+  flag0: "at least one service flag", flag1: "at least one service flag", flag2: "at least one service flag", flag3: "at least one service flag", flag4: "at least one service flag", flag5: "at least one service flag", flag6: "at least one service flag", flag7: "at least one service flag", flag8: "at least one service flag", flag9: "at least one service flag", ctrlflag: "at least one service flag", callback_flag: "at least one service flag", dndflag: "at least one service flag", "flag-category": "at least one service flag",
+  trunk: "at least one SIP trunk", account: "at least one extension or other account", page: "at least one paging group", epage: "at least one paging group",
+  audio1: "an uploaded general audio file (Audio files page)", audio2: "an uploaded general audio file (Audio files page)", start_page_audio: "an uploaded general audio file (Audio files page)", end_page_audio: "an uploaded general audio file (Audio files page)", efile: "an uploaded general audio file (Audio files page)",
+  first_lang: "an extra IVR language installed on the system", second_lang: "an extra IVR language installed on the system", language: "an extra IVR language installed on the system",
+  default_wuc: "a call queue wrap-up category (queue Categories page)", parm1: "a call queue wrap-up category (queue Categories page)", parm2: "a call queue wrap-up category (queue Categories page)", parm3: "a call queue wrap-up category (queue Categories page)", parm4: "a call queue wrap-up category (queue Categories page)", parm5: "a call queue wrap-up category (queue Categories page)",
+  copyTenant: "a second tenant to copy to", locale_tones: "an extra tone scheme (only the default exists)",
 };
 
 async function main() {
@@ -112,7 +115,7 @@ async function main() {
   const needs = [];
   for (const r of reports) {
     if (r.error) { needs.push({ page: r.page, field: "(whole page)", needs: `a way to read it: ${r.error}. Check the login can open this page, or save the page from the browser and run with --file` }); continue; }
-    for (const d of r.dropdowns) if ((d.filledLater || (d.choices.length === 1 && d.choices[0].value === "")) && !CHROME.test(d.id)) needs.push({ page: r.page, field: d.id, label: d.label, needs: NEEDS[d.id] || "at least one item for this list. Create one in the tenant, or tell me what fills it" });
+    for (const d of r.dropdowns) if ((d.filledLater || (d.choices.length === 1 && d.choices[0].value === "")) && !CHROME.test(d.id)) needs.push({ page: r.page, field: d.id, label: d.label, needs: NEEDS[d.id] || "something to fill this list. I could not tell what: tell me, or make one on the PBX and scan again" });
   }
   const grouped = new Map();
   for (const n of needs) { const k = `${n.field}|${n.needs}`; if (!grouped.has(k)) grouped.set(k, { ...n, pages: [] }); grouped.get(k).pages.push(n.page); }
@@ -121,8 +124,12 @@ async function main() {
   writeFileSync(resolve(out, "scan-needs.json"), JSON.stringify(needs, null, 2));
   const md = ["# PBX page scan", ""];
   if (uniqueNeeds.length) {
-    md.push("## What the PBX needs before I can see every choice", "", "These lists were empty or could not be read. Create the items below on the PBX, then scan again.", "");
-    for (const n of uniqueNeeds) md.push(`- **${n.field}**${n.label ? ` (${n.label})` : ""} on ${n.pages.join(", ")}: needs ${n.needs}`);
+    md.push("## What to create on the PBX, then scan again", "", "These lists were empty. Create each thing once, and every list below it fills in on the next scan.", "");
+    const byThing = new Map();
+    for (const n of uniqueNeeds) { if (!byThing.has(n.needs)) byThing.set(n.needs, []); byThing.get(n.needs).push(n); }
+    for (const [thing, list] of byThing) {
+      md.push(`- **${thing}**: fills ${list.map((n) => n.label ? `${n.field} (${n.label})` : n.field).join(", ")}`);
+    }
     md.push("");
   } else md.push("Every list had its choices. Nothing more is needed.", "");
   for (const r of reports) {

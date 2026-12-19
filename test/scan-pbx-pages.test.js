@@ -30,5 +30,5 @@ test("the report names what an empty list needs", async () => {
   const needs = JSON.parse(readFileSync(`${dir}/scan-needs.json`, "utf8"));
   assert.deepEqual(needs.map((n) => n.field), ["melody"]);
   assert.match(needs[0].needs, /ring melody/);
-  assert.match(readFileSync(`${dir}/scan-report.md`, "utf8"), /What the PBX needs/);
+  assert.match(readFileSync(`${dir}/scan-report.md`, "utf8"), /What to create on the PBX/);
 });
