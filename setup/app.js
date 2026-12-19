@@ -328,7 +328,10 @@ function feedbackCard() {
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
 function updatesCard() {
   const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Checking GitHub\u2026"));
-  let timer, waiting = null, showAll = false;
+  let timer, waiting = null, showAll = false, tabSpinning = false;
+  // While an install runs, the tab icon keeps turning and a big ring turns on the page.
+  const spinTab = (on) => { if (on === tabSpinning) return; tabSpinning = on; on ? window.VodiaSpin?.start() : window.VodiaSpin?.stop(); };
+  const installing = (text) => h("div", { className: "msg note installing" }, h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin big", "aria-hidden": "true" }), h("span", {}, text));
   const stop = () => clearTimeout(timer);
   const again = (ms) => { stop(); timer = setTimeout(load, ms); };
   async function load() {
@@ -337,7 +340,7 @@ function updatesCard() {
     try { data = await api("/updates"); }
     catch (error) {
       // While the new version starts, the server does not answer for a few seconds.
-      if (waiting) { body.replaceChildren(note("note", `Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
+      if (waiting) { spinTab(true); body.replaceChildren(installing(`Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
       return body.replaceChildren(note("bad", error.message));
     }
     const [running = "unknown", when = "", commit = ""] = (data.build || "").split(" ");
@@ -352,7 +355,7 @@ function updatesCard() {
     if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
     if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
       `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
-    if (busy) parts.push(note("note", `Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
+    if (busy) parts.push(installing(`Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
     if (data.log && (busy || data.last?.state === "failed")) parts.push(h("details", { open: data.last?.state === "failed" }, h("summary", {}, "What the installer is doing"), h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto" }, data.log)));
     if (data.problem) parts.push(note("bad", data.problem));
     if (data.branches.length) {
@@ -374,15 +377,16 @@ function updatesCard() {
         const ref = pick.value;
         if (!confirm(`Install ${ref} on this server? It restarts for a few seconds. Accounts, settings and the PBX login are kept, and if the install fails the previous version keeps running.`)) return;
         await sure("/updates", { ref });
-        waiting = ref; again(1500);
+        waiting = ref; spinTab(true); body.replaceChildren(installing(`Starting the install of ${ref}\u2026`)); again(1500);
       }));
       const back = running !== "main" && h("button", { type: "button", disabled: busy || !data.helper }, "Go back to main");
       if (back) back.addEventListener("click", () => { pick.value = "main"; go.click(); });
       parts.push(h("div", { className: "row" }, pick, go, back), more, compare);
     }
     body.replaceChildren(...parts);
-    if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; return again(3000); }
+    if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; spinTab(true); return again(3000); }
     if (waiting && data.last?.state !== "running") { waiting = null; }
+    spinTab(false);
   }
   // Wait until the card is on the page: the check above stops polling once it is gone.
   setTimeout(load, 0);
