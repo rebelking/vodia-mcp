@@ -63,3 +63,10 @@ nav.side{flex:0 0 250px;position:sticky;top:20px;display:flex;flex-direction:col
 /* A small checkbox with its words beside it, not a full-width box. */
 label.check { display: inline-flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
 label.check input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: #d71920; }
+.installing { display: flex; align-items: center; gap: 14px; }
+.spin.big { width: 34px; height: 34px; margin: 0; flex: none; }
+.side-link { gap: 12px; }
+.side-icon { display: inline-flex; flex: none; color: var(--muted); }
+.side-link[aria-current=page] .side-icon, .side-link:hover .side-icon { color: #d71920; }
+.version-chip { align-self: center; margin-left: 4px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+@media (max-width: 600px) { .version-chip { display: none; } }

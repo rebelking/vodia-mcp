@@ -306,9 +306,12 @@ function setupPage(state, link) {
   const wanted = link ? "people" : location.hash.slice(1);
   const current = pages.find(([id]) => id === wanted) || pages[0];
   const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
-  const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, name));
-  const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
-  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, h("p", { className: "muted", style: "font-size:12px;margin:14px 0 0;background:var(--bg);border-radius:8px;padding:6px 10px;width:fit-content" }, "Version " + (state.version || "") + (state.build ? " \u00b7 " + state.build : ""))), h("div", { className: "pane" }, current[2]())));
+  const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, icon(id), h("span", {}, name)));
+  const outside = [["/pcap", "Call captures", "captures"]].map(([href, name, pic]) => h("a", { href, className: "side-link" }, icon(pic), h("span", {}, name + " \u2197")));
+  // The version sits at the top, next to the name.
+  document.getElementById("version-chip")?.remove();
+  document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: state.build ? "Installed " + state.build.split(" ")[1] : "" }, "v" + (state.version || "") + ((state.build || "").split(" ")[0] ? " \u00b7 " + state.build.split(" ")[0] : "")));
+  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
 }
 // Feature requests and bug reports go by email to the people who build Vodia MCP.
@@ -328,7 +331,10 @@ function feedbackCard() {
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
 function updatesCard() {
   const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Checking GitHub\u2026"));
-  let timer, waiting = null, showAll = false;
+  let timer, waiting = null, showAll = false, tabSpinning = false;
+  // While an install runs, the tab icon keeps turning and a big ring turns on the page.
+  const spinTab = (on) => { if (on === tabSpinning) return; tabSpinning = on; on ? window.VodiaSpin?.start() : window.VodiaSpin?.stop(); };
+  const installing = (text) => h("div", { className: "msg note installing" }, h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin big", "aria-hidden": "true" }), h("span", {}, text));
   const stop = () => clearTimeout(timer);
   const again = (ms) => { stop(); timer = setTimeout(load, ms); };
   async function load() {
@@ -337,7 +343,7 @@ function updatesCard() {
     try { data = await api("/updates"); }
     catch (error) {
       // While the new version starts, the server does not answer for a few seconds.
-      if (waiting) { body.replaceChildren(note("note", `Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
+      if (waiting) { spinTab(true); body.replaceChildren(installing(`Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
       return body.replaceChildren(note("bad", error.message));
     }
     const [running = "unknown", when = "", commit = ""] = (data.build || "").split(" ");
@@ -352,7 +358,7 @@ function updatesCard() {
     if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
     if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
       `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
-    if (busy) parts.push(note("note", `Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
+    if (busy) parts.push(installing(`Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
     if (data.log && (busy || data.last?.state === "failed")) parts.push(h("details", { open: data.last?.state === "failed" }, h("summary", {}, "What the installer is doing"), h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto" }, data.log)));
     if (data.problem) parts.push(note("bad", data.problem));
     if (data.branches.length) {
@@ -374,20 +380,36 @@ function updatesCard() {
         const ref = pick.value;
         if (!confirm(`Install ${ref} on this server? It restarts for a few seconds. Accounts, settings and the PBX login are kept, and if the install fails the previous version keeps running.`)) return;
         await sure("/updates", { ref });
-        waiting = ref; again(1500);
+        waiting = ref; spinTab(true); body.replaceChildren(installing(`Starting the install of ${ref}\u2026`)); again(1500);
       }));
       const back = running !== "main" && h("button", { type: "button", disabled: busy || !data.helper }, "Go back to main");
       if (back) back.addEventListener("click", () => { pick.value = "main"; go.click(); });
       parts.push(h("div", { className: "row" }, pick, go, back), more, compare);
     }
     body.replaceChildren(...parts);
-    if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; return again(3000); }
+    if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; spinTab(true); return again(3000); }
     if (waiting && data.last?.state !== "running") { waiting = null; }
+    spinTab(false);
   }
   // Wait until the card is on the page: the check above stops polling once it is gone.
   setTimeout(load, 0);
   return section("\u21e7", "", "Updates", "Try a branch from GitHub on this server, then go back to main when you\u2019re done. Only administrators can do this, and it asks for your passkey or password.", null, body, spot);
 }
+// Line icons for the left menu. Fixed strings written here, never page data.
+const ICONS = {
+  pbx: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h3"/><circle cx="16" cy="16" r="1.2"/>',
+  apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
+  changes: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14.5c2.2.3 3.6 2 4 4.5"/>',
+  connections: '<path d="M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.5-1.5A4.5 4.5 0 0 1 17.5 18z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/>',
+  updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
+  signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
+  captures: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
+};
+const icon = (name) => { const box = h("span", { className: "side-icon", "aria-hidden": "true" }); box.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`; return box; };
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
 function historyCard() {
   const groups = [["changes", "Changes made"], ["approvals", "Approvals"], ["plans", "Planned"], ["setup", "Settings and people"]];
