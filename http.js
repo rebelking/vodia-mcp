@@ -23,7 +23,7 @@ import {
   getRuntimeInfo,
 } from "./index.js";
 import { apiCatalog, retrieveCallPcap, tenantAllowed } from "./admin.js";
-import { CONNECTOR_VERSION } from "./version.js";
+import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { installSetup } from "./setup-v1.js";
 import {
   AuthService,
@@ -178,7 +178,7 @@ if (authService) {
 }
 
 app.get("/health", (_req, res) => {
-  res.json({ ok: true, service: "vodia-mcp", version: CONNECTOR_VERSION, mode: adminMcpTokens.length ? (approverMcpTokens.length ? "read-only+policy-controlled-full-admin+supervised-learning" : "read-only+policy-controlled-full-admin") : "strict-read-only", oauthEnabled: Boolean(authService) });
+  res.json({ ok: true, service: "vodia-mcp", version: CONNECTOR_VERSION, build: BUILD, mode: adminMcpTokens.length ? (approverMcpTokens.length ? "read-only+policy-controlled-full-admin+supervised-learning" : "read-only+policy-controlled-full-admin") : "strict-read-only", oauthEnabled: Boolean(authService) });
 });
 
 app.use("/admin", express.static(resolve(projectRoot, "public"), {

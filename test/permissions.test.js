@@ -487,3 +487,12 @@ test("history rows say who approved, who asked and which PBX user made the chang
   assert.ok(rows[0].approvedBy);
   assert.equal((await web("/history?group=changes&days=1&find=mcp")).items.length >= 1, true);
 });
+
+test("the setup page and /health say which build is running", async () => {
+  const me = await web("/state");
+  assert.match(me.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(typeof me.build, "string");
+  const health = await (await fetch(base + "/health")).json();
+  assert.equal(health.version, me.version);
+  assert.equal(typeof health.build, "string");
+});

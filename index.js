@@ -34,7 +34,7 @@ import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools 
 import { resolveCallRecordId } from "./calls.js";
 import { redactSensitive } from "./redact.js";
 import { gateTools, keepPlans, requireApproved } from "./approvals.js";
-import { CONNECTOR_VERSION } from "./version.js";
+import { BUILD_REF, CONNECTOR_VERSION } from "./version.js";
 import {
   getAwsChimeConfig,
   getAwsChimeVoiceConnector,
@@ -2183,7 +2183,7 @@ const scopedSuccess = (data, meta, message) => {
 };
 // v0.14.9.15 UI-first tenant plan presentation
 const server = new McpServer(
-  { name: approvalMode ? "vodia-pbx-learning-approver" : adminMode ? "vodia-pbx-admin" : "vodia-pbx-readonly", version: CONNECTOR_VERSION },
+  { name: approvalMode ? "vodia-pbx-learning-approver" : adminMode ? "vodia-pbx-admin" : "vodia-pbx-readonly", version: BUILD_REF ? `${CONNECTOR_VERSION}+${BUILD_REF}` : CONNECTOR_VERSION },
   {
     instructions: (approvalMode
       ? "This separate endpoint reviews and approves supervised MCP learning proposals. Approval never executes a PBX request. Inspect all evidence and the redacted request template before using the exact approval confirmation. "
@@ -6281,6 +6281,7 @@ server.registerTool(
     return scopedSuccess(
       {
         connectorVersion: CONNECTOR_VERSION,
+        build: BUILD_REF || null,
         mode: approvalMode ? "learning-approval-only" : adminMode ? "policy-controlled-full-admin" : "strict-read-only",
         vodiaApiVersion: catalog.vodiaApiVersion,
         totalGetOperations: catalog.totalGetOperations,

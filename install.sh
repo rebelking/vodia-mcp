@@ -183,8 +183,10 @@ get_code() {
   if (( UPDATE )); then
     for f in control-center-api-v1.js control-center-v2; do [[ ! -e "$APP/$f" || -e "$NEW/$f" ]] || cp -a "$APP/$f" "$NEW/$f"; done
   fi
+  # So a person can tell which branch is running (the version number alone stays the same between test branches).
+  printf '%s %s\n' "$(printf '%s' "${SOURCE:+local}${SOURCE:-$REF}" | tr -c 'A-Za-z0-9._-' '_')" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$NEW/build.txt"
   chown -R root:root "$NEW"; chmod -R u=rwX,go=rX "$NEW"
-  ok "version $VERSION"
+  ok "version $VERSION ($(cut -d' ' -f1 "$NEW/build.txt"))"
 }
 
 write_settings() {

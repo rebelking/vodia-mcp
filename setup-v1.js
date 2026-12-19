@@ -8,6 +8,7 @@ import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { renderEmail } from "./email-html-v1.js";
+import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -103,7 +104,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (old) db.prepare("DELETE FROM browser_sessions WHERE session_hash=?").run(old.session_hash);
     return auth.createSession(res, userId);
   }
-  const me = (user, csrf) => ({ csrf, email: user.email, name: user.display_name, admin: user.role === "admin", connectorUrl: `${base}/mcp`, apps: appsOf(user.id), signIn: extra.own(user.id) });
+  const me = (user, csrf) => ({ csrf, email: user.email, name: user.display_name, admin: user.role === "admin", connectorUrl: `${base}/mcp`, version: CONNECTOR_VERSION, build: BUILD, apps: appsOf(user.id), signIn: extra.own(user.id) });
   // Which AI apps this person has connected, worked out from where each one signs in.
   const appsOf = (id) => {
     const rows = db.prepare("SELECT DISTINCT c.metadata_json AS data FROM tokens t JOIN oauth_clients c ON c.client_id=t.client_id WHERE t.user_id=? AND t.token_type='refresh' AND t.revoked_at IS NULL AND t.expires_at>?").all(id, now());

@@ -5,6 +5,10 @@
 # Version history
 
 
+## Which build is running (test branch)
+- The installer now records the branch it installed (`build.txt`). It shows in the update output ("version 1.1.0 (batch-pin-redaction)"), at the bottom of the setup menu, in `/health`, and in the MCP server version that AI apps see (for example `1.1.0+batch-pin-redaction`). The version number alone stayed the same between test branches, so you could not tell whether ChatGPT was on the new one.
+- A "tools changed" notice is not added: the server answers each request on its own, so it has no open connection to push a notice through.
+
 ## Voicemail PINs no longer shown after a batch (test branch)
 - The receipt after `apply_account_batch` printed the real voicemail PIN (and any password, key or token) in the "After" column. Now every write-only or credential-like setting shows as "(set, hidden)" and the row says it was submitted but cannot be verified, because the PBX never shows it back. The real value is still sent to the PBX.
 - A batch "create" that carries settings (names, PINs) is now refused with a clear message to add a separate update operation. Before, the settings were dropped silently.
