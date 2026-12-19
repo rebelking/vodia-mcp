@@ -6263,7 +6263,7 @@ server.registerTool(
   }
 );
 
-const UPDATE_CARD_URI = "ui://vodia/update-card/v1/mcp-app.html";
+const UPDATE_CARD_URI = "ui://vodia/update-card/v2/mcp-app.html";
 server.registerResource("Vodia update card", UPDATE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => {
   const { readFile } = await import("node:fs/promises");
   return { contents: [{ uri: UPDATE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: await readFile(resolve(projectRoot, "ui/update-card-app.html"), "utf8") }] };

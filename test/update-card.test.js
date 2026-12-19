@@ -63,7 +63,7 @@ test("the card is a real app: the tool points at it and the page is served", asy
   const client = await start("app", `update-notice ${new Date().toISOString().slice(0, 16)}Z`);
   const tool = (await client.listTools()).tools.find((t) => t.name === "get_connector_info");
   const uri = tool._meta?.ui?.resourceUri;
-  assert.equal(uri, "ui://vodia/update-card/v1/mcp-app.html");
+  assert.equal(uri, "ui://vodia/update-card/v2/mcp-app.html");
   const page = (await client.readResource({ uri })).contents[0];
   assert.equal(page.mimeType, "text/html;profile=mcp-app");
   assert.match(page.text, /\[hidden\]\{display:none/);
