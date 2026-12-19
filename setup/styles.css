@@ -59,3 +59,7 @@ nav.side{flex:0 0 250px;position:sticky;top:20px;display:flex;flex-direction:col
 .spin { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 0.45em; animation: spin 0.9s steps(8) infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* A small checkbox with its words beside it, not a full-width box. */
+label.check { display: inline-flex; align-items: center; gap: 8px; width: fit-content; cursor: pointer; }
+label.check input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: #d71920; }

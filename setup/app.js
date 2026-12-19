@@ -363,7 +363,7 @@ function updatesCard() {
       const fill = () => { const keep = pick.value || running; pick.replaceChildren(...data.branches.filter((b) => showAll || short.has(b.name)).map((b) => h("option", { value: b.name, selected: b.name === keep }, label(b)))); };
       fill();
       setTimeout(() => install(), 0);
-      const more = data.branches.length > data.branches.filter((b) => short.has(b.name)).length && h("label", { className: "muted", style: "font-size:13px" },
+      const more = data.branches.length > data.branches.filter((b) => short.has(b.name)).length && h("label", { className: "muted check", style: "font-size:14px" },
         h("input", { type: "checkbox", checked: showAll, onchange: (event) => { showAll = event.target.checked; fill(); pick.dispatchEvent(new Event("change")); } }), " Show all branches");
       const compare = h("a", { href: `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`, target: "_blank", rel: "noopener" }, "See what\u2019s different \u2197");
       pick.addEventListener("change", () => { compare.href = `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`; });
