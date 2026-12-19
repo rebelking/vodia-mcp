@@ -563,7 +563,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
   app.use(["/setup", "/join", "/approve", "/pcap", "/setup-assets"], (_req, res, next) => {
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; manifest-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cache-Control", "no-cache");
     next();
