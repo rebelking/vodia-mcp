@@ -9,6 +9,7 @@ import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
+import { createUpdates, UPDATE_REPO } from "./updates-v1.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -64,6 +65,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Alert emails ride on the same audit lines the approval desk already writes.
   const mail = createEmailAlerts({ db, dbPath: auth.config.dbPath, audit, publicBase: base, whoIs });
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); };
+  const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
 
@@ -529,6 +531,20 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (password.length < 12) throw new Problem(422, "Use at least 12 characters.");
     const user = acceptLink(req.body?.token, password);
     return askForCode(user);
+  });
+  // Updates: which branches are on GitHub, which one is running, and installing one.
+  route("get", "/updates", "admin", async () => {
+    let branches = [], problem = "";
+    try { branches = await updates.branches(); } catch (error) { problem = error.message; }
+    return { repo: UPDATE_REPO, version: CONNECTOR_VERSION, build: BUILD, branches, problem, ...updates.status() };
+  });
+  route("post", "/updates", "admin", async (req, _res, who) => {
+    const ref = String(req.body?.ref || "").trim();
+    extra.prove(req, who, `update:${ref}`);
+    try { await updates.request(ref, who.user.email); }
+    catch (error) { throw new Problem(error.status || 502, error.message); }
+    log("setup_update_requested", who, { ref });
+    return { ok: true, ref };
   });
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 

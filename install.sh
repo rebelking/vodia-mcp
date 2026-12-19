@@ -230,6 +230,7 @@ swap_code() {
   mv "$NEW" "$APP"
   install -o root -g root -m 0755 "$APP/bin/vodia-mcp" /usr/local/bin/vodia-mcp
   install -o root -g root -m 0755 "$APP/bin/vodia-mcp-auth" /usr/local/bin/vodia-mcp-auth
+  install -o root -g root -m 0755 "$APP/bin/vodia-mcp-update" /usr/local/bin/vodia-mcp-update
 }
 backup_data() {
   local to; to="/var/backups/vodia-mcp/$(date -u +%Y%m%d-%H%M%S)"; install -d -m 0700 /var/backups/vodia-mcp "$to"
@@ -311,10 +312,34 @@ Description=Restart Vodia MCP after the saved PBX login changes
 Type=oneshot
 ExecStart=/usr/bin/env systemctl try-restart vodia-mcp.service
 EOF
+  # Updates from the setup page: the page only leaves a request file; this runs the installer.
+  cat > /etc/systemd/system/vodia-mcp-update.path <<EOF
+# Written by the Vodia MCP installer
+[Unit]
+Description=Install a Vodia MCP update asked for on the setup page
+
+[Path]
+PathExists=$DATA/update-request.json
+Unit=vodia-mcp-update.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/vodia-mcp-update.service <<'EOF'
+# Written by the Vodia MCP installer
+[Unit]
+Description=Install a Vodia MCP update asked for on the setup page
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20min
+ExecStart=/usr/local/bin/vodia-mcp-update
+EOF
 }
 start_services() {
   run systemctl daemon-reload
   run systemctl enable vodia-mcp vodia-admin-connections vodia-provider-connections.path
+  [[ ! -f /etc/systemd/system/vodia-mcp-update.path ]] || run systemctl enable --now vodia-mcp-update.path
   run systemctl restart vodia-mcp; run systemctl restart vodia-admin-connections vodia-provider-connections.path
   local i
   for i in {1..40}; do

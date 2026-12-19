@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs as root, started by vodia-mcp-update.path when the setup page asks for an update.
+# Reads the branch from the request file, checks it again, and runs the installer for it.
+set -Eeuo pipefail
+DATA=/var/lib/vodia-mcp; REQUEST="$DATA/update-request.json"; STATUS="$DATA/update-status.json"
+LOGDIR=/var/log/vodia-mcp; LOG="$LOGDIR/update.log"; APP=/opt/vodia-mcp
+
+[[ -f "$REQUEST" ]] || exit 0
+REF="$(sed -nE 's/.*"ref":"([^"]*)".*/\1/p' "$REQUEST" | head -n 1)"
+BY="$(sed -nE 's/.*"by":"([^"]*)".*/\1/p' "$REQUEST" | head -n 1 | tr -cd 'A-Za-z0-9@._+-')"
+rm -f "$REQUEST"
+
+status() { # state message
+  local tmp; tmp="$(mktemp "$DATA/.update-status.XXXXXX")"
+  printf '{"state":"%s","ref":"%s","by":"%s","at":"%s","message":"%s"}\n' "$1" "$REF" "$BY" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" > "$tmp"
+  chown vodiamcp:vodiamcp "$tmp"; chmod 0600 "$tmp"; mv -f "$tmp" "$STATUS"
+}
+
+if [[ ! "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]]; then REF="invalid"; status failed "The branch name was not accepted."; exit 1; fi
+
+[[ -d "$LOGDIR" ]] || install -d -o vodiamcp -g vodiamcp -m 0750 "$LOGDIR"
+: > "$LOG"; chown vodiamcp:vodiamcp "$LOG"; chmod 0640 "$LOG"
+status running "Installing $REF"
+
+# Run a copy: the installer swaps out the folder it would otherwise be read from.
+RUNNER="$(mktemp /root/vodia-mcp-install.XXXXXX.sh)"; cp "$APP/install.sh" "$RUNNER"
+if bash "$RUNNER" --ref "$REF" --yes >>"$LOG" 2>&1; then
+  status done "Installed $REF"
+else
+  status failed "The update stopped. The previous version is still running. See the log."
+fi
+rm -f "$RUNNER"

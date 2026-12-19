@@ -294,6 +294,7 @@ function setupPage(state, link) {
     ["email", "Email alerts", () => [emailCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
+    ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
     ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
   ];
   const wanted = link ? "people" : location.hash.slice(1);
@@ -303,6 +304,54 @@ function setupPage(state, link) {
   const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
   show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, h("p", { className: "muted", style: "font-size:12px;margin:14px 0 0" }, "Version " + (state.version || "") + (state.build ? " \u00b7 " + state.build : ""))), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
+}
+// Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
+function updatesCard() {
+  const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Checking GitHub\u2026"));
+  let timer, waiting = null;
+  const stop = () => clearTimeout(timer);
+  const again = (ms) => { stop(); timer = setTimeout(load, ms); };
+  async function load() {
+    if (!body.isConnected && waiting === null) return;
+    let data;
+    try { data = await api("/updates"); }
+    catch (error) {
+      // While the new version starts, the server does not answer for a few seconds.
+      if (waiting) { body.replaceChildren(note("note", `Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
+      return body.replaceChildren(note("bad", error.message));
+    }
+    const running = (data.build || "").split(" ")[0] || "unknown", when = (data.build || "").split(" ")[1] || "";
+    const busy = data.pending || data.last?.state === "running";
+    const parts = [h("div", { className: "card" },
+      h("div", {}, h("b", {}, "Running now: "), `version ${data.version}, branch ${running}`),
+      when && h("div", { className: "muted" }, "Installed " + new Date(when).toLocaleString()))];
+    if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
+    if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
+      `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
+    if (busy) parts.push(note("note", `Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
+    if (data.log && (busy || data.last?.state === "failed")) parts.push(h("details", { open: data.last?.state === "failed" }, h("summary", {}, "What the installer is doing"), h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto" }, data.log)));
+    if (data.problem) parts.push(note("bad", data.problem));
+    if (data.branches.length) {
+      const pick = h("select", { "aria-label": "Branch" }, ...data.branches.map((b) => h("option", { value: b.name, selected: b.name === running }, b.name + (b.name === running ? " (running now)" : b.name === "main" ? " (live)" : "") + (b.sha ? " \u00b7 " + b.sha : ""))));
+      const compare = h("a", { href: `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`, target: "_blank", rel: "noopener" }, "See what\u2019s different \u2197");
+      pick.addEventListener("change", () => { compare.href = `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`; });
+      const go = h("button", { type: "button", className: "main", disabled: busy || !data.helper }, "Install this branch");
+      go.addEventListener("click", () => run(go, spot, "Starting\u2026", async () => {
+        const ref = pick.value;
+        if (!confirm(`Install ${ref} on this server? It restarts for a few seconds. Accounts, settings and the PBX login are kept, and if the install fails the previous version keeps running.`)) return;
+        await sure("/updates", { ref });
+        waiting = ref; again(1500);
+      }));
+      const back = running !== "main" && h("button", { type: "button", disabled: busy || !data.helper }, "Go back to main");
+      if (back) back.addEventListener("click", () => { pick.value = "main"; go.click(); });
+      parts.push(h("div", { className: "row" }, pick, go, back), compare);
+    }
+    body.replaceChildren(...parts);
+    if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; return again(3000); }
+    if (waiting && data.last?.state !== "running") { waiting = null; }
+  }
+  load();
+  return section("\u21e7", "", "Updates", "Try a branch from GitHub on this server, then go back to main when you\u2019re done. Only administrators can do this, and it asks for your passkey or password.", null, body, spot);
 }
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
 function historyCard() {
