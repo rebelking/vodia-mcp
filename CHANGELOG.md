@@ -7,6 +7,8 @@
 
 ## Unreleased
 
+- The page scanner report has a "What the PBX needs" section: lists that came back empty (ring melodies, dial plans, DIDs, locations, queues...) with what to create so the next scan sees their choices. Also saved as `scan-needs.json`.
+
 - Page scanner reads every known PBX edit page by default (extensions, attendants, ring groups, queues, conferences, orbits, service flags, dial plans, DIDs, SMS, hotel, tenant and system settings), keeps each field's label, and writes one merged `scan-fields.json`.
 
 - Tenant settings dropdowns read from the PBX 70.10 page: caller-ID policy, anonymous callers, display format, contact format, redirect destinations, call report format, transcription provider, cell night times. All fixed dropdowns found on 40 PBX pages are saved in `generated/page-dropdowns.json` for reference.

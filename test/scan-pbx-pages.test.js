@@ -19,3 +19,16 @@ test("the scanner reads field labels", () => {
   assert.equal(p.selects[0].label, "Extension feature set");
   assert.equal(p.others[0].label, "Name *");
 });
+
+test("the report names what an empty list needs", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(`${tmpdir()}/scan-`);
+  writeFileSync(`${dir}/p.html`, `<pbx-select id="melody"><option value="">No specific ring melody</option></pbx-select><pbx-select id="euse"><option value="">Regular</option><option value="hotel">Hotel</option></pbx-select>`);
+  execFileSync(process.execPath, ["scripts/scan-pbx-pages.mjs", "--file", `${dir}/p.html`, "--out", dir], { stdio: "ignore" });
+  const needs = JSON.parse(readFileSync(`${dir}/scan-needs.json`, "utf8"));
+  assert.deepEqual(needs.map((n) => n.field), ["melody"]);
+  assert.match(needs[0].needs, /ring melody/);
+  assert.match(readFileSync(`${dir}/scan-report.md`, "utf8"), /What the PBX needs/);
+});

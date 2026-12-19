@@ -62,6 +62,20 @@ async function getPage(base, page, auth) {
 const EDIT_PAGES = ["tenant/ext.htm", "tenant/exta.htm", "tenant/extb.htm", "tenant/exte.htm", "tenant/att.htm", "tenant/hunt.htm", "tenant/acd.htm", "tenant/acd2.htm", "tenant/acd3.htm", "tenant/acd4.htm", "tenant/acd6.htm", "tenant/acd7.htm", "tenant/acd8.htm", "tenant/acd9.htm", "tenant/conf.htm", "tenant/orbit.htm", "tenant/srvflag.htm", "tenant/callcard.htm", "tenant/colines.htm", "tenant/ivrnode.htm", "tenant/ivrnode2.htm", "tenant/ptt.htm", "tenant/dialplan_edit.htm", "tenant/did.htm", "tenant/settings.htm", "tenant/sms.htm", "tenant/pms.htm", "tenant/mailbox.htm", "tenant/moh.htm", "tenant/audiofiles.htm", "tenant/buttons.htm", "tenant/feature_codes.htm", "tenant/locations.htm", "tenant/macs.htm", "tenant/teams.htm", "tenant/crm.htm", "tenant/msgs.htm", "tenant/logo.htm", "tenant/texts.htm", "tenant/usr_control.htm", "tenant/usr_texts.htm", "tenant/ext_user_portal.htm", "admin/settings.htm", "admin/sipsettings.htm", "admin/rtpsettings.htm", "admin/security.htm", "admin/email.htm", "admin/pnp_settings.htm", "admin/recording.htm", "admin/ports.htm", "admin/dns.htm", "admin/failover.htm", "admin/cluster.htm", "admin/certificate.htm", "admin/license.htm"];
 const DEFAULT_PAGES = EDIT_PAGES;
 
+const CHROME = /^(tz$|lang_|translation|ai-chat|lookup-page|page-size|pagesize|inbound-page|outbound-page|dir|link-search|slideOver|filter)/i;
+// Dropdowns that come back empty only because the tenant has nothing to put in them yet.
+// Tells a person what to create so the next scan can see the choices.
+const NEEDS = {
+  melody: "an uploaded ring melody (Audio files page)", melodyt: "an uploaded ring melody (Audio files page)", melodyh: "an uploaded ring melody (Audio files page)",
+  rf: "an uploaded ringback file (Audio files page)", rb: "an uploaded ringback file (Audio files page)", rbb: "an uploaded ringback file (Audio files page)",
+  dp: "at least one dial plan", dial_plan: "at least one dial plan", default_dialplan: "at least one dial plan", roomdp: "at least one dial plan", roomdp0: "at least one dial plan", roomdp1: "at least one dial plan", dialplan: "at least one dial plan",
+  location: "at least one location", default_location: "at least one location",
+  moh: "an uploaded music-on-hold set", wakeup_acd: "at least one call queue (ACD)",
+  "did-numbers": "at least one DID number", dids: "at least one DID number", "sms-numbers": "at least one SMS number",
+  selected_account: "at least one extension or other account", copyTenant: "a second tenant to copy to", vendor: "a SIP trunk template (read from the PBX when the page opens)",
+  epage: "an uploaded page-announcement file", efile: "an uploaded announcement file", locale_tones: "an extra tone scheme (only the default exists)", dndflag: "a service flag",
+};
+
 async function main() {
   const out = resolve(arg("out", "."));
   const reports = [];
@@ -95,8 +109,22 @@ async function main() {
   for (const r of reports) for (const f of [...(r.dropdowns || []), ...(r.otherFields || [])]) { (merged[f.id] ||= { pages: [] }).pages.push(r.page); if (f.choices) merged[f.id].choices = f.choices; if (f.label) merged[f.id].label = f.label; if (f.type) merged[f.id].type = f.type; }
   mkdirSync(out, { recursive: true });
   writeFileSync(resolve(out, "scan-fields.json"), JSON.stringify(merged, null, 2));
+  const needs = [];
+  for (const r of reports) {
+    if (r.error) { needs.push({ page: r.page, field: "(whole page)", needs: `a way to read it: ${r.error}. Check the login can open this page, or save the page from the browser and run with --file` }); continue; }
+    for (const d of r.dropdowns) if ((d.filledLater || (d.choices.length === 1 && d.choices[0].value === "")) && !CHROME.test(d.id)) needs.push({ page: r.page, field: d.id, label: d.label, needs: NEEDS[d.id] || "at least one item for this list. Create one in the tenant, or tell me what fills it" });
+  }
+  const grouped = new Map();
+  for (const n of needs) { const k = `${n.field}|${n.needs}`; if (!grouped.has(k)) grouped.set(k, { ...n, pages: [] }); grouped.get(k).pages.push(n.page); }
+  const uniqueNeeds = [...grouped.values()];
   writeFileSync(resolve(out, "scan-report.json"), JSON.stringify(reports, null, 2));
+  writeFileSync(resolve(out, "scan-needs.json"), JSON.stringify(needs, null, 2));
   const md = ["# PBX page scan", ""];
+  if (uniqueNeeds.length) {
+    md.push("## What the PBX needs before I can see every choice", "", "These lists were empty or could not be read. Create the items below on the PBX, then scan again.", "");
+    for (const n of uniqueNeeds) md.push(`- **${n.field}**${n.label ? ` (${n.label})` : ""} on ${n.pages.join(", ")}: needs ${n.needs}`);
+    md.push("");
+  } else md.push("Every list had its choices. Nothing more is needed.", "");
   for (const r of reports) {
     md.push(`## ${r.page}`);
     if (r.error) { md.push(`Could not read: ${r.error}`, ""); continue; }
