@@ -10,6 +10,7 @@ import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
+import QRCode from "qrcode";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -545,6 +546,12 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     log("setup_feedback_sent", who, { kind, title, sent });
     if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
     return { ok: true };
+  });
+  // A QR code for the phone app: it only holds this server's setup page address.
+  let appQr = null;
+  route("get", "/app-qr", "signed-in", async () => {
+    appQr ??= await QRCode.toString(`${base}/setup`, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+    return { link: `${base}/setup`, qr: appQr };
   });
   // Updates: which branches are on GitHub, which one is running, and installing one.
   route("get", "/updates", "admin", async () => {

@@ -62,3 +62,6 @@ test("updates and feature requests need a signed-in person", async () => {
   assert.equal((await post("/setup-api/updates", { ref: "main" })).status, 401);
   assert.equal((await post("/setup-api/feedback", { kind: "bug", title: "x", details: "y" })).status, 401);
 });
+test("the phone app QR code needs a signed-in person", async () => {
+  assert.equal((await fetch(`${base}/setup-api/app-qr`, { headers: { accept: "application/json" } })).status, 401);
+});
