@@ -5,6 +5,10 @@
 # Version history
 
 
+## Unreleased
+
+- Extension dropdowns the PBX page has but the MCP did not know: feature set (`euse`: app only, classroom, hotel room, mailbox only, cell phone, residential, call queue agent, hot desk), room label (`room_name`), number of queues (`num_acds`), wallboard page (`page`) and caller-ID style (`from_header`). `get_field_choices` and `choose_setting` list the real choices, and `plan_update_account` and `plan_account_batch` take the name as shown on the PBX page and refuse anything not on the list. Taken from a PBX 70.10 extension page.
+
 ## Which build is running (test branch)
 - The installer now records the branch it installed (`build.txt`). It shows in the update output ("version 1.1.0 (batch-pin-redaction)"), at the bottom of the setup menu, in `/health`, and in the MCP server version that AI apps see (for example `1.1.0+batch-pin-redaction`). The version number alone stayed the same between test branches, so you could not tell whether ChatGPT was on the new one.
 - A "tools changed" notice is not added: the server answers each request on its own, so it has no open connection to push a notice through.

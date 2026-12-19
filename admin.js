@@ -970,6 +970,20 @@ const FIELD_LISTS = {
     choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
   moh: { title: "Music on hold", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_moh_extensions_moh_user_moh_moh_def_dom_acd_htm_1", empty: "Tenant default",
     choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
+  // Fixed dropdowns on the extension page. The choices are built into the PBX page, so no call is needed.
+  // Taken from the PBX 70.10 extension page; ask for a new capture if a later version adds choices.
+  euse: { title: "Extension feature set", scope: "fixed", empty: "Regular extension", fixed: [
+    ["app", "App only"], ["class", "Classroom extension"], ["hotel", "Hotel room"], ["mailbox", "Mailbox only"],
+    ["noreg", "Cell phone extension"], ["resident", "Residential"], ["agent", "Call queue agent"], ["hotdesk", "Hot desk"]] },
+  room_name: { title: "Room label", scope: "fixed", empty: "Default", fixed: [
+    ["room", "Room"], ["apartment", "Apartment"], ["house", "House"], ["building", "Building"], ["ward", "Ward"], ["stateroom", "Stateroom"],
+    ["presidential", "Presidential Suite"], ["suite", "Suite"], ["cabin", "Cabin"], ["berth", "Berth"], ["seat", "Seat"], ["area", "Area"], ["loc", "Location"]] },
+  num_acds: { title: "Number of queues", scope: "fixed", empty: "Unlimited", fixed: [["1", "1"]] },
+  page: { title: "Wallboard page", scope: "fixed", empty: "Default", fixed: [["usr_wallboard2.htm", "Wallboard (Overview)"], ["usr_wallboard.htm", "Wallboard (Queue details)"]] },
+  from_header: { title: "Caller-ID style", scope: "fixed", empty: "", fixed: [
+    ["id", "Calling-Party"], ["name", "Group name"], ["display", "Group name (Calling Name)"], ["number", "Group name (Calling number)"],
+    ["cmc1", "Calling party name (CMC)"], ["cmc2", "Calling party number (CMC)"], ["$f ($t)", "From (To)"], ["$f ($r)", "From (Trunk)"],
+    ["$r ($t)", "Trunk (From)"], ["original", "Original caller-ID"], ["anonymous", "Anonymous"]] },
 };
 
 // Reads the real choices for one dropdown field. For per-account lists, a new account that does
@@ -977,6 +991,7 @@ const FIELD_LISTS = {
 async function fieldChoices(callOperation, domain, field, account, listKey = field) {
   const spec = FIELD_LISTS[listKey];
   if (!spec) return null;
+  if (spec.scope === "fixed") return { field, title: spec.title, empty: spec.empty, choices: spec.fixed.map(([value, label]) => ({ value, label })) };
   let data;
   if (spec.scope === "domain") data = (await callOperation(spec.operationId, { pathParams: { domain } })).data;
   else {
@@ -1003,7 +1018,7 @@ const SETTING_TARGETS = {
     title: "Account", needsAccount: true, readOperationId: "get_rest_domain_domain_user_settings_ext",
     readParams: (domain, account) => ({ domain, ext: account }),
     writeOperationId: "post_rest_domain_domain_user_settings_ext",
-    lists: { location: "location", dial_plan: "dial_plan", tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh" },
+    lists: { location: "location", dial_plan: "dial_plan", tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh", euse: "euse", room_name: "room_name", num_acds: "num_acds", page: "page", from_header: "from_header" },
     plan: (domain, account, changes, reason) => ({ tool: "plan_update_account", args: { domain, account, changes, reason } }),
   },
   tenant: {
@@ -1810,7 +1825,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("get_field_choices", {
     title: "Get the choices for a dropdown field",
     description: `Show the real choices for an account field that is a dropdown on the PBX page: ${Object.entries(FIELD_LISTS).map(([key, spec]) => `${key} (${spec.title})`).join(", ")}. Use it before setting one of these, and set the field to a value or name from this list. Read-only.`,
-    inputSchema: { domain: z.string().min(1), field: z.enum(Object.keys(FIELD_LISTS)), account: z.string().min(1).max(128).optional().describe("Extension number; needed for per-account lists such as tz, lang_audio, lang_web and moh") },
+    inputSchema: { domain: z.string().min(1), field: z.enum(Object.keys(FIELD_LISTS)), account: z.string().min(1).max(128).optional().describe("Extension number; needed for per-account lists such as tz, lang_audio, lang_web and moh; not needed for euse, room_name, num_acds, page or from_header") },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, field, account }) => {
@@ -1838,7 +1853,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_update_account", {
     title: "Plan account configuration update",
-    description: "Plan an extension or other account update. Use this for names, permissions, redirection, mailbox, device, and supported account settings. Dropdown fields (location, dial_plan, tz, lang_audio, lang_web, moh) only take a value from the PBX's list: call get_field_choices first, or give the name as shown on the PBX page.",
+    description: "Plan an extension or other account update. Use this for names, permissions, redirection, mailbox, device, and supported account settings. Dropdown fields (location, dial_plan, tz, lang_audio, lang_web, moh, euse, room_name, num_acds, page, from_header) only take a value from the PBX's list: call get_field_choices first, or give the name as shown on the PBX page.",
     inputSchema: { domain: z.string().min(1), account: z.string().min(1).max(128), changes: nonEmptyChanges, reason: z.string().min(3).max(500), allow_unknown_fields: z.boolean().optional() },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },

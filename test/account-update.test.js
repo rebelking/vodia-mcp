@@ -303,3 +303,15 @@ test("a create that carries settings is refused instead of dropping them", async
   assert.match(bad.text, /create cannot carry settings/);
   assert.match(bad.text, /separate update operation/);
 });
+
+test("a batch accepts the feature set by its PBX page name and refuses one that is not on the list", async () => {
+  assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);
+  const good = await rpc(admin, "tools/call", { name: "plan_account_batch", arguments: { domain: "one.example.com", reason: "feature set", operations: [{ action: "update", account: "7000", changes: { euse: "Hotel room", room_name: "Suite", from_header: "Anonymous" } }] } });
+  assert.ok(good.structuredContent, JSON.stringify(good).slice(0, 600));
+  const sent = good.structuredContent.data.operations[0].changes;
+  assert.equal(sent.euse, "hotel"); assert.equal(sent.room_name, "suite"); assert.equal(sent.from_header, "anonymous");
+  const bad = await call("plan_account_batch", { domain: "one.example.com", reason: "feature set", operations: [{ action: "update", account: "7000", changes: { euse: "spa" } }] });
+  assert.ok(bad.bad);
+  assert.match(bad.text, /Hotel room \(hotel\)/);
+  assert.match(bad.text, /Nothing was planned/);
+});
