@@ -12,6 +12,10 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 async function api(path, body) {
+  window.VodiaSpin?.start();
+  try { return await apiCall(path, body); } finally { window.VodiaSpin?.stop(); }
+}
+async function apiCall(path, body) {
   let reply;
   try {
     reply = await fetch("/setup-api" + path, body === undefined ? { headers: { accept: "application/json" } }
@@ -44,6 +48,7 @@ async function sure(path, body) {
     });
   }
 }
+const spinner = () => h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin", "aria-hidden": "true" });
 const show = (narrow, ...kids) => { main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
 const title = (text, lead) => [h("h1", {}, text), h("p", { className: "lead" }, lead)];
 const note = (kind, ...kids) => h("div", { className: "msg " + kind, role: kind === "bad" ? "alert" : "status" }, ...kids);
@@ -55,7 +60,7 @@ function field(label, props, hint) {
 // Runs an action from a form or button, shows its error in place, and blocks double clicks.
 async function run(button, spot, busy, work) {
   const before = button.textContent;
-  button.disabled = true; button.textContent = busy; spot.replaceChildren();
+  button.disabled = true; button.replaceChildren(spinner(), busy); spot.replaceChildren();
   try { await work(); } catch (error) {
     if (error.status === 401 && csrf && error.message === "Please sign in.") return start();
     spot.replaceChildren(note("bad", error.message), ...(error.reason === "refused" ? [apiHelp()] : []));
@@ -322,7 +327,7 @@ function feedbackCard() {
 }
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
 function updatesCard() {
-  const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Checking GitHub\u2026"));
+  const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Checking GitHub\u2026"));
   let timer, waiting = null;
   const stop = () => clearTimeout(timer);
   const again = (ms) => { stop(); timer = setTimeout(load, ms); };

@@ -2,6 +2,7 @@
 
 - New "Updates" item in the setup page's left menu (administrators only). It lists the branches on GitHub, shows which one is running, links to what's different, and installs the one you pick after your passkey or password. "Go back to main" returns to the live version. If an install fails, the previous version keeps running and the installer's log is shown on the page.
 - The web service never runs the installer itself: it leaves a request file, and a separate root service (`vodia-mcp-update.path` / `vodia-mcp-update.service`, added by the installer) checks the branch name again and runs `install.sh --ref BRANCH --yes`. Run the installer once from the command line to add it.
+- New tab icon: a ring of red dots that grow around it, see-through so it works on light and dark tabs. It spins while the page loads or waits for the server, and the same ring turns inside buttons while they work and on "Loading" and "Checking GitHub". It stays still for people who turn off motion.
 - New "Request a feature or report a bug" item in the same menu, for everyone signed in. It emails the request to the Vodia MCP team (hc@vodia.com, or VODIA_MCP_FEEDBACK_TO) through this server's own Email alerts settings, with the sender, server address and version. Five a person every 15 minutes. If email isn't set up, it says so and links to GitHub issues.
 
 ## December 18, 2026 — settings menu on the left (test branch)
