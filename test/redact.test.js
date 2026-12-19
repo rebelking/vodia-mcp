@@ -44,3 +44,26 @@ test("odd text does not slow the server down", () => {
   for (const text of ["\\".repeat(300_000), '"a":"'.repeat(60_000), '"password":"'.repeat(30_000), "'a':\\".repeat(50_000)]) redactSensitive({ a: text, b: `{"a":"${text}` });
   assert.ok(performance.now() - started < 3000);
 });
+
+test("tenant provisioning logins and glued or numbered password names are hidden", () => {
+  const out = hides({ prov_user: "admin", prov_pass: secret, prov_pin: secret, provpass: secret, provpass2: secret, email_password2: secret, smtppass: secret });
+  assert.equal(out.prov_user, "admin");
+  hides({ ip_snmp_community: secret, transcription_private: secret, cloud_provider_private: secret, rootdb_url: `mongodb://u:${secret}@db` });
+});
+
+test("empty or switched-off secrets stay visible as not set", () => {
+  const settings = { email_pass: false, provpass3: false, sms_password: "", token: false, acme_private: false };
+  assert.deepEqual(redactSensitive(settings), settings);
+});
+
+test("logins and keys inside links are hidden", () => {
+  hides({ push_url: `https://user:${secret}@push.example.com/x` });
+  hides({ notification_url: `https://hook.example.com/a?id=1&token=${secret}` });
+  hides({ a: `sip:2004:${secret}@pbx.example.com` });
+  assert.equal(redactSensitive({ a: "https://hook.example.com/a?id=1" }).a, "https://hook.example.com/a?id=1");
+});
+
+test("settings that only look like secrets are left alone", () => {
+  const settings = { blf_private_format: "{name}", line_private_format: "x", mb_pinsize: "4", pinlength: 4, bypass: "1", privacy_clip: "id header" };
+  assert.deepEqual(redactSensitive(settings), settings);
+});

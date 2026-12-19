@@ -1,6 +1,14 @@
 // Hides passwords, keys and tokens in everything the PBX returns, before it reaches an AI app.
 
-const SENSITIVE_KEY = /(?:^|_)(?:pass(?:word|phrase|wd)?|pwd|secret|token|credential|authorization|auth|session|cookie|pin|psk|private_key|api_key|access_key|secret_key|shared_key|signing_key|encryption_key|voice2text_key|client_secret|oauth|jwt|csrf)(?:$|_)/i;
+const SENSITIVE_KEY = /(?:^|_)(?:pass(?:word|phrase|wd)?\d*|pwd|secret|token|credential|authorization|auth|session|cookie|pin|psk|private_key|api_key|apikey|access_key|secret_key|shared_key|signing_key|encryption_key|voice2text_key|client_secret|oauth|jwt|csrf|community)(?:$|_)/i;
+// Passwords whose name is glued to a prefix, such as provpass2 or smtppass
+const GLUED_PASSWORD = /^[a-z]{2,12}(?:pass(?:word|wd)?|pwd)\d*$/;
+// Words that end in "pass" but are not passwords
+const NOT_PASSWORD = /^(?:bypass|compass|overpass|underpass|trespass|surpass|encompass)\d*$/;
+// Settings that can hold a login inside a link
+// Private halves of provider logins, such as transcription_private (not display formats like blf_private_format)
+const PRIVATE_VALUE = /(?:^|_)private$/;
+const CREDENTIAL_URL_KEY = /^(?:rootdb_url|backup_server|tunnel_server)$/;
 // Stored password hashes
 const PASSWORD_HISTORY = /^(?:sip_hist|web_hist)$/;
 const MAX_JSON_TEXT = 2_000_000;
@@ -14,7 +22,14 @@ function normalizeKey(key) {
 
 export function isSensitiveKey(key) {
   const normalized = normalizeKey(key);
-  return SENSITIVE_KEY.test(normalized) || PASSWORD_HISTORY.test(normalized);
+  return SENSITIVE_KEY.test(normalized) || PASSWORD_HISTORY.test(normalized) ||
+    PRIVATE_VALUE.test(normalized) || CREDENTIAL_URL_KEY.test(normalized) ||
+    (GLUED_PASSWORD.test(normalized) && !NOT_PASSWORD.test(normalized));
+}
+
+// An empty or switched-off secret holds nothing, so the AI may see whether it is set
+function hasNoSecret(value) {
+  return value === "" || value === false || value === null || value === undefined;
 }
 
 // "key":"value" pairs in text that is not complete JSON, such as a cut-off or embedded setting
@@ -51,7 +66,11 @@ function redactString(value, depth, context) {
     .replace(/\binline:[A-Za-z0-9+/=]{16,}/g, "inline:[REDACTED]")
     .replace(/\ba=ice-pwd:[^\s\\]+/g, "a=ice-pwd:[REDACTED]")
     // Digest answer in a SIP login, which can be used to guess the password
-    .replace(/\bresponse="[0-9a-f]{32,}"/gi, 'response="[REDACTED]"');
+    .replace(/\bresponse="[0-9a-f]{32,}"/gi, 'response="[REDACTED]"')
+    // Password inside a link: https://user:secret@host or sip:user:secret@host
+    .replace(/\b([a-z][a-z0-9+.-]{1,15}:(?:\/\/)?[^\s:@\/"'<>]+):[^\s@\/"'<>]+@/gi, "$1:[REDACTED]@")
+    // Secrets in a link's query string
+    .replace(/([?&;](?:password|passwd|pass|pwd|pin|token|access_token|refresh_token|id_token|secret|client_secret|api_key|apikey|key|auth|signature|sig|session|sid)=)[^&;#\s"'<>]+/gi, "$1[REDACTED]");
 }
 
 export function redactSensitive(value, depth = 0, context = {}) {
@@ -66,7 +85,7 @@ export function redactSensitive(value, depth = 0, context = {}) {
     const operationSensitive =
       /^(?:mac|macs|mac_address|mac_addresses|license_key|licensekey)$/.test(normalized) ||
       (context.operationId === "get_rest_system_license" && /^(?:key|serial|license_key)$/.test(normalized));
-    output[key] = isSensitiveKey(key) || operationSensitive
+    output[key] = (isSensitiveKey(key) || operationSensitive) && !hasNoSecret(item)
       ? "[REDACTED]"
       : redactSensitive(item, depth + 1, context);
   }
