@@ -184,7 +184,9 @@ get_code() {
     for f in control-center-api-v1.js control-center-v2; do [[ ! -e "$APP/$f" || -e "$NEW/$f" ]] || cp -a "$APP/$f" "$NEW/$f"; done
   fi
   # So a person can tell which branch is running (the version number alone stays the same between test branches).
-  printf '%s %s\n' "$(printf '%s' "${SOURCE:+local}${SOURCE:-$REF}" | tr -c 'A-Za-z0-9._-' '_')" "$(date -u +%Y-%m-%dT%H:%MZ)" > "$NEW/build.txt"
+  # The commit, from the folder name inside GitHub's download (repo-<commit>/), so the setup page can tell when GitHub has a newer one.
+  local sha=""; [[ -z "$SOURCE" ]] && sha="$( (tar -tzf "$TMP/code.tgz" 2>/dev/null || true) | sed -nE '1s#^[^/]*-([0-9a-f]{7,40})/.*#\1#p' | cut -c1-7)"
+  printf '%s %s%s\n' "$(printf '%s' "${SOURCE:+local}${SOURCE:-$REF}" | tr -c 'A-Za-z0-9._-' '_')" "$(date -u +%Y-%m-%dT%H:%MZ)" "${sha:+ $sha}" > "$NEW/build.txt"
   chown -R root:root "$NEW"; chmod -R u=rwX,go=rX "$NEW"
   ok "version $VERSION ($(cut -d' ' -f1 "$NEW/build.txt"))"
 }
@@ -230,6 +232,7 @@ swap_code() {
   mv "$NEW" "$APP"
   install -o root -g root -m 0755 "$APP/bin/vodia-mcp" /usr/local/bin/vodia-mcp
   install -o root -g root -m 0755 "$APP/bin/vodia-mcp-auth" /usr/local/bin/vodia-mcp-auth
+  install -o root -g root -m 0755 "$APP/bin/vodia-mcp-update" /usr/local/bin/vodia-mcp-update
 }
 backup_data() {
   local to; to="/var/backups/vodia-mcp/$(date -u +%Y%m%d-%H%M%S)"; install -d -m 0700 /var/backups/vodia-mcp "$to"
@@ -311,10 +314,34 @@ Description=Restart Vodia MCP after the saved PBX login changes
 Type=oneshot
 ExecStart=/usr/bin/env systemctl try-restart vodia-mcp.service
 EOF
+  # Updates from the setup page: the page only leaves a request file; this runs the installer.
+  cat > /etc/systemd/system/vodia-mcp-update.path <<EOF
+# Written by the Vodia MCP installer
+[Unit]
+Description=Install a Vodia MCP update asked for on the setup page
+
+[Path]
+PathExists=$DATA/update-request.json
+Unit=vodia-mcp-update.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/vodia-mcp-update.service <<'EOF'
+# Written by the Vodia MCP installer
+[Unit]
+Description=Install a Vodia MCP update asked for on the setup page
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20min
+ExecStart=/usr/local/bin/vodia-mcp-update
+EOF
 }
 start_services() {
   run systemctl daemon-reload
   run systemctl enable vodia-mcp vodia-admin-connections vodia-provider-connections.path
+  [[ ! -f /etc/systemd/system/vodia-mcp-update.path ]] || run systemctl enable --now vodia-mcp-update.path
   run systemctl restart vodia-mcp; run systemctl restart vodia-admin-connections vodia-provider-connections.path
   local i
   for i in {1..40}; do

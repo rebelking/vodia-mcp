@@ -12,6 +12,10 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 async function api(path, body) {
+  window.VodiaSpin?.start();
+  try { return await apiCall(path, body); } finally { window.VodiaSpin?.stop(); }
+}
+async function apiCall(path, body) {
   let reply;
   try {
     reply = await fetch("/setup-api" + path, body === undefined ? { headers: { accept: "application/json" } }
@@ -44,6 +48,7 @@ async function sure(path, body) {
     });
   }
 }
+const spinner = () => h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin", "aria-hidden": "true" });
 const show = (narrow, ...kids) => { main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
 const title = (text, lead) => [h("h1", {}, text), h("p", { className: "lead" }, lead)];
 const note = (kind, ...kids) => h("div", { className: "msg " + kind, role: kind === "bad" ? "alert" : "status" }, ...kids);
@@ -55,7 +60,7 @@ function field(label, props, hint) {
 // Runs an action from a form or button, shows its error in place, and blocks double clicks.
 async function run(button, spot, busy, work) {
   const before = button.textContent;
-  button.disabled = true; button.textContent = busy; spot.replaceChildren();
+  button.disabled = true; button.replaceChildren(spinner(), busy); spot.replaceChildren();
   try { await work(); } catch (error) {
     if (error.status === 401 && csrf && error.message === "Please sign in.") return start();
     spot.replaceChildren(note("bad", error.message), ...(error.reason === "refused" ? [apiHelp()] : []));
@@ -294,6 +299,8 @@ function setupPage(state, link) {
     ["email", "Email alerts", () => [emailCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
+    ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
+    ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
     ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
   ];
   const wanted = link ? "people" : location.hash.slice(1);
@@ -303,6 +310,83 @@ function setupPage(state, link) {
   const outside = [["/pcap", "Call captures"]].map(([href, name]) => h("a", { href, className: "side-link" }, name + " \u2197"));
   show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, h("p", { className: "muted", style: "font-size:12px;margin:14px 0 0" }, "Version " + (state.version || "") + (state.build ? " \u00b7 " + state.build : ""))), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
+}
+// Feature requests and bug reports go by email to the people who build Vodia MCP.
+function feedbackCard() {
+  const spot = h("div", { className: "stack" }), kindId = "k" + ++ids, detailsId = "d" + ++ids;
+  const kind = h("select", { id: kindId }, h("option", { value: "feature" }, "A feature I'd like"), h("option", { value: "bug" }, "Something is broken"));
+  const name = field("Title", { required: true, maxLength: 120, placeholder: "For example: show the trunk name on the receipt" });
+  const details = h("textarea", { id: detailsId, required: true, maxLength: 5000, rows: 7, placeholder: "What you'd like, or what happened and what you expected. Don't paste passwords or HAR files." });
+  const github = h("a", { href: "https://github.com/rebelking/vodia-mcp/issues/new", target: "_blank", rel: "noopener" }, "Or open an issue on GitHub \u2197");
+  const body = form([h("div", {}, h("label", { htmlFor: kindId }, "This is"), kind), name.box, h("div", {}, h("label", { htmlFor: detailsId }, "Details"), details)], "Send", "Sending\u2026", async () => {
+    await api("/feedback", { kind: kind.value, title: name.input.value, details: details.value });
+    name.input.value = ""; details.value = "";
+    spot.replaceChildren(note("good", "Sent. Thank you."));
+  });
+  return section("\u2709", "", "Request a feature or report a bug", "It goes by email to the Vodia MCP team, with your email address, this server's address and the version, so they can answer you.", null, body, spot, github);
+}
+// Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
+function updatesCard() {
+  const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Checking GitHub\u2026"));
+  let timer, waiting = null, showAll = false;
+  const stop = () => clearTimeout(timer);
+  const again = (ms) => { stop(); timer = setTimeout(load, ms); };
+  async function load() {
+    if (!body.isConnected && waiting === null) return;
+    let data;
+    try { data = await api("/updates"); }
+    catch (error) {
+      // While the new version starts, the server does not answer for a few seconds.
+      if (waiting) { body.replaceChildren(note("note", `Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
+      return body.replaceChildren(note("bad", error.message));
+    }
+    const [running = "unknown", when = "", commit = ""] = (data.build || "").split(" ");
+    const onGitHub = data.branches.find((b) => b.name === running);
+    const newer = Boolean(commit && onGitHub?.sha && onGitHub.sha !== commit);
+    const busy = data.pending || data.last?.state === "running";
+    const parts = [h("div", { className: "card" },
+      h("div", {}, h("b", {}, "Running now: "), `version ${data.version}, branch ${running}`),
+      when && h("div", { className: "muted" }, "Installed " + new Date(when).toLocaleString() + (commit ? ` \u00b7 ${commit}` : "")),
+      newer ? h("div", {}, h("b", {}, "Newer on GitHub: "), `${running} has changed since you installed it (${onGitHub.sha}).`)
+        : commit && onGitHub ? h("div", { className: "muted" }, "Up to date with GitHub.") : null)];
+    if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
+    if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
+      `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
+    if (busy) parts.push(note("note", `Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
+    if (data.log && (busy || data.last?.state === "failed")) parts.push(h("details", { open: data.last?.state === "failed" }, h("summary", {}, "What the installer is doing"), h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto" }, data.log)));
+    if (data.problem) parts.push(note("bad", data.problem));
+    if (data.branches.length) {
+      // Short list by default: live, the test branch and what is running. The rest only on request.
+      const short = new Set(["main", running, data.testBranch]);
+      const label = (b) => b.name + (b.name === running ? (newer ? " (running now \u00b7 newer version ready)" : " (running now)") : b.name === "main" ? " (live)" : b.name === data.testBranch ? " (test)" : "") + (b.sha ? " \u00b7 " + b.sha : "");
+      const pick = h("select", { "aria-label": "Branch" });
+      const fill = () => { const keep = pick.value || running; pick.replaceChildren(...data.branches.filter((b) => showAll || short.has(b.name)).map((b) => h("option", { value: b.name, selected: b.name === keep }, label(b)))); };
+      fill();
+      setTimeout(() => install(), 0);
+      const more = data.branches.length > data.branches.filter((b) => short.has(b.name)).length && h("label", { className: "muted", style: "font-size:13px" },
+        h("input", { type: "checkbox", checked: showAll, onchange: (event) => { showAll = event.target.checked; fill(); pick.dispatchEvent(new Event("change")); } }), " Show all branches");
+      const compare = h("a", { href: `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`, target: "_blank", rel: "noopener" }, "See what\u2019s different \u2197");
+      pick.addEventListener("change", () => { compare.href = `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`; });
+      const go = h("button", { type: "button", className: "main", disabled: busy || !data.helper }, "Install this branch");
+      const install = () => { go.textContent = pick.value === running ? (newer ? "Get the newer version" : "Reinstall") : "Install this branch"; };
+      pick.addEventListener("change", install);
+      go.addEventListener("click", () => run(go, spot, "Starting\u2026", async () => {
+        const ref = pick.value;
+        if (!confirm(`Install ${ref} on this server? It restarts for a few seconds. Accounts, settings and the PBX login are kept, and if the install fails the previous version keeps running.`)) return;
+        await sure("/updates", { ref });
+        waiting = ref; again(1500);
+      }));
+      const back = running !== "main" && h("button", { type: "button", disabled: busy || !data.helper }, "Go back to main");
+      if (back) back.addEventListener("click", () => { pick.value = "main"; go.click(); });
+      parts.push(h("div", { className: "row" }, pick, go, back), more, compare);
+    }
+    body.replaceChildren(...parts);
+    if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; return again(3000); }
+    if (waiting && data.last?.state !== "running") { waiting = null; }
+  }
+  // Wait until the card is on the page: the check above stops polling once it is gone.
+  setTimeout(load, 0);
+  return section("\u21e7", "", "Updates", "Try a branch from GitHub on this server, then go back to main when you\u2019re done. Only administrators can do this, and it asks for your passkey or password.", null, body, spot);
 }
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
 function historyCard() {

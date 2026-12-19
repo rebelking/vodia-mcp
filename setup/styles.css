@@ -54,3 +54,8 @@ nav.side{flex:0 0 250px;position:sticky;top:20px;display:flex;flex-direction:col
 .side-link{display:flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;text-decoration:none;font-weight:500;color:var(--ink)}
 .side-link:hover{background:var(--chip)}.side-link[aria-current=page]{background:var(--chip);font-weight:700;box-shadow:inset 3px 0 0 #d71920}
 @media(max-width:760px){.layout{flex-direction:column;gap:20px}nav.side{position:static;flex:none;width:100%;flex-direction:row;flex-wrap:wrap;gap:6px}nav.side hr{display:none}.side-link{border:1px solid var(--line);min-height:40px}}
+
+/* The tab icon, turning, wherever the page waits for something. */
+.spin { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 0.45em; animation: spin 0.9s steps(8) infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

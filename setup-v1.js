@@ -9,6 +9,7 @@ import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
+import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -64,6 +65,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Alert emails ride on the same audit lines the approval desk already writes.
   const mail = createEmailAlerts({ db, dbPath: auth.config.dbPath, audit, publicBase: base, whoIs });
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); };
+  const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
 
@@ -529,6 +531,34 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (password.length < 12) throw new Problem(422, "Use at least 12 characters.");
     const user = acceptLink(req.body?.token, password);
     return askForCode(user);
+  });
+  // Feature requests and bug reports from the setup page, sent through this server's own mail settings.
+  const FEEDBACK_TO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(process.env.VODIA_MCP_FEEDBACK_TO || "") ? process.env.VODIA_MCP_FEEDBACK_TO : "hc@vodia.com";
+  route("post", "/feedback", "signed-in", async (req, _res, who) => {
+    limit(req, "feedback", 5);
+    const kind = req.body?.kind === "bug" ? "Bug" : "Feature request";
+    const clean = (value, max) => String(value || "").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim().slice(0, max);
+    const title = clean(req.body?.title, 120).replace(/\s+/g, " "), details = clean(req.body?.details, 5000);
+    if (title.length < 3 || details.length < 10) throw new Problem(422, "Add a short title and a few words about it.");
+    const text = `${kind} from the Vodia MCP setup page\n\nFrom: ${who.user.email}\nServer: ${base}\nVersion: ${CONNECTOR_VERSION}${BUILD ? ` (${BUILD})` : ""}\n\n${title}\n\n${details}\n`;
+    const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text);
+    log("setup_feedback_sent", who, { kind, title, sent });
+    if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
+    return { ok: true };
+  });
+  // Updates: which branches are on GitHub, which one is running, and installing one.
+  route("get", "/updates", "admin", async () => {
+    let branches = [], problem = "";
+    try { branches = await updates.branches(); } catch (error) { problem = error.message; }
+    return { repo: UPDATE_REPO, testBranch: UPDATE_TEST_BRANCH, version: CONNECTOR_VERSION, build: BUILD, branches, problem, ...updates.status() };
+  });
+  route("post", "/updates", "admin", async (req, _res, who) => {
+    const ref = String(req.body?.ref || "").trim();
+    extra.prove(req, who, `update:${ref}`);
+    try { await updates.request(ref, who.user.email); }
+    catch (error) { throw new Problem(error.status || 502, error.message); }
+    log("setup_update_requested", who, { ref });
+    return { ok: true, ref };
   });
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
