@@ -365,7 +365,8 @@ function updatesCard() {
     if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; return again(3000); }
     if (waiting && data.last?.state !== "running") { waiting = null; }
   }
-  load();
+  // Wait until the card is on the page: the check above stops polling once it is gone.
+  setTimeout(load, 0);
   return section("\u21e7", "", "Updates", "Try a branch from GitHub on this server, then go back to main when you\u2019re done. Only administrators can do this, and it asks for your passkey or password.", null, body, spot);
 }
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
