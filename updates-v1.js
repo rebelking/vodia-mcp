@@ -8,6 +8,8 @@ import { join } from "node:path";
 export const UPDATE_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(process.env.VODIA_MCP_REPO || "") ? process.env.VODIA_MCP_REPO : "rebelking/vodia-mcp";
 // The same rule the helper checks again before it runs anything.
 export const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+// The branch people test on. The Updates page lists only this one, main and the running one unless asked for all.
+export const UPDATE_TEST_BRANCH = SAFE_REF.test(process.env.VODIA_MCP_TEST_BRANCH || "") ? process.env.VODIA_MCP_TEST_BRANCH : "setup-updates";
 const HELPER = "/etc/systemd/system/vodia-mcp-update.path";
 const LOG = "/var/log/vodia-mcp/update.log";
 

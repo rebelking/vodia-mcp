@@ -9,7 +9,7 @@ import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
-import { createUpdates, UPDATE_REPO } from "./updates-v1.js";
+import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -550,7 +550,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   route("get", "/updates", "admin", async () => {
     let branches = [], problem = "";
     try { branches = await updates.branches(); } catch (error) { problem = error.message; }
-    return { repo: UPDATE_REPO, version: CONNECTOR_VERSION, build: BUILD, branches, problem, ...updates.status() };
+    return { repo: UPDATE_REPO, testBranch: UPDATE_TEST_BRANCH, version: CONNECTOR_VERSION, build: BUILD, branches, problem, ...updates.status() };
   });
   route("post", "/updates", "admin", async (req, _res, who) => {
     const ref = String(req.body?.ref || "").trim();

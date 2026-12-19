@@ -328,7 +328,7 @@ function feedbackCard() {
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
 function updatesCard() {
   const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Checking GitHub\u2026"));
-  let timer, waiting = null;
+  let timer, waiting = null, showAll = false;
   const stop = () => clearTimeout(timer);
   const again = (ms) => { stop(); timer = setTimeout(load, ms); };
   async function load() {
@@ -352,7 +352,14 @@ function updatesCard() {
     if (data.log && (busy || data.last?.state === "failed")) parts.push(h("details", { open: data.last?.state === "failed" }, h("summary", {}, "What the installer is doing"), h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto" }, data.log)));
     if (data.problem) parts.push(note("bad", data.problem));
     if (data.branches.length) {
-      const pick = h("select", { "aria-label": "Branch" }, ...data.branches.map((b) => h("option", { value: b.name, selected: b.name === running }, b.name + (b.name === running ? " (running now)" : b.name === "main" ? " (live)" : "") + (b.sha ? " \u00b7 " + b.sha : ""))));
+      // Short list by default: live, the test branch and what is running. The rest only on request.
+      const short = new Set(["main", running, data.testBranch]);
+      const label = (b) => b.name + (b.name === running ? " (running now)" : b.name === "main" ? " (live)" : b.name === data.testBranch ? " (test)" : "") + (b.sha ? " \u00b7 " + b.sha : "");
+      const pick = h("select", { "aria-label": "Branch" });
+      const fill = () => { const keep = pick.value || running; pick.replaceChildren(...data.branches.filter((b) => showAll || short.has(b.name)).map((b) => h("option", { value: b.name, selected: b.name === keep }, label(b)))); };
+      fill();
+      const more = data.branches.length > data.branches.filter((b) => short.has(b.name)).length && h("label", { className: "muted", style: "font-size:13px" },
+        h("input", { type: "checkbox", checked: showAll, onchange: (event) => { showAll = event.target.checked; fill(); pick.dispatchEvent(new Event("change")); } }), " Show all branches");
       const compare = h("a", { href: `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`, target: "_blank", rel: "noopener" }, "See what\u2019s different \u2197");
       pick.addEventListener("change", () => { compare.href = `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`; });
       const go = h("button", { type: "button", className: "main", disabled: busy || !data.helper }, "Install this branch");
@@ -364,7 +371,7 @@ function updatesCard() {
       }));
       const back = running !== "main" && h("button", { type: "button", disabled: busy || !data.helper }, "Go back to main");
       if (back) back.addEventListener("click", () => { pick.value = "main"; go.click(); });
-      parts.push(h("div", { className: "row" }, pick, go, back), compare);
+      parts.push(h("div", { className: "row" }, pick, go, back), more, compare);
     }
     body.replaceChildren(...parts);
     if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; return again(3000); }
