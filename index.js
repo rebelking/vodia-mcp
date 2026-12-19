@@ -6283,6 +6283,7 @@ server.registerTool(
         connectorVersion: CONNECTOR_VERSION,
         build: BUILD_REF || null,
         builtAt: BUILD_DATE || null,
+        updateCard: { green: { title: "Server was updated today", show: ["version", "branch", "built"] }, amber: { title: "Refresh your connector", text: "Your chat shows an older build than the server. Turn the connector off and on, or start a new chat." }, rule: "Show green when builtAt is within the last 24 hours and the build matches what the app connected with; show amber when it does not match; otherwise show a plain Server is running card." },
         updateNotice: { running: `${CONNECTOR_VERSION}${BUILD_REF ? ` on ${BUILD_REF}` : ""}${BUILD_DATE ? `, built ${BUILD_DATE}` : ""}`, refresh: REFRESH_NOTICE, check: "Compare this build with the version your AI app showed when it connected (serverInfo, shown as version+branch). If they differ, or a tool added in a recent update is missing, the app has the old list." },
         mode: approvalMode ? "learning-approval-only" : adminMode ? "policy-controlled-full-admin" : "strict-read-only",
         vodiaApiVersion: catalog.vodiaApiVersion,

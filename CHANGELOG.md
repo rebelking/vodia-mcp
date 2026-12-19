@@ -7,6 +7,7 @@
 
 ## Unreleased
 
+- Update card on the setup page (green "Server was updated today" with version, branch and build time; plain "Server is running" after a day). `get_connector_info` returns the card text (`updateCard`) with the green and amber rules for chats.
 - Update notice: the setup page menu shows the version, branch and build time with a reminder to refresh the connector after an update. `get_connector_info` returns the same (`builtAt`, `updateNotice`) so an AI can compare it with the build the app connected to.
 
 - New read-only tool `get_page_choices`: the real dropdown choices from the full PBX page scan (conference, park orbit, queue, hotel/PMS, SMS providers, buttons, audio, admin settings and more), by page and field. Saved in `generated/scanned-page-choices.json`.
