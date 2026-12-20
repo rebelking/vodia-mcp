@@ -1,6 +1,16 @@
 const main = document.getElementById("main"), top_ = document.getElementById("top");
 let csrf = "";
 
+function updateCard(state) {
+  const parts = String(state.build || "").split(" "), when = parts[1] ? new Date(parts[1]) : null;
+  const ok = when && !isNaN(when), fresh = ok && Date.now() - when.getTime() < 86400000;
+  const row = (k, v) => h("div", { style: "display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:4px" }, h("span", { className: "muted", style: "font-size:12px" }, k), h("span", {}, v));
+  return h("div", { className: "update-card", style: "margin:14px 0 0;border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px" },
+    h("div", { style: "background:" + (fresh ? "var(--ok-bg,#e6f4ea)" : "var(--bg,#f4f4f4)") + ";color:" + (fresh ? "var(--ok,#1e6b34)" : "inherit") + ";border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600" }, fresh ? "Server was updated today" : "Server is running"),
+    row("Version", state.version || ""), row("Branch", parts[0] || "unknown"), row("Built", ok ? when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "unknown"),
+    h("p", { className: "muted", style: "font-size:12px;margin:8px 0 0" }, "Just updated? Refresh the connector in your AI app, or start a new chat, so it sees the new tools."));
+}
+
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -313,7 +323,7 @@ function setupPage(state, link) {
   // The version sits at the top, next to the name.
   document.getElementById("version-chip")?.remove();
   document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: state.build ? "Installed " + state.build.split(" ")[1] : "" }, "v" + (state.version || "") + ((state.build || "").split(" ")[0] ? " \u00b7 " + state.build.split(" ")[0] : "")));
-  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside), h("div", { className: "pane" }, current[2]())));
+  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, updateCard(state)), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
 }
 // Phone notifications: a buzz the moment a change is waiting for approval.

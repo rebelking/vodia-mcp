@@ -46,6 +46,17 @@ Everything below, down to the 1.1.0 follow-up, is in this release. The main addi
 ## Unreleased
 
 - Auto attendant greetings: `plan_set_attendant_greeting_text` sets a text-to-speech welcome greeting; `stage_audio_upload` + `plan_upload_attendant_audio` upload a WAV to a prompt slot (sent as real audio, not JSON, and read back afterwards); `get_attendant_greeting` shows what callers hear.
+- Update card page renamed to v2 so AI apps drop their saved copy of the old page.
+- Update card: the "connected with" row is hidden when empty, and the refresh note shows only on the amber card.
+- Real update card in chats (MCP app): `get_connector_info` now opens a drawn card with a banner, version, branch and build time. Green "Server was updated today", plain "Server is running" after a day, amber "Refresh your connector" when `connected_build` shows the app is behind. Built with `node scripts/build-update-card.mjs`.
+- Update card on the setup page (green "Server was updated today" with version, branch and build time; plain "Server is running" after a day). `get_connector_info` returns the card text (`updateCard`) with the green and amber rules for chats.
+- Update notice: the setup page menu shows the version, branch and build time with a reminder to refresh the connector after an update. `get_connector_info` returns the same (`builtAt`, `updateNotice`) so an AI can compare it with the build the app connected to.
+
+- New read-only tool `get_page_choices`: the real dropdown choices from the full PBX page scan (conference, park orbit, queue, hotel/PMS, SMS providers, buttons, audio, admin settings and more), by page and field. Saved in `generated/scanned-page-choices.json`.
+
+- The page scanner report has a "What the PBX needs" section: lists that came back empty (ring melodies, dial plans, DIDs, locations, queues...) with what to create so the next scan sees their choices. Also saved as `scan-needs.json`.
+
+- Page scanner reads every known PBX edit page by default (extensions, attendants, ring groups, queues, conferences, orbits, service flags, dial plans, DIDs, SMS, hotel, tenant and system settings), keeps each field's label, and writes one merged `scan-fields.json`.
 
 - Tenant settings dropdowns read from the PBX 70.10 page: caller-ID policy, anonymous callers, display format, contact format, redirect destinations, call report format, transcription provider, cell night times. All fixed dropdowns found on 40 PBX pages are saved in `generated/page-dropdowns.json` for reference.
 - `scripts/scan-pbx-pages.mjs`: reads the PBX's own web pages (read-only, GET only) and lists every dropdown with its choices and every field, marking what the MCP does not know yet. Replaces sending HAR files. Writes scan-report.md and scan-report.json.

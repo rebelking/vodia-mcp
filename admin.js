@@ -23,6 +23,7 @@ import {
 } from "./learned.js";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
+export const scannedChoices = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "generated/scanned-page-choices.json"), "utf8"));
 export const fieldCatalog = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "generated/field-catalog.json"), "utf8"));
 
 // Find PBX setting names by what a person calls them, e.g. "voicemail pin" or "queue wait time".
@@ -2152,6 +2153,27 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (!list) throw new Error("No choices could be read for this field.");
       return success(list, { domain, field }, `${list.choices.length} choices for ${list.title}, plus "${list.empty}".`);
     } catch (error) { return failure(error, "field choices"); }
+  });
+
+  server.registerTool("get_page_choices", {
+    title: "Show the dropdown choices on a PBX page",
+    description: "Show the real dropdown choices found on a PBX edit page (for example tenant/conf.htm, tenant/pms.htm, tenant/sms.htm, admin/settings.htm), as scanned from a PBX 70.10. Give a page, optionally a field; with neither, lists the pages. Also says which lists fill in after the page loads (ring melodies, dial plans...). Fixed lists only: use get_field_choices for lists that belong to one account. Read-only.",
+    inputSchema: { page: z.string().min(2).max(80).optional().describe("Page such as tenant/conf.htm"), field: z.string().min(1).max(80).optional() },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ page, field }) => {
+    audit("get_page_choices", { actor, page, field });
+    try {
+      const pages = scannedChoices.pages;
+      if (!page) return success({ pages: Object.keys(pages) }, {}, `${Object.keys(pages).length} scanned pages.`);
+      const key = Object.keys(pages).find((name) => name === page || name === `tenant/${page}` || name === `admin/${page}`);
+      if (!key) throw new Error(`No scan for "${page}". Pages: ${Object.keys(pages).join(", ")}.`);
+      const entry = pages[key];
+      if (!field) return success({ page: key, fields: Object.fromEntries(Object.entries(entry.fields).map(([name, list]) => [name, list.length])), filledAfterLoad: entry.filledLater }, { page: key }, `${Object.keys(entry.fields).length} dropdowns on ${key}.`);
+      const list = entry.fields[field];
+      if (!list) throw new Error(entry.filledLater.includes(field) ? `"${field}" fills in after the page loads, so it has no fixed list; ask for the real values with the matching list tool.` : `"${field}" is not a scanned dropdown on ${key}. Dropdowns: ${Object.keys(entry.fields).join(", ")}.`);
+      return success({ page: key, field, choices: list.map(([value, label]) => ({ value, label })) }, { page: key, field }, `${list.length} choices for ${field} on ${key}.`);
+    } catch (error) { return failure(error, "page choices"); }
   });
 
   server.registerTool("find_setting_field", {

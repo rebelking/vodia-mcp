@@ -1,0 +1,5214 @@
+{
+ "source": "scripts/scan-pbx-pages.mjs on PBX 70.10, 2026-12-19, tenant/acd2.htm onward; page chrome removed. Each field: [value, label].",
+ "pages": {
+  "tenant/acd3.htm": {
+   "fields": {
+    "days": [
+     [
+      "today",
+      "Today"
+     ],
+     [
+      "yesterday",
+      "Yesterday"
+     ],
+     [
+      "this week",
+      "This week"
+     ],
+     [
+      "last week",
+      "Previous week"
+     ],
+     [
+      "this month",
+      "This month"
+     ],
+     [
+      "last month",
+      "Previous month"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/acd6.htm": {
+   "fields": {
+    "muting": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "0",
+      "Mute Completely"
+     ],
+     [
+      "10",
+      "Mute to 10 %"
+     ],
+     [
+      "20",
+      "Mute to 20 %"
+     ],
+     [
+      "50",
+      "Mute to 50 %"
+     ],
+     [
+      "100",
+      "Don't Mute"
+     ]
+    ],
+    "flag0": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag1": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag2": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag3": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag4": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag5": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag6": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag7": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag8": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "flag9": [
+     [
+      "",
+      "No specific time excluded"
+     ]
+    ],
+    "callback_flag": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "callback_dialplan": [
+     [
+      "",
+      "Domain Default"
+     ]
+    ],
+    "cugap": [
+     [
+      "30",
+      "30 sec"
+     ],
+     [
+      "60",
+      "1 min"
+     ],
+     [
+      "120",
+      "2 min"
+     ],
+     [
+      "300",
+      "5 min"
+     ],
+     [
+      "600",
+      "10 min"
+     ],
+     [
+      "1200",
+      "20 min"
+     ],
+     [
+      "1800",
+      "30 min"
+     ],
+     [
+      "2700",
+      "45 min"
+     ],
+     [
+      "3600",
+      "60 min"
+     ],
+     [
+      "4500",
+      "90 min"
+     ],
+     [
+      "7200",
+      "2 hr"
+     ],
+     [
+      "14400",
+      "4 hr"
+     ],
+     [
+      "28800",
+      "8 hr"
+     ],
+     [
+      "43200",
+      "12 hr"
+     ],
+     [
+      "86400",
+      "24 hr"
+     ],
+     [
+      "172800",
+      "48 hr"
+     ]
+    ],
+    "keySelector": [
+     [
+      "",
+      "Add a key"
+     ]
+    ],
+    "act0": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act1": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act2": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act3": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act4": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act5": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act6": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act7": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act8": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "act9": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ],
+    "actf": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ],
+     [
+      "record",
+      "Turn off recording"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/acd7.htm": {
+   "fields": {
+    "search-user": [
+     [
+      "",
+      "None"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/acd8.htm": {
+   "fields": {
+    "statusFilter": [
+     [
+      "",
+      "All"
+     ],
+     [
+      "pending",
+      "Pending"
+     ],
+     [
+      "trying",
+      "In progress"
+     ],
+     [
+      "ok",
+      "Done"
+     ],
+     [
+      "error",
+      "Failed"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/acd9.htm": {
+   "fields": {
+    "new-category": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "edit-category": [
+     [
+      "",
+      "None"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/conf.htm": {
+   "fields": {
+    "language": [
+     [
+      "",
+      "Default System IVR Language"
+     ]
+    ],
+    "mod_enter": [
+     [
+      "no_mod",
+      "Start the conference without moderator"
+     ],
+     [
+      "mute_all",
+      "Mute all participants"
+     ],
+     [
+      "unmute_enter",
+      "Mute all participants until moderator enters the conference"
+     ],
+     [
+      "unmute_explicit",
+      "Mute all participants until moderator un-mutes the conference"
+     ]
+    ],
+    "mod_exit": [
+     [
+      "no_change",
+      "Continue the conference"
+     ],
+     [
+      "mute_all",
+      "Mute all participants on exit"
+     ],
+     [
+      "hangup_all",
+      "Hang up the conference on exit"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/orbit.htm": {
+   "fields": {
+    "reminder": [
+     [
+      "",
+      "Domain Default"
+     ],
+     [
+      "false",
+      "Turned off"
+     ],
+     [
+      "20",
+      "After 20 seconds"
+     ],
+     [
+      "40",
+      "After 40 seconds"
+     ],
+     [
+      "60",
+      "After 1 minute"
+     ],
+     [
+      "120",
+      "After 2 minutes"
+     ],
+     [
+      "180",
+      "After 3 minutes"
+     ],
+     [
+      "240",
+      "After 4 minutes"
+     ],
+     [
+      "300",
+      "After 5 minutes"
+     ],
+     [
+      "600",
+      "After 10 minutes"
+     ],
+     [
+      "1200",
+      "After 20 minutes"
+     ]
+    ],
+    "page_duration": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "20",
+      "After 20 seconds"
+     ],
+     [
+      "40",
+      "After 40 seconds"
+     ],
+     [
+      "60",
+      "After 1 minute"
+     ],
+     [
+      "120",
+      "After 2 minutes"
+     ],
+     [
+      "180",
+      "After 3 minutes"
+     ],
+     [
+      "240",
+      "After 4 minutes"
+     ],
+     [
+      "300",
+      "After 5 minutes"
+     ],
+     [
+      "600",
+      "After 10 minutes"
+     ],
+     [
+      "1200",
+      "After 20 minutes"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/srvflag.htm": {
+   "fields": {
+    "holidayActionSelect": [
+     [
+      "",
+      "Please select an action"
+     ],
+     [
+      "copy",
+      "Copy"
+     ],
+     [
+      "paste",
+      "Paste"
+     ],
+     [
+      "delete",
+      "Delete"
+     ]
+    ],
+    "ctrlflag": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "audio1": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "audio2": [
+     [
+      "",
+      "None"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/callcard.htm": {
+   "fields": {
+    "autodial": [
+     [
+      "",
+      "User must press pound"
+     ],
+     [
+      "nanpa",
+      "System dials automatically (NANPA)"
+     ],
+     [
+      "row",
+      "System dials automatically (ROW)"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/colines.htm": {
+   "fields": {},
+   "filledLater": [
+    "trunk"
+   ]
+  },
+  "tenant/ivrnode.htm": {
+   "fields": {
+    "language": [
+     [
+      "",
+      "Default System IVR Language"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/ivrnode2.htm": {
+   "fields": {
+    "acturl_method": [
+     [
+      "GET",
+      "GET"
+     ],
+     [
+      "POST",
+      "POST"
+     ],
+     [
+      "PUT",
+      "PUT"
+     ],
+     [
+      "DELETE",
+      "DELETE"
+     ]
+    ],
+    "acturl_encoding": [
+     [
+      "json",
+      "JSON"
+     ],
+     [
+      "xml",
+      "XML"
+     ],
+     [
+      "url",
+      "URL"
+     ],
+     [
+      "ascii",
+      "ASCII"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/ptt.htm": {
+   "fields": {
+    "record": [
+     [
+      "false",
+      "Live playback"
+     ],
+     [
+      "true",
+      "Play recorded message"
+     ],
+     [
+      "static",
+      "Play the associated wav file"
+     ],
+     [
+      "trigger",
+      "Trigger playback"
+     ]
+    ],
+    "start_page_audio": [
+     [
+      "",
+      "Default"
+     ]
+    ],
+    "end_page_audio": [
+     [
+      "",
+      "Default"
+     ]
+    ],
+    "call_mode": [
+     [
+      "",
+      "Anonymous announcement"
+     ],
+     [
+      "from",
+      "Include caller-ID"
+     ],
+     [
+      "to",
+      "Include number of called account"
+     ],
+     [
+      "fromto",
+      "Include both caller-ID and number of called account"
+     ],
+     [
+      "file",
+      "Use file"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/dialplan_edit.htm": {
+   "fields": {
+    "glob": [
+     [
+      "",
+      "Tenant number presentation"
+     ],
+     [
+      "nanpa",
+      "For NANPA (10 digits)"
+     ],
+     [
+      "nanpa2",
+      "For NANPA (11 digits)"
+     ],
+     [
+      "row",
+      "For ROW (0 or 00 format)"
+     ],
+     [
+      "row2",
+      "For ROW (00 format)"
+     ],
+     [
+      "row3",
+      "For ROW (always include area code)"
+     ],
+     [
+      "plus",
+      "Use + symbol at beginning"
+     ],
+     [
+      "noplus",
+      "E.164 (without leading +)"
+     ],
+     [
+      "no0",
+      "Domestic numbers without leading 0"
+     ],
+     [
+      "jpn",
+      "International Prefix 010"
+     ],
+     [
+      "aus",
+      "International Prefix 0011"
+     ],
+     [
+      "norewrite",
+      "Don't rewrite"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/did.htm": {
+   "fields": {},
+   "filledLater": [
+    "account",
+    "add-trunk",
+    "add-user"
+   ]
+  },
+  "tenant/settings.htm": {
+   "fields": {
+    "default_dialplan": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "locale_tones": [
+     [
+      "",
+      "Default system tone scheme"
+     ]
+    ],
+    "rb": [
+     [
+      "",
+      "Default System Ringback"
+     ]
+    ],
+    "rbb": [
+     [
+      "",
+      "Default System Ringback"
+     ]
+    ],
+    "default_location": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "epage": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "efile": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "dndflag": [
+     [
+      "",
+      "Set at midnight"
+     ]
+    ],
+    "melody": [
+     [
+      "",
+      "No specific ring melody"
+     ]
+    ],
+    "melodyh": [
+     [
+      "",
+      "No specific ring melody"
+     ]
+    ],
+    "melodyt": [
+     [
+      "",
+      "No specific ring melody"
+     ]
+    ],
+    "callback_flag": [
+     [
+      "",
+      "Always"
+     ]
+    ]
+   },
+   "filledLater": [
+    "dp"
+   ]
+  },
+  "tenant/sms.htm": {
+   "fields": {
+    "sms_provider": [
+     [
+      "getsend",
+      "HTTP GET"
+     ],
+     [
+      "bandwidth",
+      "Bandwidth"
+     ],
+     [
+      "bulksms",
+      "BulkSMS"
+     ],
+     [
+      "enfonicasms",
+      "Enfonica"
+     ],
+     [
+      "flowroute",
+      "Flowroute"
+     ],
+     [
+      "infobip",
+      "Infobip"
+     ],
+     [
+      "inteliquent",
+      "Inteliquent"
+     ],
+     [
+      "isptelecom",
+      "ISP Telecom"
+     ],
+     [
+      "ixica",
+      "IXICA"
+     ],
+     [
+      "messagemedia",
+      "MessageMedia"
+     ],
+     [
+      "peoplefone",
+      "Peoplefone"
+     ],
+     [
+      "questblue",
+      "QuestBlue"
+     ],
+     [
+      "rezzo",
+      "Rezzo"
+     ],
+     [
+      "siptrunk",
+      "SIPTrunk"
+     ],
+     [
+      "skyetel",
+      "Skyetel"
+     ],
+     [
+      "sparknz",
+      "Spark New Zealand"
+     ],
+     [
+      "telnyx",
+      "Telnyx"
+     ],
+     [
+      "textmagic",
+      "TextMagic"
+     ],
+     [
+      "thinq",
+      "Thinq"
+     ],
+     [
+      "twilio",
+      "Twilio"
+     ],
+     [
+      "voipinnovations",
+      "VoIP Innovations"
+     ],
+     [
+      "voipms",
+      "VoIP.ms"
+     ],
+     [
+      "voxtelesys",
+      "VoxTelesys"
+     ],
+     [
+      "whatsapp",
+      "WhatsApp"
+     ]
+    ],
+    "policy": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "opting": [
+     [
+      "out",
+      "Opt-out"
+     ],
+     [
+      "in",
+      "Opt-in"
+     ]
+    ],
+    "srvflag1": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag2": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag3": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag4": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag5": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag6": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag7": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag8": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag9": [
+     [
+      "",
+      "Always"
+     ]
+    ],
+    "srvflag10": [
+     [
+      "",
+      "Always"
+     ]
+    ]
+   },
+   "filledLater": [
+    "provider",
+    "provider",
+    "ani",
+    "policy"
+   ]
+  },
+  "tenant/pms.htm": {
+   "fields": {
+    "roomdp": [
+     [
+      "",
+      "Default"
+     ]
+    ],
+    "roomdp0": [
+     [
+      "",
+      "Default"
+     ]
+    ],
+    "roomdp1": [
+     [
+      "",
+      "Default"
+     ]
+    ],
+    "room_from_header": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "id",
+      "Calling-Party"
+     ],
+     [
+      "name",
+      "Group name"
+     ],
+     [
+      "display",
+      "Group name (Calling Name)"
+     ],
+     [
+      "number",
+      "Group name (Calling number)"
+     ],
+     [
+      "position",
+      "Position"
+     ],
+     [
+      "department",
+      "Department"
+     ],
+     [
+      "building",
+      "Building"
+     ],
+     [
+      "room",
+      "Room"
+     ],
+     [
+      "account",
+      "Account"
+     ],
+     [
+      "cmc1",
+      "Calling party name (CMC)"
+     ],
+     [
+      "cmc2",
+      "Calling party number (CMC)"
+     ],
+     [
+      "$f ($t)",
+      "From (To)"
+     ],
+     [
+      "$f ($r)",
+      "From (Trunk)"
+     ],
+     [
+      "$r ($t)",
+      "Trunk (From)"
+     ],
+     [
+      "original",
+      "Original caller-ID"
+     ],
+     [
+      "anonymous",
+      "Anonymous"
+     ]
+    ],
+    "room_from_header2": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "id",
+      "Calling-Party"
+     ],
+     [
+      "name",
+      "Group name"
+     ],
+     [
+      "display",
+      "Group name (Calling Name)"
+     ],
+     [
+      "number",
+      "Group name (Calling number)"
+     ],
+     [
+      "position",
+      "Position"
+     ],
+     [
+      "department",
+      "Department"
+     ],
+     [
+      "building",
+      "Building"
+     ],
+     [
+      "room",
+      "Room"
+     ],
+     [
+      "account",
+      "Account"
+     ],
+     [
+      "cmc1",
+      "Calling party name (CMC)"
+     ],
+     [
+      "cmc2",
+      "Calling party number (CMC)"
+     ],
+     [
+      "$f ($t)",
+      "From (To)"
+     ],
+     [
+      "$f ($r)",
+      "From (Trunk)"
+     ],
+     [
+      "$r ($t)",
+      "Trunk (From)"
+     ],
+     [
+      "original",
+      "Original caller-ID"
+     ],
+     [
+      "anonymous",
+      "Anonymous"
+     ]
+    ],
+    "wakeup_acd": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "prompt2": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt3": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt4": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt5": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt6": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt7": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt8": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt9": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "prompt0": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "aa_sales",
+      "For sales, ..."
+     ],
+     [
+      "aa_support",
+      "For support, ..."
+     ],
+     [
+      "aa_accounting",
+      "For accounting, ..."
+     ],
+     [
+      "aa_investor",
+      "For investor relations, ..."
+     ],
+     [
+      "aa_public",
+      "For public relations, ..."
+     ],
+     [
+      "aa_complain",
+      "For customer care, ..."
+     ],
+     [
+      "aa_marketing",
+      "For marketing, ..."
+     ],
+     [
+      "aa_procurement",
+      "For supplier relations, ..."
+     ],
+     [
+      "aa_repair",
+      "For repair services, ..."
+     ],
+     [
+      "aa_legal",
+      "For the legal department, ..."
+     ],
+     [
+      "aa_reservations",
+      "For reservations, ..."
+     ],
+     [
+      "aa_laundry",
+      "For laundry services, ..."
+     ],
+     [
+      "aa_housekeep",
+      "For housekeeping, ..."
+     ],
+     [
+      "aa_reception",
+      "For the reception, ..."
+     ],
+     [
+      "aa_roomservice",
+      "For room service, ..."
+     ],
+     [
+      "aa_frontdesk",
+      "For the front desk, ..."
+     ],
+     [
+      "aa_operator",
+      "For the operator, ..."
+     ],
+     [
+      "aa_customer",
+      "For customer services, ..."
+     ],
+     [
+      "aa_valet",
+      "For the valet service, ..."
+     ],
+     [
+      "aa_fitness",
+      "For the fitness facilities, ..."
+     ],
+     [
+      "aa_healthclub",
+      "For the health club, ..."
+     ],
+     [
+      "aa_bar",
+      "For the bar, ..."
+     ],
+     [
+      "aa_medical",
+      "For medical assistance, ..."
+     ],
+     [
+      "aa_restaurant",
+      "For the restaurant, ..."
+     ],
+     [
+      "aa_airline",
+      "For airline services, ..."
+     ],
+     [
+      "aa_bus",
+      "For transportation, ..."
+     ],
+     [
+      "aa_shuttle",
+      "For the shuttle bus, ..."
+     ],
+     [
+      "aa_golf",
+      "For the golf court, ..."
+     ],
+     [
+      "aa_tour",
+      "For tour reservations, ..."
+     ],
+     [
+      "aa_businesscenter",
+      "For the business center, ..."
+     ],
+     [
+      "aa_store",
+      "For the store, ..."
+     ],
+     [
+      "aa_massage",
+      "For the massage service, ..."
+     ],
+     [
+      "aa_luggage",
+      "For baggage services, ..."
+     ],
+     [
+      "aa_concierge",
+      "For the concierge, ..."
+     ],
+     [
+      "aa_bell_captain",
+      "For the bell captain, ..."
+     ],
+     [
+      "aa_voicemail",
+      "For voice mail, ..."
+     ],
+     [
+      "aa_checkout",
+      "For check out, ..."
+     ],
+     [
+      "aa_intcall",
+      "For international calls, ..."
+     ],
+     [
+      "aa_emergency",
+      "In case of emergency, ..."
+     ],
+     [
+      "aa_wakeup",
+      "To set your wake-up call, ..."
+     ],
+     [
+      "aa_toroom",
+      "To call a guest room, ..."
+     ],
+     [
+      "aa_other_inquiries",
+      "For all other inquiries, ..."
+     ],
+     [
+      "aa_accounts_payable",
+      "For account payable, \u2026"
+     ],
+     [
+      "aa_accounts_receivables",
+      "For accounts receivables, \u2026"
+     ],
+     [
+      "aa_bistro_division",
+      "To reach our Bistro division, ..."
+     ],
+     [
+      "aa_branch_manager",
+      "For the branch manager, \u2026"
+     ],
+     [
+      "aa_equipment",
+      "For equipment service, \u2026"
+     ],
+     [
+      "aa_food_service_manager",
+      "For the food service manager, \u2026"
+     ],
+     [
+      "aa_not_existing_customer",
+      "If you are not an existing customer, \u2026"
+     ],
+     [
+      "aa_office_closed",
+      "Our office is presently closed"
+     ],
+     [
+      "aa_place_order",
+      "To place an order, \u2026"
+     ],
+     [
+      "aa_please_note_options",
+      "Options have been changed"
+     ],
+     [
+      "aa_receiving",
+      "For the receiving area, \u2026"
+     ],
+     [
+      "aa_receptionist",
+      "To reach our receptionist, \u2026"
+     ],
+     [
+      "aa_service_call",
+      "To place a service call, \u2026"
+     ],
+     [
+      "aa_shipping",
+      "For the shipping area, \u2026"
+     ],
+     [
+      "aa_shipping_receiving",
+      "For the shipping and receiving center, \u2026"
+     ],
+     [
+      "aa_tech_support",
+      "For the technical support service, \u2026"
+     ],
+     [
+      "aa_warehouse",
+      "For the warehouse, \u2026"
+     ],
+     [
+      "aa_business_dev",
+      "For Business Development\u2026"
+     ],
+     [
+      "aa_business_operation",
+      "For Business Operations\u2026"
+     ],
+     [
+      "aa_procurement2",
+      "To reach procurement\u2026"
+     ],
+     [
+      "aa_std_practices",
+      "To reach standards & practices\u2026"
+     ],
+     [
+      "aa_hr",
+      "To reach human resources\u2026"
+     ],
+     [
+      "aa_president_office",
+      "To reach the office of the president\u2026"
+     ],
+     [
+      "aa_national_account",
+      "For national accounts\u2026"
+     ],
+     [
+      "aa_continue_english",
+      "To continue with English, \u2026"
+     ],
+     [
+      "aa_setup_new_account",
+      "To setup a new account, \u2026"
+     ],
+     [
+      "aa_office_hours",
+      "For office hours, \u2026"
+     ],
+     [
+      "aa_more_info",
+      "If you would like more information regarding our services press \u2026"
+     ]
+    ],
+    "uhll_type": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "uhll",
+      "UHLL"
+     ],
+     [
+      "fias",
+      "FIAS"
+     ],
+     [
+      "shiji",
+      "Shiji"
+     ],
+     [
+      "cloudbeds",
+      "Cloudbeds"
+     ],
+     [
+      "gcpabx",
+      "FIAS (Legacy)"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/mailbox.htm": {
+   "fields": {
+    "t38_inbound": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "false",
+      "Don't use"
+     ],
+     [
+      "true",
+      "Accept but don't offer"
+     ],
+     [
+      "cng",
+      "Offer after FAX detection"
+     ],
+     [
+      "1",
+      "Offer after 1 CNG tone"
+     ],
+     [
+      "2",
+      "Offer after 2 CNG tone"
+     ],
+     [
+      "3",
+      "Offer after 3 CNG tone"
+     ]
+    ],
+    "t38_outbound": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "true",
+      "Offer and accept"
+     ],
+     [
+      "false",
+      "Accept but don't offer"
+     ],
+     [
+      "reject",
+      "Don't accept and don't offer"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/moh.htm": {
+   "fields": {
+    "codec": [
+     [
+      "l16b",
+      "Linear 16 bit/sample 8kHz mono (Big Endian)"
+     ],
+     [
+      "l16l",
+      "Linear 16 bit/sample 8kHz mono (Little Endian)"
+     ],
+     [
+      "pcmu",
+      "PCM ulaw (8 kHz)"
+     ],
+     [
+      "pcma",
+      "PCM alaw (8 kHz)"
+     ]
+    ],
+    "addKeySelector": [
+     [
+      "",
+      "Add a key"
+     ]
+    ],
+    "act0": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act1": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act2": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act3": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act4": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act5": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act6": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act7": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act8": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "act9": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "acts": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "actp": [
+     [
+      "",
+      "Redirect to number"
+     ],
+     [
+      "text",
+      "Send text message to caller"
+     ],
+     [
+      "http",
+      "Trigger HTTP GET to URL"
+     ]
+    ],
+    "editKeySelector": [
+     [
+      "",
+      "Add a key"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/audiofiles.htm": {
+   "fields": {
+    "atype": [
+     [
+      "false",
+      "General Audio File"
+     ],
+     [
+      "true",
+      "Ringback"
+     ]
+    ],
+    "mask": [
+     [
+      "",
+      "Use the file as is (no cadence)"
+     ],
+     [
+      "111111111111111111110000000000000000000000000000000000000000",
+      "North America \u00b7 2 s / 4 s"
+     ],
+     [
+      "111111111100000000000000000000",
+      "United Kingdom, Australia, Japan \u00b7 1 s / 2 s"
+     ],
+     [
+      "11111111110000000000000000000000000000000000000000",
+      "Germany, Italy, Brazil, China \u00b7 1 s / 4 s"
+     ],
+     [
+      "11111111111111100000000000000000000000000000000000",
+      "France \u00b7 1.5 s / 3.5 s"
+     ],
+     [
+      "custom",
+      "Custom"
+     ],
+     [
+      "111111100000011111110000000000000000000000000000000000000000",
+      "1-0-1"
+     ],
+     [
+      "111100001111000011110000000000000000000000000000000000000000",
+      "1-0-1-0-1"
+     ],
+     [
+      "111111110000111111110000000000000000000000000000000000000000",
+      "1-1-0-1-1"
+     ],
+     [
+      "111110000011111111110000000000000000000000000000000000000000",
+      "1-0-1-1"
+     ],
+     [
+      "111000000000000000000000000000000000000000000000000000000000",
+      "1-0-0-0"
+     ],
+     [
+      "111110000000000111110000000000000000000000000000000000000000",
+      "1-0-0-1"
+     ],
+     [
+      "111110000011111000000000000000000000000000000000000000000000",
+      "1-0-1-0"
+     ]
+    ],
+    "volume": [
+     [
+      "25",
+      "25%"
+     ],
+     [
+      "50",
+      "50%"
+     ],
+     [
+      "75",
+      "75%"
+     ],
+     [
+      "100",
+      "100%"
+     ],
+     [
+      "125",
+      "125%"
+     ],
+     [
+      "150",
+      "150%"
+     ],
+     [
+      "200",
+      "200%"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/buttons.htm": {
+   "fields": {
+    "identity": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "1",
+      "1"
+     ],
+     [
+      "2",
+      "2"
+     ],
+     [
+      "3",
+      "3"
+     ],
+     [
+      "4",
+      "4"
+     ],
+     [
+      "5",
+      "5"
+     ],
+     [
+      "6",
+      "6"
+     ],
+     [
+      "7",
+      "7"
+     ],
+     [
+      "8",
+      "8"
+     ],
+     [
+      "9",
+      "9"
+     ]
+    ],
+    "type": [
+     [
+      "default",
+      "Default"
+     ],
+     [
+      "none",
+      "Not assigned"
+     ],
+     [
+      "local",
+      "Configure on phone"
+     ],
+     [
+      "private",
+      "Private line"
+     ],
+     [
+      "attendant",
+      "Auto Attendant"
+     ],
+     [
+      "hunt",
+      "Ring Group"
+     ],
+     [
+      "queue",
+      "Call Queue"
+     ],
+     [
+      "extension",
+      "Extension BLF"
+     ],
+     [
+      "conference",
+      "Conference"
+     ],
+     [
+      "flag",
+      "Service Flag"
+     ],
+     [
+      "park",
+      "Park Orbit"
+     ],
+     [
+      "ivrnode",
+      "Voice Agent"
+     ],
+     [
+      "coline",
+      "CO-Line"
+     ],
+     [
+      "page",
+      "Paging"
+     ],
+     [
+      "speed",
+      "Speed dial"
+     ],
+     [
+      "external",
+      "External Account"
+     ],
+     [
+      "intercom",
+      "(blank)"
+     ],
+     [
+      "vm",
+      "Voicemail"
+     ],
+     [
+      "ldap",
+      "LDAP"
+     ],
+     [
+      "dnd",
+      "Do not disturb (DND)"
+     ],
+     [
+      "login",
+      "Agent login/logout"
+     ],
+     [
+      "redirect",
+      "(blank)"
+     ],
+     [
+      "group",
+      "Pickup group"
+     ],
+     [
+      "cell",
+      "Cell Phone"
+     ],
+     [
+      "url",
+      "URL"
+     ],
+     [
+      "transfer",
+      "Transfer"
+     ],
+     [
+      "hold",
+      "Hold"
+     ],
+     [
+      "mute",
+      "Mute"
+     ],
+     [
+      "redial",
+      "Redial"
+     ],
+     [
+      "record",
+      "Record"
+     ],
+     [
+      "prefix",
+      "Prefix"
+     ],
+     [
+      "outbound",
+      "(blank)"
+     ],
+     [
+      "dtmf",
+      "DTMF"
+     ],
+     [
+      "minibrowser",
+      "PBX Menu"
+     ],
+     [
+      "grandstream",
+      "Grandstream"
+     ],
+     [
+      "gs-hp-wu-1",
+      "Wake-Up"
+     ],
+     [
+      "gs-hp-va-2",
+      "Laundry Service"
+     ],
+     [
+      "gs-hp-va-1",
+      "Luggage Storage"
+     ],
+     [
+      "gs-hp-tt-3",
+      "Towing"
+     ],
+     [
+      "gs-hp-tt-2",
+      "Gas Pump"
+     ],
+     [
+      "gs-hp-tt-1",
+      "Taxi"
+     ],
+     [
+      "gs-hp-tr-3",
+      "Airport Services"
+     ],
+     [
+      "gs-hp-tr-2",
+      "Port Service"
+     ],
+     [
+      "gs-hp-tr-1",
+      "Vehicle Service"
+     ],
+     [
+      "gs-hp-rs-5",
+      "Restaurant"
+     ],
+     [
+      "gs-hp-rs-4",
+      "Room Service"
+     ],
+     [
+      "gs-hp-rs-3",
+      "Room Service"
+     ],
+     [
+      "gs-hp-rs-2",
+      "Restaurant"
+     ],
+     [
+      "gs-hp-rs-1",
+      "Room Service"
+     ],
+     [
+      "gs-hp-op-3",
+      "Evaluation"
+     ],
+     [
+      "gs-hp-op-2",
+      "Reservation"
+     ],
+     [
+      "gs-hp-op-1",
+      "Operator"
+     ],
+     [
+      "gs-hp-od-1",
+      "Open Door"
+     ],
+     [
+      "gs-hp-mt-1",
+      "Maintenance"
+     ],
+     [
+      "gs-hp-ms-1",
+      "Messages Service"
+     ],
+     [
+      "gs-hp-in-3",
+      "Photo Service"
+     ],
+     [
+      "gs-hp-in-2",
+      "Information"
+     ],
+     [
+      "gs-hp-in-1",
+      "Gift"
+     ],
+     [
+      "gs-hp-hk-1",
+      "Housekeeping"
+     ],
+     [
+      "gs-hp-hk-2",
+      "Housekeeping"
+     ],
+     [
+      "gs-hp-hb-3",
+      "Haircut"
+     ],
+     [
+      "gs-hp-hb-2",
+      "Massage Service"
+     ],
+     [
+      "gs-hp-hb-1",
+      "Fitness Center"
+     ],
+     [
+      "gs-hp-gp-7",
+      "Sleep"
+     ],
+     [
+      "gs-hp-gp-6",
+      "TV"
+     ],
+     [
+      "gs-hp-gp-5",
+      "Temperature"
+     ],
+     [
+      "gs-hp-gp-4",
+      "Summer Holiday"
+     ],
+     [
+      "gs-hp-gp-3",
+      "Exchange Money"
+     ],
+     [
+      "gs-hp-gp-2",
+      "Movies"
+     ],
+     [
+      "gs-hp-gp-1",
+      "Karaoke"
+     ],
+     [
+      "gs-hp-fd-3",
+      "Concierge Service"
+     ],
+     [
+      "gs-hp-fd-2",
+      "Front Desk"
+     ],
+     [
+      "gs-hp-fd-1",
+      "Front Desk"
+     ],
+     [
+      "gs-hp-em-1",
+      "Emergency"
+     ],
+     [
+      "gs-hp-em-2",
+      "Emergency"
+     ],
+     [
+      "gs-hp-bu-2",
+      "Conference"
+     ],
+     [
+      "gs-hp-bu-1",
+      "Business"
+     ],
+     [
+      "gs-hp-ac-7",
+      "Bowling"
+     ],
+     [
+      "gs-hp-ac-6",
+      "Rowing"
+     ],
+     [
+      "gs-hp-ac-5",
+      "Tennis/Golf"
+     ],
+     [
+      "gs-hp-ac-4",
+      "Riding"
+     ],
+     [
+      "gs-hp-ac-3",
+      "Swimming"
+     ],
+     [
+      "gs-hp-ac-2",
+      "Cycling"
+     ],
+     [
+      "gs-hp-ac-1",
+      "Fishing"
+     ],
+     [
+      "gs-hp-c-1",
+      "Transfer"
+     ],
+     [
+      "gs-hp-c-2",
+      "Forward"
+     ],
+     [
+      "gs-hp-c-3",
+      "CallReturn"
+     ],
+     [
+      "gs-hp-c-4",
+      "Voicemail"
+     ],
+     [
+      "snom",
+      "snom"
+     ],
+     [
+      "yealink",
+      "Yealink"
+     ],
+     [
+      "vtech",
+      "VTech"
+     ],
+     [
+      "avaya",
+      "Avaya"
+     ],
+     [
+      "auerswald",
+      "Auerswald"
+     ],
+     [
+      "fanvil",
+      "Fanvil"
+     ],
+     [
+      "poly-edge",
+      "Poly Edge-B"
+     ],
+     [
+      "unify",
+      "Unify"
+     ],
+     [
+      "mitel",
+      "Mitel"
+     ],
+     [
+      "cisco",
+      "Cisco"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/macs.htm": {
+   "fields": {
+    "macs-size": [
+     [
+      "10",
+      "10"
+     ],
+     [
+      "25",
+      "25"
+     ],
+     [
+      "50",
+      "50"
+     ],
+     [
+      "100",
+      "100"
+     ],
+     [
+      "500",
+      "500"
+     ],
+     [
+      "1000",
+      "1000"
+     ]
+    ],
+    "ipeisActionSelect": [
+     [
+      "reload",
+      "Reload"
+     ],
+     [
+      "delete",
+      "Delete"
+     ],
+     [
+      "edit",
+      "Edit"
+     ]
+    ],
+    "ipeis-size": [
+     [
+      "10",
+      "10"
+     ],
+     [
+      "25",
+      "25"
+     ],
+     [
+      "50",
+      "50"
+     ],
+     [
+      "100",
+      "100"
+     ],
+     [
+      "500",
+      "500"
+     ],
+     [
+      "1000",
+      "1000"
+     ]
+    ],
+    "historyActionSelect": [
+     [
+      "clear",
+      "Clear history"
+     ],
+     [
+      "sync",
+      "Trigger Provisioning"
+     ],
+     [
+      "reboot",
+      "Trigger Reboot"
+     ],
+     [
+      "pair",
+      "Start Pairing"
+     ],
+     [
+      "rps",
+      "Update Cloud Provisioning"
+     ]
+    ]
+   },
+   "filledLater": [
+    "mac",
+    "mac"
+   ]
+  },
+  "tenant/teams.htm": {
+   "fields": {},
+   "filledLater": [
+    "teams-user-select"
+   ]
+  },
+  "tenant/crm.htm": {
+   "fields": {
+    "company_select": [
+     [
+      "",
+      "Select Provider"
+     ]
+    ],
+    "group": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "all",
+      "All accounts"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/msgs.htm": {
+   "fields": {
+    "color": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "red",
+      "Red"
+     ],
+     [
+      "green",
+      "Green"
+     ],
+     [
+      "blue",
+      "Blue"
+     ],
+     [
+      "yellow",
+      "Yellow"
+     ]
+    ],
+    "page1": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "file1": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "page0": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "file0": [
+     [
+      "",
+      "None"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/logo.htm": {
+   "fields": {
+    "welcome-bg-grad-dir": [
+     [
+      "linear:to bottom",
+      "Linear: top to bottom"
+     ],
+     [
+      "linear:to right",
+      "Linear: left to right"
+     ],
+     [
+      "linear:135deg",
+      "Linear: diagonal"
+     ],
+     [
+      "linear:45deg",
+      "Linear: reverse diagonal"
+     ],
+     [
+      "radial",
+      "Radial"
+     ]
+    ]
+   },
+   "filledLater": [
+    "imageid"
+   ]
+  },
+  "tenant/texts.htm": {
+   "fields": {
+    "testEmailUser": [
+     [
+      "",
+      "User (optional)"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "tenant/usr_control.htm": {
+   "fields": {
+    "appextssel": [
+     [
+      "",
+      "Default"
+     ],
+     [
+      "allext",
+      "Show all extensions"
+     ],
+     [
+      "department",
+      "Show extensions in the user's department"
+     ],
+     [
+      "building",
+      "Show extensions in the user's building"
+     ],
+     [
+      "list",
+      "Select extensions to show"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "admin/settings.htm": {
+   "fields": {
+    "sys_ip4": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "sys_ip6": [
+     [
+      "",
+      "None"
+     ]
+    ],
+    "acme_url": [
+     [
+      "",
+      "Not Used"
+     ],
+     [
+      "https://acme-v02.api.letsencrypt.org/directory",
+      "Let's Encrypt"
+     ],
+     [
+      "https://acme-v02.api.letsencrypt.org/directory;alternate",
+      "Let's Encrypt (Alternate)"
+     ],
+     [
+      "https://acme-v02.api.letsencrypt.org/directory;https",
+      "Let's Encrypt (HTTPS)"
+     ],
+     [
+      "https://acme-v02.api.letsencrypt.org/directory;http",
+      "Let's Encrypt (HTTP)"
+     ],
+     [
+      "https://acme-staging-v02.api.letsencrypt.org/directory",
+      "Let's Encrypt (Staging)"
+     ],
+     [
+      "https://acme.zerossl.com/v2/DV90",
+      "ZeroSSL"
+     ]
+    ],
+    "dns_provider": [
+     [
+      "",
+      "Not Used"
+     ],
+     [
+      "dnsmadeeasy",
+      "DNS Made Easy"
+     ]
+    ],
+    "location_provider": [
+     [
+      "",
+      "Not Used"
+     ],
+     [
+      "dashcs",
+      "Bandwidth Cloud"
+     ],
+     [
+      "bandwidth",
+      "Bandwidth Local"
+     ]
+    ],
+    "reglogout": [
+     [
+      "none",
+      "None"
+     ],
+     [
+      "dnd",
+      "When agent is on DND during a call attempt"
+     ],
+     [
+      "reg",
+      "When agent has no device available during a call attempt"
+     ],
+     [
+      "retcode:486",
+      "When a device of the agent returns a busy code"
+     ],
+     [
+      "retcode:4xx 5xx 6xx",
+      "When a device of the agent returns a error code or timeout"
+     ],
+     [
+      "expired:60",
+      "When a device of the agent is not registered for one minute"
+     ],
+     [
+      "dnd;reg;retcode:4xx 5xx 6xx;expired:60",
+      "All of the above"
+     ]
+    ],
+    "t38_inbound": [
+     [
+      "false",
+      "Don't use"
+     ],
+     [
+      "true",
+      "Accept but don't offer"
+     ],
+     [
+      "cng",
+      "Offer after FAX detection"
+     ],
+     [
+      "1",
+      "Offer after 1 CNG tone"
+     ],
+     [
+      "2",
+      "Offer after 2 CNG tone"
+     ],
+     [
+      "3",
+      "Offer after 3 CNG tone"
+     ]
+    ],
+    "t38_outbound": [
+     [
+      "true",
+      "Offer and accept"
+     ],
+     [
+      "false",
+      "Accept but don't offer"
+     ],
+     [
+      "reject",
+      "Don't accept and don't offer"
+     ]
+    ]
+   },
+   "filledLater": [
+    "language_audio",
+    "language_web",
+    "locale_tones",
+    "default_moh",
+    "timezone"
+   ]
+  },
+  "admin/recording.htm": {
+   "fields": {
+    "max_cdr_num": [
+     [
+      "0",
+      "None"
+     ],
+     [
+      "1000",
+      "1000"
+     ],
+     [
+      "5000",
+      "5000"
+     ],
+     [
+      "10000",
+      "10000"
+     ],
+     [
+      "25000",
+      "25000"
+     ],
+     [
+      "50000",
+      "50000"
+     ],
+     [
+      "100000",
+      "100000"
+     ],
+     [
+      "500000",
+      "500000"
+     ],
+     [
+      "1000000",
+      "1000000"
+     ]
+    ],
+    "max_rec_num": [
+     [
+      "0",
+      "None"
+     ],
+     [
+      "1000",
+      "1000"
+     ],
+     [
+      "5000",
+      "5000"
+     ],
+     [
+      "10000",
+      "10000"
+     ],
+     [
+      "25000",
+      "25000"
+     ],
+     [
+      "50000",
+      "50000"
+     ],
+     [
+      "100000",
+      "100000"
+     ],
+     [
+      "500000",
+      "500000"
+     ],
+     [
+      "1000000",
+      "1000000"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "admin/failover.htm": {
+   "fields": {
+    "method": [
+     [
+      "GET",
+      "GET"
+     ],
+     [
+      "POST",
+      "POST"
+     ],
+     [
+      "PUT",
+      "PUT"
+     ],
+     [
+      "DELETE",
+      "DELETE"
+     ]
+    ],
+    "encoding": [
+     [
+      "json",
+      "JSON"
+     ],
+     [
+      "xml",
+      "XML"
+     ],
+     [
+      "url",
+      "URL"
+     ],
+     [
+      "ascii",
+      "ASCII"
+     ]
+    ]
+   },
+   "filledLater": []
+  },
+  "admin/cluster.htm": {
+   "fields": {},
+   "filledLater": [
+    "edit-tenant",
+    "edit-server"
+   ]
+  },
+  "admin/certificate.htm": {
+   "fields": {
+    "type": [
+     [
+      "domain",
+      "Domain certificate chain + private key"
+     ],
+     [
+      "default",
+      "Server certificate chain + private key"
+     ],
+     [
+      "server",
+      "Trusted Root CA for server authentication"
+     ],
+     [
+      "client",
+      "Trusted Root CA for client authentication"
+     ],
+     [
+      "ss-domain",
+      "Domain certificate chain + private key (STIR/SHAKEN)"
+     ],
+     [
+      "ss-default",
+      "Server certificate chain + private key (STIR/SHAKEN)"
+     ]
+    ]
+   },
+   "filledLater": []
+  }
+ }
+}
