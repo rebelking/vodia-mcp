@@ -1,3 +1,9 @@
+## December 19, 2026 — auto attendant greetings (test branch)
+
+- `plan_set_attendant_greeting_text` sets an auto attendant's welcome greeting as text that the PBX reads out with text to speech (stored as `$s/<language>/<base64>` in `wavfile`).
+- `stage_audio_upload` + `plan_upload_attendant_audio` upload a WAV to a prompt slot (0 is the welcome greeting). The AI app sends the file in base64 pieces; the PBX gets the real WAV with `audio/wav`, not JSON. The approval page shows the file name, length, format and SHA-256, and the slot is read back afterwards to check it is the same file. Needs the "Sensitive settings" switch, like other attendant audio.
+- `get_attendant_greeting` shows what callers hear: the greeting text, decoded, and whether a WAV is in the welcome slot.
+
 ## December 19, 2026 — Updates page (test branch)
 
 - New "Updates" item in the setup page's left menu (administrators only). It lists the branches on GitHub, shows which one is running, links to what's different, and installs the one you pick after your passkey or password. "Go back to main" returns to the live version. If an install fails, the previous version keeps running and the installer's log is shown on the page.
@@ -13,6 +19,8 @@
 
 
 ## Unreleased
+
+- Auto attendant greetings: `plan_set_attendant_greeting_text` sets a text-to-speech welcome greeting; `stage_audio_upload` + `plan_upload_attendant_audio` upload a WAV to a prompt slot (sent as real audio, not JSON, and read back afterwards); `get_attendant_greeting` shows what callers hear.
 
 - Tenant settings dropdowns read from the PBX 70.10 page: caller-ID policy, anonymous callers, display format, contact format, redirect destinations, call report format, transcription provider, cell night times. All fixed dropdowns found on 40 PBX pages are saved in `generated/page-dropdowns.json` for reference.
 - `scripts/scan-pbx-pages.mjs`: reads the PBX's own web pages (read-only, GET only) and lists every dropdown with its choices and every field, marking what the MCP does not know yet. Replaces sending HAR files. Writes scan-report.md and scan-report.json.

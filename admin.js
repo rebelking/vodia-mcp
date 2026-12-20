@@ -380,19 +380,22 @@ export async function retrieveCallPcap({ domain, callId, callOperation }) {
   return { buffer, cdr: rows };
 }
 
-async function rawRequest(operation, { pathParams = {}, queryParams = {}, body } = {}) {
+async function rawRequest(operation, { pathParams = {}, queryParams = {}, body, binary } = {}) {
   if (operation.method !== "GET" || operation.risk !== "read") requireApproved();
-  validateWriteBody(body);
+  // An audio upload sends the file itself. Its body only describes the file for the approval page.
+  const file = binary?.base64 ? Buffer.from(binary.base64, "base64") : null;
+  if (file && binary.sha256 && createHash("sha256").update(file).digest("hex") !== binary.sha256) throw new Error("The staged audio file does not match the planned file. Nothing was sent.");
+  if (!file) validateWriteBody(body);
   const { url, path } = buildUrl(operation, pathParams, queryParams);
   const response = await fetch(url, {
     method: operation.method,
     headers: {
       Accept: "application/json, text/plain;q=0.9",
       Authorization: authorization(),
-      "Content-Type": "application/json",
+      "Content-Type": file ? (binary.contentType || "application/octet-stream") : "application/json",
       "User-Agent": `vodia-mcp-admin/${CONNECTOR_VERSION}`,
     },
-    body: operation.method === "GET" || body === undefined ? undefined : JSON.stringify(body),
+    body: operation.method === "GET" ? undefined : file ? file : body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
   });
   const text = (await response.text()).slice(0, 2_000_000);
@@ -706,6 +709,34 @@ function planHash(plan) {
   return createHash("sha256").update(JSON.stringify({ operationId: plan.operationId, pathParams: plan.pathParams, queryParams: plan.queryParams, body: plan.body })).digest("hex");
 }
 
+
+// Audio files for auto attendant prompts. The AI app sends the file as base64, in pieces
+// small enough for one tool call, and they are kept here until a plan uses them.
+const AUDIO_MAX_BYTES = 8 * 1024 * 1024;
+const AUDIO_STAGE_TTL_MS = 30 * 60 * 1000;
+const audioUploads = new Map();
+function cleanAudioUploads() { for (const [id, item] of audioUploads) if (item.expiresAt <= Date.now()) audioUploads.delete(id); }
+export function readWavInfo(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 44 || buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WAVE") throw new Error("This is not a WAV file (it has no RIFF/WAVE header).");
+  let at = 12, fmt = null, dataBytes = null;
+  while (at + 8 <= buffer.length) {
+    const id = buffer.toString("ascii", at, at + 4), size = buffer.readUInt32LE(at + 4);
+    if (id === "fmt " && size >= 16 && at + 8 + 16 <= buffer.length) fmt = { format: buffer.readUInt16LE(at + 8), channels: buffer.readUInt16LE(at + 10), sampleRate: buffer.readUInt32LE(at + 12), byteRate: buffer.readUInt32LE(at + 16), bits: buffer.readUInt16LE(at + 22) };
+    if (id === "data") { dataBytes = Math.min(size, buffer.length - at - 8); break; }
+    at += 8 + size + (size % 2);
+  }
+  if (!fmt) throw new Error("This WAV file has no format section.");
+  if (dataBytes === null) throw new Error("This WAV file has no audio data.");
+  const seconds = fmt.byteRate ? Math.round((dataBytes / fmt.byteRate) * 10) / 10 : null;
+  const telephone = fmt.format === 1 && fmt.channels === 1 && fmt.sampleRate === 8000 && fmt.bits === 16;
+  return { ...fmt, seconds, telephone, label: `${fmt.sampleRate} Hz, ${fmt.channels === 1 ? "mono" : `${fmt.channels} channels`}, ${fmt.bits}-bit${fmt.format === 1 ? "" : `, format ${fmt.format}`}` };
+}
+const decodeBase64 = (value) => {
+  const clean = String(value || "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error("The audio must be base64 text.");
+  return Buffer.from(clean, "base64");
+};
+
 async function makePlan({
   operationId,
   pathParams = {},
@@ -825,7 +856,18 @@ function moveNameToField(field, changes) {
   return { ...rest, [field]: value };
 }
 // What to say after an apply when there is no field-by-field check: say what was verified.
+async function verifyAudioUpload(pathParams, expected) {
+  const reader = operationsById.get("get_rest_attendant_account_wave_id");
+  if (!reader) return { available: false, data: null };
+  try {
+    const read = await rawBinaryRequest(reader, { pathParams, limitBytes: AUDIO_MAX_BYTES + 1024 });
+    const back = Buffer.from(read.base64, "base64");
+    const sha256 = createHash("sha256").update(back).digest("hex");
+    return { available: true, operationId: reader.operationId, bytes: back.length, matches: sha256 === expected.sha256 || back.length === expected.bytes, sameFile: sha256 === expected.sha256 };
+  } catch (error) { return { available: false, error: String(error?.message || error).slice(0, 200), data: null }; }
+}
 function appliedCheckNote(plan, verification) {
+  if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches) return ` Checked afterwards: slot ${plan.precondition.slot} of attendant ${plan.precondition.attendant} now holds the ${verification.sameFile ? "same" : "same-size"} file (${verification.bytes} bytes).`;
   if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && verification?.available && verification.accountGone === true) return ` Checked afterwards: account ${plan.pathParams.ext} no longer exists.`;
   if (plan.operationId === "post_rest_domain_domain_addacc" && verification?.available !== false && Array.isArray(verification?.accounts) && !(verification.missing || []).length) return ` Checked afterwards: ${verification.accounts.map((row) => row.account).join(", ")} exist.`;
   return " The result could not be read back to check it.";
@@ -1642,6 +1684,114 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       body = checkDeclaredValues(operation_id, body);
       const plan = await makePlan({ operationId: operation_id, pathParams: path_params || {}, queryParams: query_params || {}, body, reason, actor, callOperation });
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Change planned. Review the exact request and preimage before applying it.");
+    } catch (error) { return failure(error, "plan"); }
+  });
+
+  // What callers hear when the auto attendant answers: text read out by text to speech, a WAV, or nothing.
+  // A text greeting is stored in the "wavfile" setting as $s/<language>/<the text in base64>.
+  server.registerTool("get_attendant_greeting", {
+    title: "Show an auto attendant's greeting",
+    description: "Read what an auto attendant plays when it answers: the text-to-speech greeting text (decoded), and whether a WAV file is uploaded in the welcome slot. Read-only. Use it to check a greeting after setting or uploading one.",
+    inputSchema: { domain: z.string().min(1), attendant: z.string().min(1) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, attendant }) => {
+    audit("get_attendant_greeting", { actor, domain, attendant });
+    try {
+      const account = `${String(attendant).trim()}@${domain}`;
+      const settings = (await callOperation("get_rest_attendant_account_settings", { pathParams: { account } })).data || {};
+      const raw = String(settings.wavfile || "");
+      const spoken = /^\$s\/([^/]*)\/(.*)$/.exec(raw);
+      const text = spoken ? (() => { try { return Buffer.from(spoken[2], "base64").toString("utf8"); } catch { return null; } })() : null;
+      const reader = operationsById.get("get_rest_attendant_account_wave_id");
+      let wav = { uploaded: false };
+      if (reader) {
+        try { const read = await rawBinaryRequest(reader, { pathParams: { account, id: "0" }, limitBytes: AUDIO_MAX_BYTES + 1024 }); const file = Buffer.from(read.base64, "base64"); let info = null; try { info = readWavInfo(file); } catch {} wav = { uploaded: true, bytes: file.length, ...(info ? { seconds: info.seconds, format: info.label } : {}) }; }
+        catch (error) { wav = /HTTP 404/.test(String(error?.message || error)) ? { uploaded: false } : { uploaded: null, error: String(error?.message || error).slice(0, 200) }; }
+      }
+      const data = { attendant: account, greetingText: text, language: spoken ? spoken[1] : null, greetingSetting: spoken ? "text to speech" : raw ? "audio file name" : "empty", ...(spoken || !raw ? {} : { greetingFile: raw }), welcomeWav: wav };
+      const parts = [text ? `The greeting is text to speech (${spoken[1] || "default language"}): "${text}"` : raw ? `The greeting setting names an audio file: ${raw}.` : "No greeting text is set."];
+      parts.push(wav.uploaded ? `A WAV is uploaded in the welcome slot (${wav.seconds ?? "?"} seconds${wav.format ? `, ${wav.format}` : ""}).` : wav.uploaded === false ? "No WAV is uploaded in the welcome slot." : "Could not check the welcome slot's WAV.");
+      return success(data, {}, parts.join(" "));
+    } catch (error) { return failure(error, "read"); }
+  });
+
+  server.registerTool("plan_set_attendant_greeting_text", {
+    title: "Plan a text-to-speech greeting for an auto attendant",
+    description: "Plan setting an auto attendant's welcome greeting as text that the PBX reads out with text to speech, instead of uploading a WAV. Planning makes no PBX changes; apply with apply_vodia_change. Check the result with get_attendant_greeting.",
+    inputSchema: { domain: z.string().min(1), attendant: z.string().min(1), text: z.string().min(1).max(2000), language: z.string().regex(/^[a-z]{2}(-[A-Za-z]{2})?$/).default("en"), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, attendant, text, language, reason }) => {
+    audit("plan_set_attendant_greeting_text", { actor, domain, attendant, language, chars: text.length, reason });
+    try {
+      const clean = text.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
+      if (!clean) throw new Error("The greeting text is empty.");
+      const body = { wavfile: `$s/${language}/${Buffer.from(clean, "utf8").toString("base64")}` };
+      const plan = await makePlan({ operationId: "post_rest_attendant_account_settings", pathParams: { account: `${String(attendant).trim()}@${domain}` }, body, reason, actor, callOperation });
+      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt, greetingText: clean, language }, `Text-to-speech greeting planned for attendant ${attendant}: "${clean}"`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
+  server.registerTool("stage_audio_upload", {
+    title: "Stage an audio file for upload",
+    description: "Send a WAV file to this server in base64 pieces (at most 60,000 characters each) before planning an upload. Leave upload_id out on the first piece; pass the returned upload_id with every later piece, and done: true with the last one. A piece can come from a file with the sha256:<hex>:<path> form. Nothing is sent to the PBX; staged files are kept for 30 minutes. Then call plan_upload_attendant_audio with the upload_id.",
+    inputSchema: { upload_id: z.string().max(80).optional(), content: z.string().min(1).max(70_000).describe("The next piece of the WAV file, as base64"), done: z.boolean().default(false), file_name: z.string().max(120).optional() },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ upload_id, content, done, file_name }) => {
+    audit("stage_audio_upload", { actor, upload_id, chars: content.length, done });
+    try {
+      cleanAudioUploads();
+      let item = upload_id ? audioUploads.get(upload_id) : null;
+      if (upload_id && !item) throw new Error("That upload_id is unknown or expired. Start again without an upload_id.");
+      if (item && item.actor !== actor) throw new Error("That upload belongs to a different administrator.");
+      if (item?.done) throw new Error("That upload is already complete. Plan it, or start a new one.");
+      if (!item) {
+        if (audioUploads.size >= 20) throw new Error("Too many staged audio files. Wait for older ones to expire.");
+        item = { id: `audio-${randomUUID()}`, actor, parts: [], bytes: 0, fileName: file_name || "greeting.wav", expiresAt: Date.now() + AUDIO_STAGE_TTL_MS };
+        audioUploads.set(item.id, item);
+      }
+      const piece = decodeBase64(content);
+      if (piece.length % 3 && !done) throw new Error("Every piece except the last must be a whole number of base64 groups (a multiple of 4 characters, no = padding). Split the base64 text at a multiple of 4 characters.");
+      if (item.bytes + piece.length > AUDIO_MAX_BYTES) { audioUploads.delete(item.id); throw new Error(`The audio file is bigger than ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`); }
+      item.parts.push(piece); item.bytes += piece.length;
+      if (file_name) item.fileName = file_name;
+      if (!done) return success({ uploadId: item.id, bytes: item.bytes, done: false }, {}, `Piece received (${item.bytes} bytes so far). Send the next piece with this upload_id, and done: true with the last one.`);
+      const file = Buffer.concat(item.parts); item.parts = [file]; item.done = true;
+      let info;
+      try { info = readWavInfo(file); } catch (error) { audioUploads.delete(item.id); throw error; }
+      item.info = info; item.sha256 = createHash("sha256").update(file).digest("hex");
+      return success({ uploadId: item.id, bytes: file.length, done: true, fileName: item.fileName, sha256: item.sha256, wav: info }, {}, `Audio file staged: ${item.fileName}, ${info.seconds ?? "?"} seconds, ${info.label}.${info.telephone ? "" : " The PBX asks for 8 kHz mono 16-bit WAV; this file is different and the PBX may refuse it or play it badly."} Now call plan_upload_attendant_audio with this upload_id.`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
+  server.registerTool("plan_upload_attendant_audio", {
+    title: "Plan an auto attendant audio upload",
+    description: "Plan uploading a WAV file to an auto attendant prompt slot. Slot 0 is the main welcome greeting; 1-9 are the numbered prompts. Give upload_id from stage_audio_upload, or audio_base64 for a small file. This replaces any audio already in that slot. Planning makes no PBX changes; apply with apply_vodia_change.",
+    inputSchema: { domain: z.string().min(1), attendant: z.string().min(1).describe("The auto attendant's account number, e.g. 700"), slot: z.number().int().min(0).max(9).default(0), upload_id: z.string().max(80).optional(), audio_base64: z.string().max(70_000).optional(), file_name: z.string().max(120).optional(), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, attendant, slot, upload_id, audio_base64, file_name, reason }) => {
+    audit("plan_upload_attendant_audio", { actor, domain, attendant, slot, upload_id, reason });
+    try {
+      cleanAudioUploads();
+      let file, name = file_name;
+      if (upload_id) {
+        const item = audioUploads.get(upload_id);
+        if (!item || item.actor !== actor) throw new Error("That upload_id is unknown or expired. Stage the file again with stage_audio_upload.");
+        if (!item.done) throw new Error("That upload is not complete yet. Send its last piece with done: true.");
+        file = item.parts[0]; name = name || item.fileName;
+      } else if (audio_base64) file = decodeBase64(audio_base64);
+      else throw new Error("Give upload_id from stage_audio_upload, or audio_base64.");
+      const info = readWavInfo(file);
+      const sha256 = createHash("sha256").update(file).digest("hex");
+      const ext = String(attendant).trim();
+      const body = { file: name || "greeting.wav", slot: slot === 0 ? "0 (welcome greeting)" : String(slot), length: `${info.seconds ?? "?"} seconds`, format: info.label, size: `${Math.round(file.length / 1024)} KB`, sha256 };
+      const plan = await makePlan({ operationId: "post_rest_attendant_account_wave_id", pathParams: { account: `${ext}@${domain}`, id: String(slot) }, body, reason, actor, callOperation, preimageOverride: { available: false, data: null }, precondition: { type: "audio-upload", domain, attendant: ext, slot, sha256, bytes: file.length } });
+      plan.binary = { contentType: "audio/wav", base64: file.toString("base64"), sha256 };
+      if (upload_id) audioUploads.delete(upload_id);
+      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt, wav: info }, `Audio upload planned for attendant ${ext} slot ${slot}.${info.telephone ? "" : " Note: the PBX asks for 8 kHz mono 16-bit WAV; this file is " + info.label + "."}`);
     } catch (error) { return failure(error, "plan"); }
   });
 
@@ -2762,8 +2912,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
             .catch((error) => /HTTP 404/.test(String(error?.message || error)) ? { available: true, accountGone: true, account: plan.pathParams.ext } : { available: false, error: String(error?.message || error).slice(0, 200), data: null })
         : plan.operationId === "post_rest_domain_domain_addacc"
           ? await verifyAccountsCreated(callOperation, plan.pathParams.domain, plan.body?.account_ext ?? plan.body?.account)
+        : plan.precondition?.type === "audio-upload"
+          ? await verifyAudioUpload(plan.pathParams, plan.precondition)
         : await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
-      const fieldCheck = plan.method !== "DELETE" && verification?.available ? compareWrite(plan.body, verification.data) : null;
+      const fieldCheck = plan.method !== "DELETE" && verification?.available && plan.precondition?.type !== "audio-upload" ? compareWrite(plan.body, verification.data) : null;
+      if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches === false) {
+        return failure(new Error(`The PBX answered HTTP ${result.status}, but the audio in slot ${plan.precondition.slot} is not the file that was sent (${verification.bytes} bytes read back). Do not report this as done.`), "write");
+      }
       const data = redactSensitive({ operationId: plan.operationId, status: result.status, tenant: plan.tenant, reason: plan.reason, result: result.data, verification, ...(fieldCheck ? { fieldCheck } : {}) });
       audit("vodia_change_applied", {
         operationId: plan.operationId,
