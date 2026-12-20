@@ -7,6 +7,7 @@ import { loadProviderConnections, saveProviderConnection } from "./provider-conn
 import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
+import { startPbxWatch } from "./watch-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
@@ -69,6 +70,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const push = createPush({ db, publicBase: base, audit });
   const adminIds = () => auth.listUsers().filter((user) => user.role === "admin" && user.status === "active").map((user) => user.id);
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
+  // The trouble watch reads the PBX every few minutes and emails when a trunk or phones go down.
+  startPbxWatch({
+    readPbx: async (operation, params) => (await callOperation(operation, params)).data,
+    domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
+    onEvent: (event) => mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event),
+    audit,
+  });
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);

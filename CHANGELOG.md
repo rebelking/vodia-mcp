@@ -5,6 +5,24 @@ Everything below, down to the 1.1.0 follow-up, is in this release. The main addi
 - Real dropdown choices for queues, service flags, conferences and paging. Hunt groups ring each step for 20 seconds by default.
 - Auto attendant greetings, follow-up questions for half-set-up accounts, and a settings menu on the left.
 - Updates, History and read-only pages, forgot password, and which build is running.
+## December 20, 2026 — PBX trouble watch (test branch)
+
+- The server now reads the PBX every 5 minutes on its own (only reads) and looks for trouble: SIP trunks that stop registering or answering OPTIONS, and phones that lose their registration. A problem has to show on two checks in a row (about 10 minutes) before it counts, so one slow answer is not an alert. Three or more phones of one tenant going at once are one alert. When a problem clears, that is reported too.
+- New email alert kind "PBX trouble", on by default, under Email alerts on the setup page.
+- New read-only tool `get_pbx_trouble`, with a card that lists what is down, since when, and what came back.
+- The AI app hears first: the next answer from any tool starts its message with a PBX TROUBLE note, once per problem, so the AI tells the administrator before the customer calls.
+- Call quality: the watch also rates every new call from the PBX's own RTCP-XR reports (MOS, packet loss, jitter, round-trip delay). An extension or trunk with 2 or more bad-sounding calls within an hour is reported as "Poor call quality", and clears after an hour without one. A call sounds bad below MOS 3.6, or at 3% loss, 40 ms jitter or 400 ms delay.
+- New read-only tool `get_call_quality`: rates the newest calls of a tenant (or of one extension) and says which extensions or trunks the bad calls share.
+- New read-only tool `get_pbx_overview` ("start here"): a card with the PBX at a glance (version and uptime, tenants, accounts, registered phones, trunks up and not registered, calls now, disk, open trouble), what needs attention, one line per tenant, and buttons with suggested next questions. With a tenant it shows that tenant, plus the call quality of its last 10 calls.
+- New MCP prompt `vodia-operator`: in apps that list MCP prompts as slash commands, it starts an administrator session with the overview card.
+- Fixed: `read_vodia_api` showed the license key of `get_rest_system_license`; it is hidden now, like in the other tools.
+- `VODIA_WATCH=off` turns the watch off; `VODIA_WATCH_EVERY_MS` changes how often it looks.
+
+## December 20, 2026 — real dropdown choices (merged)
+
+- Queues, service flags, conference rooms and paging groups only take the choices their PBX page offers (agent selection, ring stage duration, agents per stage, service flag mode and logic, moderator enter and leave, and more). Plain names such as "ring longest idle" are turned into the PBX's own value.
+- Hunt groups: a step with extensions and no ring time gets 20 seconds; the ring-order question is gone (every extension in a step rings together).
+- Receipts and plans hide phone numbers, email and MAC addresses by what they hold, and leave on/off switches and extension lists readable. Times compare as times (07:00 equals 7:00). Language codes match whole words.
 
 ## December 20, 2026 — follow-up questions for half-set-up accounts (test branch)
 

@@ -63,6 +63,9 @@ import { getAiWorkflowCatalog, prepareAiWorkflow, getGuidedWorkflowDefinition, b
 import { registerAwsMarketplaceDeployTools } from "./aws-marketplace-ec2-deploy-v1.js";
 import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
+import { troubleNow } from "./watch-v1.js";
+import { buildOverview } from "./overview-v1.js";
+import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 export const catalog = JSON.parse(
@@ -2166,8 +2169,19 @@ const scopedAudit = (tool, details = {}) => audit(
     ? { user: auditIdentity.user || actor, ...details }
     : { ...auditIdentity, ...details }
 );
+// PBX trouble the server's own watch found and this session has not been told about yet. It rides on the
+// next tool answer, so the AI app hears about it first and can tell the administrator.
+const toldTrouble = new Set();
+const troubleNotice = () => {
+  try {
+    const fresh = troubleNow().open.filter((issue) => !toldTrouble.has(`${issue.id}@${issue.since}`));
+    if (!fresh.length) return "";
+    for (const issue of fresh) toldTrouble.add(`${issue.id}@${issue.since}`);
+    return `\n\nPBX TROUBLE (tell the administrator now, before anything else): ${fresh.map((issue) => `${issue.title} on ${issue.domain} since ${issue.since}`).join("; ")}. Call get_pbx_trouble to show the card, then offer to troubleshoot.`;
+  } catch { return ""; }
+};
 const scopedSuccess = (data, meta, message) => {
-  const result = success(data, meta, message);
+  const result = success(data, meta, `${message}${troubleNotice()}`);
   const bytes = Buffer.byteLength(JSON.stringify(result.structuredContent), "utf8");
   if (bytes <= toolResultLimitBytes) return result;
   return success(
@@ -6279,6 +6293,101 @@ function updateCardFor(connectedBuild) {
   if (fresh) return { ...base, state: "green", headline: "Server was updated today", note: "" };
   return { ...base, state: "plain", headline: "Server is running", note: "" };
 }
+
+// The trouble card: what the server's own PBX watch found. Read-only.
+const TROUBLE_UI_URI = "ui://vodia/pbx-trouble/v1/mcp-app.html";
+if (typeof server.registerResource === "function") server.registerResource("Vodia PBX trouble", TROUBLE_UI_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+  contents: [{ uri: TROUBLE_UI_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(projectRoot, "ui/pbx-trouble-app.html"), "utf8") }],
+}));
+server.registerTool(
+  "get_pbx_trouble",
+  {
+    title: "Show PBX trouble",
+    description: "Show what the server's own PBX watch found: SIP trunks that are down, phones that lost their registration, and extensions or trunks with bad-sounding calls, across all tenants, with when it started, plus what recently came back. The watch reads the PBX every few minutes on its own. Use it when the administrator asks if anything is wrong, and whenever a tool answer starts with PBX TROUBLE. Read-only. To dig in, follow up with list_trunks, get_trunk_stats, list_registrations, get_extension_registration_history or troubleshoot_dropped_call.",
+    inputSchema: { domain: z.string().min(1).optional().describe("Only this tenant") },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI },
+  },
+  async ({ domain }) => {
+    scopedAudit("get_pbx_trouble", { domain });
+    const t = troubleNow();
+    const pick = (list) => domain ? list.filter((item) => item.domain === domain) : list;
+    const trouble = { ...t, open: pick(t.open), recent: pick(t.recent) };
+    for (const issue of trouble.open) toldTrouble.add(`${issue.id}@${issue.since}`);
+    const line = !t.watching ? "The trouble watch is not running on this server (it starts with the setup page; VODIA_WATCH=off turns it off)."
+      : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}`).join("; ")}.`
+      : `No trouble found. Last check ${t.lastCheck || "not run yet"}.`;
+    return { ...success({ trouble }, {}, line), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
+  }
+);
+
+// The first thing to show an administrator: the PBX at a glance, as a card.
+const OVERVIEW_UI_URI = "ui://vodia/pbx-overview/v1/mcp-app.html";
+if (typeof server.registerResource === "function") server.registerResource("Vodia PBX at a glance", OVERVIEW_UI_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+  contents: [{ uri: OVERVIEW_UI_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(projectRoot, "ui/pbx-overview-app.html"), "utf8") }],
+}));
+server.registerTool(
+  "get_pbx_overview",
+  {
+    title: "Show the PBX at a glance",
+    description: "Start here. A short overview card of the PBX for the administrator: version and uptime, tenants, accounts, registered phones, trunks up and not registered, calls now, disk, open trouble, and what needs attention, with suggested next questions. Give a domain for one tenant instead (adds call quality of its last 10 calls). Read-only. Show it when a session starts, when the administrator says hello or asks how things are, and after /vodia-operator.",
+    inputSchema: { domain: z.string().min(1).optional().describe("One tenant; leave out for the whole PBX") },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: OVERVIEW_UI_URI }, "ui/resourceUri": OVERVIEW_UI_URI },
+  },
+  async ({ domain }) => {
+    scopedAudit("get_pbx_overview", { domain });
+    try {
+      const overview = await buildOverview({
+        domain: domain || null,
+        trouble: troubleNow(),
+        readPbx: async (operation, params) => (await callOperation(operation, params)).data,
+        domains: async () => extractVisibleTenantNames((await callOperation("get_rest_system_domains", {})).data).filter((name) => !ALLOWED_DOMAINS.size || ALLOWED_DOMAINS.has(name)),
+      });
+      const line = `${overview.scope === "tenant" ? domain : "PBX"} at a glance: ${overview.tiles.map((t) => `${t.label} ${t.value}${t.note ? ` (${t.note})` : ""}`).join("; ")}. ${overview.attention.length ? `Needs attention: ${overview.attention.map((a) => a.text).join("; ")}.` : "Nothing needs attention."}`;
+      return { ...scopedSuccess({ overview }, {}, line), _meta: { ui: { resourceUri: OVERVIEW_UI_URI }, "ui/resourceUri": OVERVIEW_UI_URI } };
+    } catch (error) { return failure(error); }
+  }
+);
+// A slash command in apps that list MCP prompts: start a session with the overview.
+if (typeof server.registerPrompt === "function") server.registerPrompt("vodia-operator", {
+  title: "Vodia operator",
+  description: "Start an administrator session: the PBX at a glance, then what needs attention.",
+  argsSchema: { tenant: z.string().optional().describe("One tenant, or leave empty for the whole PBX") },
+}, ({ tenant }) => ({
+  messages: [{ role: "user", content: { type: "text", text: `I am the PBX administrator. Call get_pbx_overview${tenant ? ` with domain ${tenant}` : ""} and show me the card. Then, in two or three short lines, tell me what needs attention first and offer to look into it. Keep it short.` } }],
+}));
+
+server.registerTool(
+  "get_call_quality",
+  {
+    title: "Check call quality",
+    description: `Rate the most recent calls of a tenant from the PBX's own RTCP-XR reports: MOS, packet loss, jitter and round-trip delay for each extension and trunk leg, and which extensions or trunks the bad calls share. A leg sounds bad below MOS ${QUALITY_LIMITS.mos}, or at ${QUALITY_LIMITS.lossPct}% packet loss, ${QUALITY_LIMITS.jitterMs} ms jitter or ${QUALITY_LIMITS.rttMs} ms delay. Read-only. Use it when people complain about choppy, robotic or one-way audio, or after get_pbx_trouble reports poor call quality.`,
+    inputSchema: { domain: z.string().min(1), calls: z.number().int().min(1).max(50).default(20).describe("How many of the newest calls to rate"), extension: z.string().min(1).optional().describe("Only calls with this extension") },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  async ({ domain, calls, extension }) => {
+    scopedAudit("get_call_quality", { domain, calls, extension });
+    try {
+      const list = (await callOperation("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: extension ? 100 : calls } })).data;
+      let rows = (Array.isArray(list) ? list : []).filter((row) => row && row.id !== undefined);
+      if (extension) rows = rows.filter((row) => (row.extensions || []).map(String).includes(String(extension)));
+      rows = rows.slice(0, calls);
+      const rated = [];
+      for (const row of rows) {
+        try { rated.push(rateCall((await callOperation("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id: row.id } })).data)); } catch {}
+      }
+      const summary = summarizeQuality(rated);
+      const line = !summary.checked ? "None of these calls carried a quality report (the phones or trunks may not send RTCP-XR)."
+        : summary.bad ? `${summary.bad} of ${summary.checked} calls sounded bad. Most affected: ${summary.targets.slice(0, 3).map((t) => `${t.target} (${t.calls} call${t.calls === 1 ? "" : "s"}${t.worstMos ? `, worst MOS ${t.worstMos}` : ""})`).join(", ")}.`
+        : `All ${summary.checked} calls sounded fine (average MOS ${summary.averageMos ?? "n/a"}).`;
+      return scopedSuccess({ domain, limits: QUALITY_LIMITS, summary, calls: rated }, {}, line);
+    } catch (error) { return failure(error); }
+  }
+);
 
 server.registerTool(
   "get_connector_info",

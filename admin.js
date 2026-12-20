@@ -1494,7 +1494,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         throw new Error("This operation is not a direct JSON read. Use plan_vodia_change for action-like GETs or read_vodia_binary for binary GETs.");
       }
       const result = await rawRequest(operation, { pathParams: path_params || {}, queryParams: query_params || {} });
-      return success(redactSensitive(result.data), { operationId: operation.operationId, method: operation.method, path: operation.path, status: result.status }, `Read '${operation.operationId}' without changing PBX state.`);
+      return success(redactSensitive(result.data, 0, { operationId: operation.operationId }), { operationId: operation.operationId, method: operation.method, path: operation.path, status: result.status }, `Read '${operation.operationId}' without changing PBX state.`);
     } catch (error) { return failure(error); }
   });
 

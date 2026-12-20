@@ -13,6 +13,7 @@ export const ALERTS = {
   timer: "A timer runs out",
   danger: "A dangerous switch is turned on or its asking is stopped",
   approval: "A change is waiting for my approval (with a button to the approval page)",
+  trouble: "PBX trouble: a trunk goes down or phones lose their registration (and when it is back)",
 };
 const SECURITY = ["starttls", "ssl", "none"];
 const MAX_PER_HOUR = 10;
@@ -44,7 +45,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   };
   const row = () => { try { return JSON.parse(db.prepare("SELECT value FROM mcp_settings WHERE name='email'").get()?.value || "null"); } catch { return null; } };
-  const empty = { host: "", port: 587, security: "starttls", user: "", fromEmail: "", fromName: "Vodia MCP", to: [], alerts: { summary: true, timer: false, danger: true, approval: true }, summaryHour: 18, pw: "" };
+  const empty = { host: "", port: 587, security: "starttls", user: "", fromEmail: "", fromName: "Vodia MCP", to: [], alerts: { summary: true, timer: false, danger: true, approval: true, trouble: true }, summaryHour: 18, pw: "" };
   const load = () => ({ ...empty, ...(row() || {}), alerts: { ...empty.alerts, ...((row() || {}).alerts || {}) } });
   const ready = (config) => Boolean(config.host && config.fromEmail && config.to.length);
 
@@ -130,6 +131,8 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
         if (!link) return null;
         return { kind: "approval", card: { tone: "warn", heading: "Waiting for your approval", lead: "An AI app asked for this change. Nothing happens until you approve it on the approval page.", rows: [["Change", title || "a Vodia change"], ...(details.where ? [["Where", plain(details.where, 120)]] : []), ["Asked by", plain(details.actor, 80) || "an AI app"]], button: { label: "Open the approval page", url: link } }, subject: `Approve: ${title || "a Vodia change"}${where}`, text: `An AI app asked for this change. Nothing happens until you approve it.\n\nChange: ${title || "(no title)"}${where}\nApprove or say no here: ${link}` };
       }
+      case "pbx_trouble": return { kind: "trouble", card: { tone: "danger", heading: plain(details.title, 120) || "PBX trouble", lead: "The MCP server noticed this on its own check of the PBX. Ask your AI app to troubleshoot it.", rows: [["Tenant", plain(details.domain, 120)], ["What", plain(details.detail, 300) || "-"], ["Since", plain(details.since, 40)]] }, subject: `Trouble on ${plain(details.domain, 120)}: ${plain(details.title, 120)}`, text: `${plain(details.title, 120)} on ${plain(details.domain, 120)}.\n${plain(details.detail, 300)}\nSince: ${plain(details.since, 40)}\n\nThe MCP server noticed this on its own check of the PBX. Ask your AI app to troubleshoot it.` };
+      case "pbx_recovered": return { kind: "trouble", card: { tone: "good", heading: plain(details.title, 120) || "Back to normal", lead: "This problem has cleared.", rows: [["Tenant", plain(details.domain, 120)], ["Started", plain(details.since, 40)]] }, subject: `Back to normal on ${plain(details.domain, 120)}: ${plain(details.title, 120)}`, text: `${plain(details.title, 120)} on ${plain(details.domain, 120)}. The problem that started at ${plain(details.since, 40)} has cleared.` };
       default: return null;
     }
   }
