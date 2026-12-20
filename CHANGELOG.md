@@ -119,6 +119,10 @@ Everything below, down to the 1.1.0 follow-up, is in this release. The main addi
 - The rules live in `follow-ups.js`, one per account type, so more setups can be added.
 - Auto attendants: a key with no destination (or a destination with no key), no greeting, nowhere to go when callers press nothing, and no operator. Each key row N is `input_N` (the key) and `code_N` (where it goes). `plan_vodia_change` on attendant settings lists them too.
 - Setup page: a new "Let AI work freely" button at the top. One passkey or password turns changes on, turns sensitive settings on and stops the approval links, for 1 hour, 4 hours or 1 day. "Stop, ask me again" undoes it at once. Deletes and system-wide changes are never touched.
+- Fixed: receipts hid on/off switches and policies whose names start like a private field (`ani_policy`, `email_vmail`, `cell_c2d`). Secrets are still always hidden; phone numbers, addresses and MACs are hidden wherever they appear, also in a list; everything else is shown.
+- Fixed: batch receipts showed phone numbers and email addresses in plain text. They now follow the same rule as single changes.
+- Fixed: a time saved as 07:00 and read back as 7:00 was reported as not kept.
+- Fixed: a two-letter choice such as "es" matched letters inside "Chinese" and "Japanese". Short entries now match the start of a word.
 - Fixed: service flags could never be saved. Their settings include a live clock (`time`), so every change looked like someone else had changed the flag after the plan. The clock is now left out of that check.
 - Fixed: on a service flag, `page` was treated as a wallboard page and refused. It is now left as the flag's own setting.
 - Fixed: turning "Sensitive settings" on after "Let AI apps go ahead" asked for approval again. Sensitive settings now follow "Go ahead" whenever their switch is on.

@@ -333,3 +333,10 @@ test("a batch accepts the feature set by its PBX page name and refuses one that 
   assert.match(bad.text, /Hotel room \(hotel\)/);
   assert.match(bad.text, /Nothing was planned/);
 });
+
+test("a time the PBX stores without the leading zero counts as kept", async () => {
+  const { comparable } = await import("../admin.js");
+  assert.equal(comparable("07:00"), comparable("7:00"));
+  assert.notEqual(comparable("07:00"), comparable("8:00"));
+  assert.equal(comparable("07:00-18:00"), "07:00-18:00", "a range is compared as written");
+});

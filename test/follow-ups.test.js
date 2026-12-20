@@ -95,3 +95,25 @@ test("a service flag's live clock does not count as a change made by someone els
   assert.deepEqual(a, b);
   assert.deepEqual(settledState({ time: "10" }), { time: "10" }, "a time setting that is not the clock still counts");
 });
+
+test("receipts show on/off switches and policies, and still hide numbers, addresses and secrets", async () => {
+  const { privacySafeAuditValue: show } = await import("../admin.js");
+  assert.equal(show("ani_policy", "true"), "true", "a policy named ani_ is not a number");
+  assert.equal(show("email_vmail", "true"), "true");
+  assert.equal(show("cell_c2d", "false"), "false");
+  assert.equal(show("ani", "6175550104"), "[REDACTED]");
+  assert.equal(show("cell_always", "6175550111 6175550112"), "[REDACTED]", "a list of numbers is hidden");
+  assert.equal(show("email_recadr", "maria@example.com"), "[REDACTED]");
+  assert.equal(show("mb_pin", "4321"), "[REDACTED]");
+  assert.equal(show("sip_hist", "abc"), "[REDACTED]");
+  assert.equal(show("hunt", "600"), "600", "an extension number is shown");
+});
+
+test("two letters like es match a whole word, not letters inside Chinese or Japanese", async () => {
+  const { pickChoice } = await import("../admin.js");
+  const list = { title: "IVR language", empty: "System default", choices: [{ value: "en", label: "English" }, { value: "cn", label: "Chinese (simplified)" }, { value: "jp", label: "Japanese" }] };
+  assert.match(pickChoice(list, "es").error, /does not exist here/);
+  assert.equal(pickChoice(list, "jp").value, "jp");
+  assert.equal(pickChoice(list, "eng").value, "en");
+  assert.equal(pickChoice(list, "Japan").value, "jp");
+});
