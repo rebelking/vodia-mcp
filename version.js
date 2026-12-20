@@ -1,4 +1,4 @@
-export const CONNECTOR_VERSION = "1.1.0";
+export const CONNECTOR_VERSION = "1.2.0";
 
 // Which branch or tag this copy came from and when it was installed. The installer writes build.txt; without it this stays empty.
 import { readFileSync } from "node:fs";

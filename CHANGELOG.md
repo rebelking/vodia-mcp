@@ -1,3 +1,11 @@
+## 1.2.0 — December 20, 2026
+
+Everything below, down to the 1.1.0 follow-up, is in this release. The main additions since 1.1.0:
+- Second factor: password sign-ins also need a code from an authenticator app, with recovery codes and an admin reset.
+- Real dropdown choices for queues, service flags, conferences and paging. Hunt groups ring each step for 20 seconds by default.
+- Auto attendant greetings, follow-up questions for half-set-up accounts, and a settings menu on the left.
+- Updates, History and read-only pages, forgot password, and which build is running.
+
 ## December 20, 2026 — follow-up questions for half-set-up accounts (test branch)
 
 - `plan_update_account` and `plan_account_batch` now list what a change leaves open, as `followUps`, and the answer tells the AI to ask the administrator once the change is applied. Nothing is blocked: the change is planned exactly as asked.
