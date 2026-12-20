@@ -12,6 +12,7 @@ export const ALERTS = {
   summary: "Once a day, a summary of the changes that were made (only on days with changes)",
   timer: "A timer runs out",
   danger: "A dangerous switch is turned on or its asking is stopped",
+  trouble: "PBX trouble: a trunk goes down or phones lose their registration (and when it is back)",
 };
 const SECURITY = ["starttls", "ssl", "none"];
 const MAX_PER_HOUR = 10;
@@ -43,7 +44,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   };
   const row = () => { try { return JSON.parse(db.prepare("SELECT value FROM mcp_settings WHERE name='email'").get()?.value || "null"); } catch { return null; } };
-  const empty = { host: "", port: 587, security: "starttls", user: "", fromEmail: "", fromName: "Vodia MCP", to: [], alerts: { summary: true, timer: false, danger: true }, summaryHour: 18, pw: "" };
+  const empty = { host: "", port: 587, security: "starttls", user: "", fromEmail: "", fromName: "Vodia MCP", to: [], alerts: { summary: true, timer: false, danger: true, trouble: true }, summaryHour: 18, pw: "" };
   const load = () => ({ ...empty, ...(row() || {}), alerts: { ...empty.alerts, ...((row() || {}).alerts || {}) } });
   const ready = (config) => Boolean(config.host && config.fromEmail && config.to.length);
 
@@ -123,6 +124,8 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
       case "go_ahead_timer_ended": return { kind: "timer", card: { tone: "warn", heading: "Go ahead timer ran out", lead: "AI apps give you an approval link again before they change anything.", rows: [["Setting", "Ask me first"]] }, subject: "Timer ran out: AI apps ask first again", text: "The Go ahead timer ran out. AI apps give you an approval link again before they change anything." };
       case "permission_turned_on": return { kind: "danger", card: { tone: "danger", heading: "Dangerous switch turned on", lead: "AI apps may now make this kind of change. Turn it off on the setup page if this was not you.", rows: [["Switch", plain(details.permission, 40)], ["Turned on by", who(details.actor)], ["Until", details.until ? String(details.until) : "Until you turn it off"]] }, subject: `Switch turned on: ${plain(details.permission, 40)}`, text: `${who(details.actor)} turned on the "${plain(details.permission, 40)}" switch${details.until ? ` until ${details.until}` : ""}. AI apps may now make those changes${details.until ? " until then" : ""}.` };
       case "approval_not_asked_on": return { kind: "danger", card: { tone: "danger", heading: "Approval links stopped", lead: "AI apps now make these changes right away and leave a receipt. Asking comes back when the timer ends or when you turn it back on.", rows: [["Switch", plain(details.permission, 40)], ["Stopped by", who(details.actor)]] }, subject: `Asking stopped: ${plain(details.permission, 40)}`, text: `${who(details.actor)} stopped the approval link for "${plain(details.permission, 40)}" changes. AI apps now make them right away, with a receipt. Asking comes back when the timer ends or when it is turned back on.` };
+      case "pbx_trouble": return { kind: "trouble", card: { tone: "danger", heading: plain(details.title, 120) || "PBX trouble", lead: "The MCP server noticed this on its own check of the PBX. Ask your AI app to troubleshoot it.", rows: [["Tenant", plain(details.domain, 120)], ["What", plain(details.detail, 300) || "-"], ["Since", plain(details.since, 40)]] }, subject: `Trouble on ${plain(details.domain, 120)}: ${plain(details.title, 120)}`, text: `${plain(details.title, 120)} on ${plain(details.domain, 120)}.\n${plain(details.detail, 300)}\nSince: ${plain(details.since, 40)}\n\nThe MCP server noticed this on its own check of the PBX. Ask your AI app to troubleshoot it.` };
+      case "pbx_recovered": return { kind: "trouble", card: { tone: "good", heading: plain(details.title, 120) || "Back to normal", lead: "This problem has cleared.", rows: [["Tenant", plain(details.domain, 120)], ["Started", plain(details.since, 40)]] }, subject: `Back to normal on ${plain(details.domain, 120)}: ${plain(details.title, 120)}`, text: `${plain(details.title, 120)} on ${plain(details.domain, 120)}. The problem that started at ${plain(details.since, 40)} has cleared.` };
       default: return null;
     }
   }

@@ -1,3 +1,17 @@
+## December 20, 2026 — PBX trouble watch (test branch)
+
+- The server now reads the PBX every 5 minutes on its own (only reads) and looks for trouble: SIP trunks that stop registering or answering OPTIONS, and phones that lose their registration. A problem has to show on two checks in a row (about 10 minutes) before it counts, so one slow answer is not an alert. Three or more phones of one tenant going at once are one alert. When a problem clears, that is reported too.
+- New email alert kind "PBX trouble", on by default, under Email alerts on the setup page.
+- New read-only tool `get_pbx_trouble`, with a card that lists what is down, since when, and what came back.
+- The AI app hears first: the next answer from any tool starts its message with a PBX TROUBLE note, once per problem, so the AI tells the administrator before the customer calls.
+- `VODIA_WATCH=off` turns the watch off; `VODIA_WATCH_EVERY_MS` changes how often it looks.
+
+## December 20, 2026 — real dropdown choices (merged)
+
+- Queues, service flags, conference rooms and paging groups only take the choices their PBX page offers (agent selection, ring stage duration, agents per stage, service flag mode and logic, moderator enter and leave, and more). Plain names such as "ring longest idle" are turned into the PBX's own value.
+- Hunt groups: a step with extensions and no ring time gets 20 seconds; the ring-order question is gone (every extension in a step rings together).
+- Receipts and plans hide phone numbers, email and MAC addresses by what they hold, and leave on/off switches and extension lists readable. Times compare as times (07:00 equals 7:00). Language codes match whole words.
+
 ## December 20, 2026 — follow-up questions for half-set-up accounts (test branch)
 
 - `plan_update_account` and `plan_account_batch` now list what a change leaves open, as `followUps`, and the answer tells the AI to ask the administrator once the change is applied. Nothing is blocked: the change is planned exactly as asked.

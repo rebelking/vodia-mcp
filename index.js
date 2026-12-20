@@ -63,6 +63,7 @@ import { getAiWorkflowCatalog, prepareAiWorkflow, getGuidedWorkflowDefinition, b
 import { registerAwsMarketplaceDeployTools } from "./aws-marketplace-ec2-deploy-v1.js";
 import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
+import { troubleNow } from "./watch-v1.js";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 export const catalog = JSON.parse(
@@ -2166,8 +2167,19 @@ const scopedAudit = (tool, details = {}) => audit(
     ? { user: auditIdentity.user || actor, ...details }
     : { ...auditIdentity, ...details }
 );
+// PBX trouble the server's own watch found and this session has not been told about yet. It rides on the
+// next tool answer, so the AI app hears about it first and can tell the administrator.
+const toldTrouble = new Set();
+const troubleNotice = () => {
+  try {
+    const fresh = troubleNow().open.filter((issue) => !toldTrouble.has(`${issue.id}@${issue.since}`));
+    if (!fresh.length) return "";
+    for (const issue of fresh) toldTrouble.add(`${issue.id}@${issue.since}`);
+    return `\n\nPBX TROUBLE (tell the administrator now, before anything else): ${fresh.map((issue) => `${issue.title} on ${issue.domain} since ${issue.since}`).join("; ")}. Call get_pbx_trouble to show the card, then offer to troubleshoot.`;
+  } catch { return ""; }
+};
 const scopedSuccess = (data, meta, message) => {
-  const result = success(data, meta, message);
+  const result = success(data, meta, `${message}${troubleNotice()}`);
   const bytes = Buffer.byteLength(JSON.stringify(result.structuredContent), "utf8");
   if (bytes <= toolResultLimitBytes) return result;
   return success(
@@ -6260,6 +6272,34 @@ server.registerTool(
     } catch (error) {
       return failure(error);
     }
+  }
+);
+
+// The trouble card: what the server's own PBX watch found. Read-only.
+const TROUBLE_UI_URI = "ui://vodia/pbx-trouble/v1/mcp-app.html";
+if (typeof server.registerResource === "function") server.registerResource("Vodia PBX trouble", TROUBLE_UI_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+  contents: [{ uri: TROUBLE_UI_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(projectRoot, "ui/pbx-trouble-app.html"), "utf8") }],
+}));
+server.registerTool(
+  "get_pbx_trouble",
+  {
+    title: "Show PBX trouble",
+    description: "Show what the server's own PBX watch found: SIP trunks that are down and phones that lost their registration, across all tenants, with when it started, plus what recently came back. The watch reads the PBX every few minutes on its own. Use it when the administrator asks if anything is wrong, and whenever a tool answer starts with PBX TROUBLE. Read-only. To dig in, follow up with list_trunks, get_trunk_stats, list_registrations, get_extension_registration_history or troubleshoot_dropped_call.",
+    inputSchema: { domain: z.string().min(1).optional().describe("Only this tenant") },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI },
+  },
+  async ({ domain }) => {
+    scopedAudit("get_pbx_trouble", { domain });
+    const t = troubleNow();
+    const pick = (list) => domain ? list.filter((item) => item.domain === domain) : list;
+    const trouble = { ...t, open: pick(t.open), recent: pick(t.recent) };
+    for (const issue of trouble.open) toldTrouble.add(`${issue.id}@${issue.since}`);
+    const line = !t.watching ? "The trouble watch is not running on this server (it starts with the setup page; VODIA_WATCH=off turns it off)."
+      : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}`).join("; ")}.`
+      : `No trouble found. Last check ${t.lastCheck || "not run yet"}.`;
+    return { ...success({ trouble }, {}, line), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
   }
 );
 
