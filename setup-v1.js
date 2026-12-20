@@ -11,6 +11,7 @@ import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import QRCode from "qrcode";
+import { createPush } from "./push-v1.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -65,7 +66,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   };
   // Alert emails ride on the same audit lines the approval desk already writes.
   const mail = createEmailAlerts({ db, dbPath: auth.config.dbPath, audit, publicBase: base, whoIs });
-  const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); };
+  const push = createPush({ db, publicBase: base, audit });
+  const adminIds = () => auth.listUsers().filter((user) => user.role === "admin" && user.status === "active").map((user) => user.id);
+  const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
@@ -547,6 +550,15 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
     return { ok: true };
   });
+  // Phone notifications: only for administrators, who are the people who approve changes.
+  route("get", "/push", "admin", (_req, _res, who) => ({ key: push.publicKey, devices: push.count(who.user.id) }));
+  route("post", "/push/subscribe", "admin", (req, _res, who) => {
+    try { push.subscribe(who.user.id, req.body?.subscription); } catch (error) { throw new Problem(error.status || 422, error.message); }
+    log("setup_push_on", who);
+    return { ok: true, devices: push.count(who.user.id) };
+  });
+  route("post", "/push/unsubscribe", "admin", (req, _res, who) => { push.unsubscribe(who.user.id, req.body?.endpoint); return { ok: true, devices: push.count(who.user.id) }; });
+  route("post", "/push/test", "admin", async (req, _res, who) => { limit(req, "push-test", 10); return { sent: await push.test(who.user.id) }; });
   // A QR code for the phone app: it only holds this server's setup page address.
   let appQr = null;
   route("get", "/app-qr", "signed-in", async () => {
@@ -576,6 +588,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     next();
   });
   app.use("/setup-api", api);
+  // The phone app's background worker. Served from the top so it can open the approval page.
+  app.get("/setup-sw.js", (_req, res) => { res.setHeader("Service-Worker-Allowed", "/"); res.setHeader("Cache-Control", "no-cache"); res.type("application/javascript").sendFile(join(WEB, "sw.js")); });
   app.get(["/setup", "/setup/", "/join", "/join/", "/approve", "/approve/", "/pcap", "/pcap/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
   app.use("/setup-assets", express.static(WEB, { index: false, cacheControl: false }));
 }

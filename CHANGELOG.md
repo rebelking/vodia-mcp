@@ -1,3 +1,9 @@
+## December 19, 2026 — phone notifications and approval emails (test branch)
+
+- Phone app notifications: on the Phone app page, "Turn on notifications" signs that phone up. When a change starts waiting, administrators' phones get "Waiting for your approval"; tapping it opens the approval page. On iPhone it works from the home-screen app (iOS 16.4 or newer). Approving still needs the person signed in.
+- Approval emails: the moment a change starts waiting, an email with an "Open the approval page" button goes out (on by default under Email alerts).
+- While a change is waiting, the change card in the AI app shows an "Open the approval page" button, and AI apps are told to always write the link out.
+
 ## December 19, 2026 — Updates page (test branch)
 
 - New "Updates" item in the setup page's left menu (administrators only). It lists the branches on GitHub, shows which one is running, links to what's different, and installs the one you pick after your passkey or password. "Go back to main" returns to the live version. If an install fails, the previous version keeps running and the installer's log is shown on the page.
