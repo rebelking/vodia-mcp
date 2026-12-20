@@ -308,7 +308,9 @@ function setupPage(state, link) {
   const current = pages.find(([id]) => id === wanted) || pages[0];
   const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
   const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, icon(id), h("span", {}, name)));
-  const outside = [["/pcap", "Call captures", "captures"]].map(([href, name, pic]) => h("a", { href, className: "side-link" }, icon(pic), h("span", {}, name + " \u2197")));
+  // Inside the Vodia MCP phone app, a way back to its server picker.
+  const inApp = /VodiaMCPApp/.test(navigator.userAgent), appHome = /iPhone|iPad/.test(navigator.userAgent) ? "capacitor://localhost/?switch" : "https://localhost/?switch";
+  const outside = [["/pcap", "Call captures", "captures"], ...(inApp ? [[appHome, "Switch server", "connections"]] : [])].map(([href, name, pic]) => h("a", { href, className: "side-link" }, icon(pic), h("span", {}, name + " \u2197")));
   // The version sits at the top, next to the name.
   document.getElementById("version-chip")?.remove();
   document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: state.build ? "Installed " + state.build.split(" ")[1] : "" }, "v" + (state.version || "") + ((state.build || "").split(" ")[0] ? " \u00b7 " + state.build.split(" ")[0] : "")));

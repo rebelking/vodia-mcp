@@ -1,0 +1,21 @@
+{
+  "name": "vodia-mcp-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vodia MCP phone app for iPhone and Android: connects to your own Vodia MCP server",
+  "license": "MIT",
+  "scripts": {
+    "assets": "capacitor-assets generate --iconBackgroundColor '#0c1119' --iconBackgroundColorDark '#0c1119' --splashBackgroundColor '#0c1119' --splashBackgroundColorDark '#0c1119'",
+    "add:android": "cap add android && npm run assets && cap sync android",
+    "add:ios": "cap add ios && npm run assets && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

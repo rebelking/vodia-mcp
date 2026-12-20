@@ -1,0 +1,17 @@
+:root { color-scheme: dark; --bg: #0c1119; --card: #161e2b; --ink: #f3f6fa; --muted: #a9b6c9; --line: #2c394d; --red: #d71920; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 -apple-system, system-ui, Segoe UI, Roboto, sans-serif; }
+main { max-width: 440px; margin: 0 auto; padding: max(48px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom)); text-align: center; }
+.logo { display: block; margin: 0 auto 12px; }
+h1 { font-size: 28px; margin: 0 0 4px; }
+.lead { color: var(--muted); margin: 0 0 28px; }
+form { text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+label { display: block; font-weight: 600; margin-bottom: 8px; }
+input { width: 100%; height: 50px; border-radius: 10px; border: 1px solid #51627c; background: var(--bg); color: var(--ink); padding: 0 14px; font-size: 17px; }
+.hint { color: var(--muted); font-size: 14px; margin: 8px 0 0; }
+.problem { background: #4a2028; color: #ffd0d0; border-radius: 10px; padding: 10px 12px; font-size: 14px; }
+button { width: 100%; height: 50px; margin-top: 16px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-size: 17px; font-weight: 700; }
+button:disabled { opacity: .6; }
+#recent { margin-top: 24px; text-align: left; }
+ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.server { background: var(--card); border: 1px solid var(--line); color: var(--ink); font-weight: 500; height: 46px; margin-top: 8px; text-align: left; padding: 0 14px; }

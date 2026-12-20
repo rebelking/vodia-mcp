@@ -177,6 +177,12 @@ if (authService) {
   }));
 }
 
+app.get("/health", (_req, res, next) => {
+  // The Vodia MCP phone app checks a server address here before opening it. Only its own two origins may read it.
+  const origin = _req.get("origin");
+  if (origin === "capacitor://localhost" || origin === "https://localhost") { res.setHeader("Access-Control-Allow-Origin", origin); res.setHeader("Vary", "Origin"); }
+  next();
+});
 app.get("/health", (_req, res) => {
   res.json({ ok: true, service: "vodia-mcp", version: CONNECTOR_VERSION, build: BUILD, mode: adminMcpTokens.length ? (approverMcpTokens.length ? "read-only+policy-controlled-full-admin+supervised-learning" : "read-only+policy-controlled-full-admin") : "strict-read-only", oauthEnabled: Boolean(authService) });
 });
