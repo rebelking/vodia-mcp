@@ -7,7 +7,7 @@ import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
-import { followUpQuestions, followUpText } from "./follow-ups.js";
+import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import {
@@ -1061,6 +1061,11 @@ const FIELD_LISTS = {
   moh: { title: "Music on hold", scope: "account", operationId: "get_rest_domain_domain_account_ext_list_list_moh_extensions_moh_user_moh_moh_def_dom_acd_htm_1", empty: "Tenant default",
     choices: (data) => listRows(data).map((row) => ({ value: String(row.value ?? ""), label: String(row.name || "") })) },
   // Fixed dropdowns on the tenant settings page (PBX 70.10), read by scripts/scan-pbx-pages.mjs.
+  // From the PBX's own pages (deep scan of tenant/conf.htm, tenant/ptt.htm and tenant/acd6.htm).
+  mod_enter: { title: "When the moderator enters", scope: "fixed", empty: "", fixed: [["no_mod", "Start the conference without moderator"], ["mute_all", "Mute all participants"], ["unmute_enter", "Mute all participants until moderator enters the conference"], ["unmute_explicit", "Mute all participants until moderator un-mutes the conference"]] },
+  mod_exit: { title: "When the moderator leaves", scope: "fixed", empty: "", fixed: [["no_change", "Continue the conference"], ["mute_all", "Mute all participants on exit"], ["hangup_all", "Hang up the conference on exit"]] },
+  call_mode: { title: "Paging announcement", scope: "fixed", empty: "Anonymous announcement", fixed: [["from", "Include caller-ID"], ["to", "Include number of called account"], ["fromto", "Include both caller-ID and number of called account"], ["file", "Use file"]] },
+  muting: { title: "Music muting during announcements", scope: "fixed", empty: "Default", fixed: [["0", "Mute Completely"], ["10", "Mute to 10 %"], ["20", "Mute to 20 %"], ["50", "Mute to 50 %"], ["100", "Don't Mute"]] },
   anipolicy: { title: "Caller-ID (ANI) policy", scope: "fixed", empty: "Cannot change ANI", fixed: [["own", "Only own ANI"], ["domain", "Any ANI in this domain"], ["nanpa", "Any NANPA ANI"], ["ani", "Enter any ANI"]] },
   cell_night: { title: "Cell phone night times", scope: "fixed", empty: "Domain Default", fixed: [["specify", "Explicitly specify times"]] },
   contact_format: { title: "Contact name format", scope: "fixed", empty: "Only the name", fixed: [["{name} {company:optional}", "Name or organization"], ["{name} {company:parentheses}", "Name and organization"]] },
@@ -1117,7 +1122,7 @@ const SETTING_TARGETS = {
     title: "Account", needsAccount: true, readOperationId: "get_rest_domain_domain_user_settings_ext",
     readParams: (domain, account) => ({ domain, ext: account }),
     writeOperationId: "post_rest_domain_domain_user_settings_ext",
-    lists: { location: "location", dial_plan: "dial_plan", tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh", euse: "euse", room_name: "room_name", num_acds: "num_acds", page: "page", from_header: "from_header" },
+    lists: { location: "location", dial_plan: "dial_plan", tz: "tz", lang_audio: "lang_audio", lang_web: "lang_web", moh: "moh", euse: "euse", room_name: "room_name", num_acds: "num_acds", page: "page", from_header: "from_header", mod_enter: "mod_enter", mod_exit: "mod_exit", call_mode: "call_mode", muting: "muting" },
     plan: (domain, account, changes, reason) => ({ tool: "plan_update_account", args: { domain, account, changes, reason } }),
   },
   tenant: {
@@ -1260,6 +1265,42 @@ async function isServiceFlag(callOperation, domain, account) {
     const data = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } })).data;
     return Boolean(data && typeof data === "object" && Object.hasOwn(data, "ctrlflag") && Object.hasOwn(data, "holiday"));
   } catch { return false; }
+}
+
+// Service flag settings, from the PBX's own page (tenant/srvflag.htm). Paging groups also have
+// "mode" with other choices, so these are only checked on a service flag.
+const SERVICE_FLAG_LISTS = {
+  mode: { title: "Service flag mode", empty: "", choices: [{ value: "manual", label: "Manual" }, { value: "clock", label: "Automatic" }] },
+  state: { title: "Current state", empty: "", choices: [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }] },
+  sound: { title: "Confirmation tone", empty: "Beep tone", choices: [{ value: "service", label: "Service active/inactive" }, { value: "night", label: "Day/night" }] },
+  menu: { title: "When someone calls the flag", empty: "", choices: [{ value: "true", label: "Offer choices for changing state" }, { value: "false", label: "Toggle state without prompt" }] },
+  invert: { title: "Logic", empty: "", choices: [{ value: "true", label: "Specify times when flag is active" }, { value: "false", label: "Specify times when flag is not active" }] },
+};
+
+// Rules that depend on the kind of account: hunt group ring-time defaults, service flag choices.
+// type is the account type when it is created in the same batch; otherwise the PBX is asked.
+async function applyAccountKindRules(callOperation, domain, account, changes, type = "") {
+  if (!changes || typeof changes !== "object") return { changes, notes: [] };
+  const relevant = Object.keys(changes).some((k) => /^st[1-3]_ext$/.test(k) || Object.hasOwn(SERVICE_FLAG_LISTS, k));
+  if (!relevant) return { changes, notes: [] };
+  let current = {};
+  if (!type && account) {
+    try { current = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } })).data || {}; } catch { current = {}; }
+  }
+  const kind = accountKind(current, type);
+  if (kind === "huntgroup") return huntStepDefaults(current, changes);
+  if (kind === "srvflag") {
+    const out = { ...changes };
+    for (const [field, list] of Object.entries(SERVICE_FLAG_LISTS)) {
+      if (!Object.hasOwn(out, field)) continue;
+      const wanted = out[field] === true ? "true" : out[field] === false ? "false" : out[field];
+      const picked = pickChoice(list, wanted);
+      if (picked.error) throw new Error(`${picked.error} Nothing was planned.`);
+      out[field] = picked.value;
+    }
+    return { changes: out, notes: [] };
+  }
+  return { changes, notes: [] };
 }
 
 async function resolveListFields(callOperation, domain, changes, account, target = "account") {
@@ -1957,6 +1998,14 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const normalized = normalizeAccountBatchOperations(operations);
       const tenant = enforceTenant({ domain });
       for (const item of normalized) if (item.action === 'update') item.changes = await resolveListFields(callOperation, tenant || domain, item.changes, item.account);
+      const madeTypes = new Map(normalized.filter((item) => item.action === 'create').map((item) => [item.accounts, item.type]));
+      const kindNotes = [];
+      for (const item of normalized) {
+        if (item.action !== 'update') continue;
+        const ruled = await applyAccountKindRules(callOperation, tenant || domain, item.account, item.changes, madeTypes.get(item.account) || "");
+        item.changes = ruled.changes;
+        for (const note of ruled.notes) kindNotes.push(`Account ${item.account}: ${note}`);
+      }
       // Names go where the account type keeps them: the type made in this same batch, or else what the account has now.
       const madeHere = new Map(normalized.filter((item) => item.action === 'create').map((item) => [item.accounts, item.type]));
       for (const item of normalized) {
@@ -2007,7 +2056,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       const publicBatch = publicAccountBatchPlan(plan, redactSensitive);
       if (followUps.length) publicBatch.followUps = followUps;
-      return success(publicBatch, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation." + followUps.map((f) => followUpText(f.questions, f.account)).join(""));
+      if (kindNotes.length) publicBatch.defaultsApplied = kindNotes;
+      return success(publicBatch, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation." + (kindNotes.length ? ` ${kindNotes.join(" ")}` : "") + followUps.map((f) => followUpText(f.questions, f.account)).join(""));
   };
 
   server.registerTool("plan_create_account", {
@@ -2102,12 +2152,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       changes = lastNameAsDisplayName(changes);
       if (!allow_unknown_fields) await refuseUnknownFields(callOperation, domain, account, changes);
       changes = await resolveListFields(callOperation, domain, changes, account);
+      const ruled = await applyAccountKindRules(callOperation, domain, account, changes);
+      changes = ruled.changes;
       const rating = accountChangeRisk(changes);
       const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
       const followUps = followUpQuestions({ current: plan.preimage?.available ? plan.preimage.data : {}, changes });
       const data = { ...publicPlan(plan, redactSensitive), fieldRisk: rating };
       if (followUps.length) data.followUps = followUps;
-      return success(data, { expiresAt: plan.expiresAt }, (rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`) + followUpText(followUps));
+      if (ruled.notes.length) data.defaultsApplied = ruled.notes;
+      return success(data, { expiresAt: plan.expiresAt }, (rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`) + (ruled.notes.length ? ` ${ruled.notes.join(" ")}` : "") + followUpText(followUps));
     } catch (error) { return failure(error, "plan"); }
   });
 

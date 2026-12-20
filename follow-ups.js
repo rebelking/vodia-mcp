@@ -15,12 +15,14 @@ const filled = (value) => value !== undefined && value !== null && String(value)
 // (or the type it is being created as).
 export function accountKind(current = {}, type = "") {
   const t = String(type || "").toLowerCase();
+  if (t === "srvflags" || t === "srvflag") return "srvflag";
   if (t === "hunts" || t === "huntgroup") return "huntgroup";
   if (t === "acds" || t === "queue") return "queue";
   if (t === "orbits" || t === "orbit") return "orbit";
   if (t === "attendants" || t === "attendant") return "attendant";
   if (current && typeof current === "object") {
     if (Object.hasOwn(current, "st1_ext")) return "huntgroup";
+    if (Object.hasOwn(current, "ctrlflag") && Object.hasOwn(current, "holiday")) return "srvflag";
     if (Object.hasOwn(current, "wait_time") || Object.hasOwn(current, "wait_dest")) return "queue";
     if (Object.hasOwn(current, "input_0") || Object.hasOwn(current, "code_0")) return "attendant";
   }
@@ -40,9 +42,7 @@ const rules = [
           questions.push({ field: `st${n}_dur`, question: `Step ${n} rings ${after[`st${n}_ext`]}. How many seconds should it ring before moving on?` });
         }
       }
-      if (!filled(after.algo) && Object.keys(changes).some((k) => /^st[1-4]_ext$/.test(k))) {
-        questions.push({ field: "algo", question: "Should the extensions in each step ring all at once, or one by one?" });
-      }
+      // No ring-order question: every extension in a step rings together, step after step.
       const lastStep = [1, 2, 3].filter((n) => filled(after[`st${n}_ext`])).pop() || 0;
       for (const n of [2, 3]) {
         if (n > lastStep && !filled(after[`st${n}_ext`]) && filled(after[`st${n - 1}_ext`])) {
@@ -113,4 +113,19 @@ export function followUpText(questions, account) {
   if (!questions?.length) return "";
   const who = account ? ` for ${account}` : "";
   return ` STILL OPEN${who} — the change is fine as planned, but once it is applied ask the administrator, in plain words, unless they already said: ${questions.map((q) => q.question).join(" ")}`;
+}
+
+// A hunt group step with extensions and no ring time gets 20 seconds, the default Hamlet asked for.
+// The administrator can still give any other time.
+export const HUNT_STEP_DEFAULT_SECONDS = "20";
+export function huntStepDefaults(current = {}, changes = {}) {
+  const out = { ...changes }, notes = [];
+  for (const n of [1, 2, 3]) {
+    const ext = `st${n}_ext`, dur = `st${n}_dur`;
+    if (filled(out[ext]) && !filled(out[dur]) && !filled(current?.[dur])) {
+      out[dur] = HUNT_STEP_DEFAULT_SECONDS;
+      notes.push(`Step ${n} rings for ${HUNT_STEP_DEFAULT_SECONDS} seconds (the default, since no time was given).`);
+    }
+  }
+  return { changes: out, notes };
 }

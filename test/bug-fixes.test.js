@@ -45,3 +45,26 @@ test("extension lists stay readable, phone numbers written with spaces are hidde
   assert.equal(privacySafeAuditValue("cell_in", "617 555 0120"), "[REDACTED]");
   assert.equal(privacySafeAuditValue("cell_in", "(617) 555-0120"), "[REDACTED]");
 });
+
+test("conference, paging and queue dropdowns take the PBX's own choices", () => {
+  const conf = { title: "When the moderator enters", empty: "", choices: [
+    { value: "no_mod", label: "Start the conference without moderator" }, { value: "mute_all", label: "Mute all participants" },
+    { value: "unmute_enter", label: "Mute all participants until moderator enters the conference" } ] };
+  assert.equal(pickChoice(conf, "unmute_enter").value, "unmute_enter");
+  assert.equal(pickChoice(conf, "Start the conference without moderator").value, "no_mod");
+  assert.match(pickChoice(conf, "true").error, /does not exist/);
+  const muting = { title: "Music muting", empty: "Default", choices: [{ value: "0", label: "Mute Completely" }, { value: "50", label: "Mute to 50 %" }, { value: "100", label: "Don't Mute" }] };
+  assert.equal(pickChoice(muting, "50").value, "50");
+  assert.equal(pickChoice(muting, "Don't mute").value, "100");
+});
+
+test("hunt group steps without a ring time get the 20-second default, and no ring-order question", async () => {
+  const { huntStepDefaults, followUpQuestions } = await import("../follow-ups.js");
+  const out = huntStepDefaults({}, { st1_ext: "101 102 103" });
+  assert.equal(out.changes.st1_dur, "20");
+  assert.equal(out.notes.length, 1);
+  assert.equal(huntStepDefaults({}, { st1_ext: "101", st1_dur: "30" }).changes.st1_dur, "30");
+  assert.equal(huntStepDefaults({ st1_dur: "15" }, { st1_ext: "101" }).changes.st1_dur, undefined);
+  const asked = followUpQuestions({ current: { st1_ext: "" }, changes: { st1_ext: "101", st1_dur: "20" }, type: "hunts" });
+  assert.ok(!asked.some((q) => q.field === "algo"));
+});
