@@ -4,9 +4,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
-import { containsRedacted } from "./redact.js";
+import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
+import { followUpQuestions, followUpText } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import {
@@ -210,13 +211,31 @@ const PREDEFINED_TRUNK_TEMPLATES = new Map([
     },
   }],
 ]);
-const PRIVATE_AUDIT_FIELD = /(?:email|e_?mail|phone|mobile|cell|ani|did|mac|hash|digest|password|secret|token|authorization|cookie|session|pin|serial|private.?key|api.?key|credential)/i;
-const PRIVATE_AUDIT_VALUE = /(?:^[0-9A-F]{12}$|^[0-9A-F]{16,}$|^\+?\d{7,15}$|^[^\s@]+@[^\s@]+\.[^\s@]+$)/i;
+// Settings named like a secret are always hidden. Names are split into words first, so
+// "ani_policy", "company" or "mapping" are not caught by "ani", "pin" or "mac".
+const PRIVATE_AUDIT_WORD = /(?:^|_)(?:hash|digest|pass(?:word|wd)?|secret|token|authorization|auth|cookie|session|pin|serial|private_key|api_key|apikey|credential|mac|mac_address)(?:$|_|\d)/;
+// Contact details are hidden by what they hold: phone numbers (one or a list), email addresses
+// and MAC addresses. On/off switches such as email_* or cell_* stay readable.
+const PHONE = /^\+?[\d().\- ]{7,20}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HEX_ID = /^(?:[0-9A-F]{12}|[0-9A-F]{16,}|(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2})$/i;
+function looksPrivate(text) {
+  const parts = text.split(/[\s,;]+/).filter(Boolean);
+  if (!parts.length) return false;
+  const one = (part) => (PHONE.test(part) && part.replace(/\D/g, "").length >= 7) || EMAIL.test(part) || HEX_ID.test(part);
+  return one(text) || parts.some(one);
+}
+const auditWords = (field) => String(field).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^a-z0-9]+/gi, "_").toLowerCase();
+export function isPrivateAuditField(field) {
+  return PRIVATE_AUDIT_WORD.test(auditWords(field)) || WRITE_ONLY_FIELDS.has(String(field)) || isSensitiveKey(field);
+}
 
-function privacySafeAuditValue(field, value, depth = 0) {
-  if (PRIVATE_AUDIT_FIELD.test(field)) return "[REDACTED]";
+export function privacySafeAuditValue(field, value, depth = 0) {
+  // An empty value or an on/off switch holds no secret, so it may be shown
+  const isSwitch = typeof value === "boolean" || (typeof value === "string" && /^(?:true|false)$/i.test(value.trim()));
+  if (isPrivateAuditField(field) && !(value === "" || value == null || isSwitch)) return "[REDACTED]";
   if (value == null || typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return PRIVATE_AUDIT_VALUE.test(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
+  if (typeof value === "string") return looksPrivate(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
   if (depth >= 4) return "[REDACTED-COMPLEX]";
   if (Array.isArray(value)) return value.slice(0, 25).map((item) => privacySafeAuditValue(field, item, depth + 1));
   if (typeof value === "object") {
@@ -425,6 +444,15 @@ async function rawBinaryRequest(operation, { pathParams = {}, queryParams = {}, 
     contentType: response.headers.get("content-type") || "application/octet-stream",
     base64: buffer.toString("base64"),
   };
+}
+
+// Settings as they stand, without values the PBX changes on its own every second.
+// A service flag returns its live clock in "time" ("2026 12 20 14:57:15 1"), which would
+// make every service flag change look like someone else changed it after the plan.
+const LIVE_CLOCK = /^\d{4} \d{1,2} \d{1,2} \d{1,2}:\d{2}:\d{2}( \d+)?$/;
+export function settledState(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  return Object.fromEntries(Object.entries(data).filter(([name, value]) => !(name === "time" && typeof value === "string" && LIVE_CLOCK.test(value))));
 }
 
 async function preimageFor(operation, pathParams, queryParams, callOperation) {
@@ -676,12 +704,15 @@ function accountChangeRisk(changes) {
 // After a write, check each field that was sent against the read-back, so a field the PBX
 // quietly ignored is reported instead of passing as success.
 const SECRET_FIELD = /pass|secret|pin$|token|key|hash/i;
-function comparable(value) {
+export function comparable(value) {
   if (value === true) return "true";
   if (value === false || value === null || value === undefined) return "";
   if (Array.isArray(value)) return JSON.stringify(value.map((v) => String(v)));
   if (typeof value === "object") return JSON.stringify(value);
   const text = String(value).trim();
+  // The PBX drops a leading zero from times (07:00 comes back as 7:00): compare them as times.
+  const time = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (time) return `${Number(time[1])}:${time[2]}${time[3] && time[3] !== "00" ? `:${time[3]}` : ""}`;
   return text === "false" ? "" : text;
 }
 function compareWrite(sent, readBack) {
@@ -1152,12 +1183,15 @@ function checkDeclaredValues(operationId, body) {
 
 // Accepts the value, or the name as shown on the PBX page (any case), or a part of the name that
 // matches only one choice. Anything else is refused with the real choices.
-function pickChoice(list, wanted) {
+export function pickChoice(list, wanted) {
   const text = String(wanted ?? "").trim(), low = text.toLowerCase();
   if (!text || ["none", "default", list.empty.toLowerCase()].includes(low)) return { value: "" };
   const exact = list.choices.find((row) => row.value.toLowerCase() === low) || list.choices.find((row) => row.label.toLowerCase() === low);
   if (exact) return { value: exact.value };
-  const partial = list.choices.filter((row) => row.label.toLowerCase().includes(low));
+  // Match the start of a word in the name, so "es" does not hit "Chinese" or "Japanese".
+  const escaped = low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wordStart = new RegExp(`(?:^|[^a-z0-9])${escaped}`, "i");
+  const partial = list.choices.filter((row) => wordStart.test(row.label));
   if (partial.length === 1) return { value: partial[0].value };
   const shown = (rows) => rows.map((row) => `${row.label || row.value} (${row.value})`).join(", ");
   if (partial.length > 1) return { error: `"${text}" matches more than one ${list.title.toLowerCase()}: ${shown(partial.slice(0, 15))}. Say which one.` };
@@ -1204,11 +1238,20 @@ async function refuseUnknownFields(callOperation, domain, account, changes) {
   throw new Error(`The PBX has no setting called: ${hints.join("; ")}. Nothing was planned. Use find_setting_field to look up the right name, or set allow_unknown_fields to true if you are sure.`);
 }
 
+async function isServiceFlag(callOperation, domain, account) {
+  try {
+    const data = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } })).data;
+    return Boolean(data && typeof data === "object" && Object.hasOwn(data, "ctrlflag") && Object.hasOwn(data, "holiday"));
+  } catch { return false; }
+}
+
 async function resolveListFields(callOperation, domain, changes, account, target = "account") {
   if (!changes || typeof changes !== "object") return changes;
   const out = { ...changes };
   for (const [field, listKey] of Object.entries(SETTING_TARGETS[target].lists)) {
     if (!Object.hasOwn(out, field)) continue;
+    // "page" is the wallboard page for extensions, but on a service flag it is its own setting. Leave a flag's page alone.
+    if (field === "page" && account && await isServiceFlag(callOperation, domain, account)) continue;
     const list = await fieldChoices(callOperation, domain, field, account, listKey);
     if (!list) continue;
     const picked = pickChoice(list, out[field]);
@@ -1286,7 +1329,7 @@ function singleChangeReceipt({ plan, change_id, verification, fieldCheck, operat
     rows = Object.entries(fields).map(([field, { before, after }]) => {
       const missed = fieldCheck?.notApplied?.find((row) => row.field === field);
       const unchecked = !fieldCheck || fieldCheck.cannotCheck?.some((row) => row.field === field);
-      return { label: `${target ? `${target}: ` : ""}${friendlyField(field)}`, before, after, status: missed ? "bad" : unchecked ? "unchecked" : "ok", note: missed ? `The PBX still has: ${missed.now === undefined || missed.now === "" ? "(empty)" : missed.now}` : undefined };
+      return { label: `${target ? `${target}: ` : ""}${friendlyField(field)}`, before, after, status: missed ? "bad" : unchecked ? "unchecked" : "ok", note: missed ? `The PBX still has: ${missed.now === undefined || missed.now === "" ? "(empty)" : privacySafeAuditValue(field, missed.now)}` : undefined };
     });
   } else {
     rows = [{ label: `${title}${target ? ` ${target}` : ""}`, status: "unchecked", note: "The PBX accepted it. This kind of change has no read-back." }];
@@ -1304,7 +1347,7 @@ function batchReceipt({ plan, results }) {
     const unchecked = row.success && (row.verification?.available === false || row.verification?.fieldCheck?.cannotCheck?.length);
     // Secrets (voicemail PINs, passwords, keys) are never shown, here or anywhere else in the answer.
     const hidden = Object.keys(item.changes || {}).filter(isSecretSetting);
-    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : value}`).join(", ") : "created";
+    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : privacySafeAuditValue(field, value)}`).join(", ") : "created";
     return {
       label: `${item.action === "create" ? "Create" : "Update"} account ${row.target}`,
       after,
@@ -1683,7 +1726,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       body = checkDeclaredValues(operation_id, body);
       const plan = await makePlan({ operationId: operation_id, pathParams: path_params || {}, queryParams: query_params || {}, body, reason, actor, callOperation });
-      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Change planned. Review the exact request and preimage before applying it.");
+      // Attendant settings and account settings: list what the change leaves open.
+      const followUps = /^post_rest_(attendant_account_settings|domain_domain_user_settings_ext)$/.test(operation_id)
+        ? followUpQuestions({ current: plan.preimage?.available ? plan.preimage.data : {}, changes: body, type: operation_id.startsWith("post_rest_attendant") ? "attendants" : "" })
+        : [];
+      const data = publicPlan(plan, redactSensitive);
+      if (followUps.length) data.followUps = followUps;
+      return success(data, { expiresAt: plan.expiresAt }, "Change planned. Review the exact request and preimage before applying it." + followUpText(followUps));
     } catch (error) { return failure(error, "plan"); }
   });
 
@@ -1927,7 +1976,21 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       };
       accountBatchPlans.set(changeId, plan);
       planAudit(changeId, { actor, tool: "plan_account_batch", tenant: plan.domain, operations: plan.operations?.length, reason: plan.reason, expires_at: expiresAt.toISOString() });
-      return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation.");
+      // Settings that need a partner (a ring time, a destination): list what is still open, per account.
+      const followUps = [];
+      for (const item of normalized) {
+        if (item.action !== 'update' || !item.changes) continue;
+        const type = madeHere.get(item.account) || "";
+        let current = {};
+        if (!type && /^[\w.+-]{1,64}$/.test(String(item.account || ""))) {
+          try { current = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: tenant || domain, ext: item.account } })).data || {}; } catch { current = {}; }
+        }
+        const questions = followUpQuestions({ current, changes: item.changes, type });
+        if (questions.length) followUps.push({ account: item.account, questions });
+      }
+      const publicBatch = publicAccountBatchPlan(plan, redactSensitive);
+      if (followUps.length) publicBatch.followUps = followUps;
+      return success(publicBatch, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation." + followUps.map((f) => followUpText(f.questions, f.account)).join(""));
   };
 
   server.registerTool("plan_create_account", {
@@ -2024,7 +2087,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       changes = await resolveListFields(callOperation, domain, changes, account);
       const rating = accountChangeRisk(changes);
       const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
-      return success({ ...publicPlan(plan, redactSensitive), fieldRisk: rating }, { expiresAt: plan.expiresAt }, rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`);
+      const followUps = followUpQuestions({ current: plan.preimage?.available ? plan.preimage.data : {}, changes });
+      const data = { ...publicPlan(plan, redactSensitive), fieldRisk: rating };
+      if (followUps.length) data.followUps = followUps;
+      return success(data, { expiresAt: plan.expiresAt }, (rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`) + followUpText(followUps));
     } catch (error) { return failure(error, "plan"); }
   });
 
@@ -2856,7 +2922,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         }
       } else if (plan.preimage?.available) {
         const current = await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
-        if (!current.available || createHash("sha256").update(JSON.stringify(current.data)).digest("hex") !== createHash("sha256").update(JSON.stringify(plan.preimage.data)).digest("hex")) {
+        if (!current.available || createHash("sha256").update(JSON.stringify(settledState(current.data))).digest("hex") !== createHash("sha256").update(JSON.stringify(settledState(plan.preimage.data))).digest("hex")) {
           throw new Error("PBX state changed after the plan was created. Nothing was written; create and review a new plan.");
         }
       }

@@ -371,7 +371,9 @@ test("Sensitive changes follow the choice only while their own switch is on, and
   assert.equal((await flip("sensitive", true)).ok, true); assert.equal((await state("sensitive")).noAsk, false);
   await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
   const going = await state("sensitive"); assert.equal(going.noAsk, true); assert.ok(going.noAskUntil > Date.now() + 59 * 60_000);
+  // Both share one timer: when it ends, sensitive asks again.
   sql(`UPDATE mcp_settings SET value='{"on":true,"until":null,"noAsk":true,"noAskUntil":${Date.now() - 1000}}' WHERE name='perm:sensitive'`);
+  sql(`UPDATE mcp_settings SET value='no@${Date.now() - 1000}' WHERE name='ask:changes'`);
   const ended = await state("sensitive"); assert.equal(ended.on, true); assert.equal(ended.noAsk, false);
   await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
   await web("/go-ahead", { on: false });
@@ -495,4 +497,33 @@ test("the setup page and /health say which build is running", async () => {
   const health = await (await fetch(base + "/health")).json();
   assert.equal(health.version, me.version);
   assert.equal(typeof health.build, "string");
+});
+
+// --- Sensitive settings turned on after "Go ahead" still go ahead, and one button does it all. ---
+test("Sensitive settings turned on while Go ahead is on do not ask again", async () => {
+  await flip("sensitive", false); await web("/go-ahead", { on: false });
+  await web("/go-ahead", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  assert.equal((await state("sensitive")).noAsk, false, "off switches never go ahead");
+  await flip("sensitive", true);
+  assert.equal((await state("sensitive")).noAsk, true, "turning sensitive on later follows Go ahead");
+  await web("/go-ahead", { on: false });
+  assert.equal((await state("sensitive")).noAsk, false, "back to asking covers sensitive too");
+  await flip("sensitive", false);
+});
+
+test("Let AI work freely turns on changes and sensitive settings with no links, and stop asks again", async () => {
+  await flip("sensitive", false); await web("/go-ahead", { on: false });
+  assert.equal((await web("/work-freely", { on: true, minutes: 60 })).status, 428, "needs proof");
+  assert.equal((await web("/work-freely", { on: true, minutes: 15, proof: proof(PASSWORD) })).status, 422);
+  const on = await web("/work-freely", { on: true, minutes: 60, proof: proof(PASSWORD) });
+  assert.equal(on.ok, true); assert.equal(on.noAskChanges, true);
+  const sensitive = await state("sensitive");
+  assert.equal(sensitive.on, true); assert.equal(sensitive.noAsk, true); assert.ok(sensitive.until > Date.now() + 59 * 60_000);
+  for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, false, `${name} is never covered`);
+  const done = await everyday(7430);
+  assert.match(done.text, /applied without asking/);
+  const off = await web("/work-freely", { on: false });
+  assert.equal(off.ok, true); assert.equal(off.noAskChanges, false);
+  assert.equal((await state("sensitive")).noAsk, false);
+  assert.match((await everyday(7431)).text, /NOT DONE YET/);
 });
