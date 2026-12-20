@@ -1,3 +1,10 @@
+## December 20, 2026 — follow-up questions for half-set-up accounts (test branch)
+
+- `plan_update_account` and `plan_account_batch` now list what a change leaves open, as `followUps`, and the answer tells the AI to ask the administrator once the change is applied. Nothing is blocked: the change is planned exactly as asked.
+- Hunt groups: step extensions with no ring time ask for the seconds; then whether to ring all at once or one by one (when not set), whether to add the next step, and whether to add a final stage. A ring time given in the request, or already on the PBX, is not asked again.
+- Queues: a wait limit with nowhere to send callers (or the other way round), and a full-queue limit with no destination.
+- The rules live in `follow-ups.js`, one per account type, so more setups can be added.
+
 ## December 19, 2026 — auto attendant greetings (test branch)
 
 - `plan_set_attendant_greeting_text` sets an auto attendant's welcome greeting as text that the PBX reads out with text to speech (stored as `$s/<language>/<base64>` in `wavfile`).

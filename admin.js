@@ -7,6 +7,7 @@ import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
+import { followUpQuestions, followUpText } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import {
@@ -1927,7 +1928,21 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       };
       accountBatchPlans.set(changeId, plan);
       planAudit(changeId, { actor, tool: "plan_account_batch", tenant: plan.domain, operations: plan.operations?.length, reason: plan.reason, expires_at: expiresAt.toISOString() });
-      return success(publicAccountBatchPlan(plan, redactSensitive), { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation.");
+      // Settings that need a partner (a ring time, a destination): list what is still open, per account.
+      const followUps = [];
+      for (const item of normalized) {
+        if (item.action !== 'update' || !item.changes) continue;
+        const type = madeHere.get(item.account) || "";
+        let current = {};
+        if (!type && /^[\w.+-]{1,64}$/.test(String(item.account || ""))) {
+          try { current = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: tenant || domain, ext: item.account } })).data || {}; } catch { current = {}; }
+        }
+        const questions = followUpQuestions({ current, changes: item.changes, type });
+        if (questions.length) followUps.push({ account: item.account, questions });
+      }
+      const publicBatch = publicAccountBatchPlan(plan, redactSensitive);
+      if (followUps.length) publicBatch.followUps = followUps;
+      return success(publicBatch, { expiresAt: expiresAt.toISOString(), approvalRequired: true, changesMade: false }, "Account batch planned. Review the full batch, then apply it once with apply_account_batch (not apply_vodia_change) and the exact confirmation." + followUps.map((f) => followUpText(f.questions, f.account)).join(""));
   };
 
   server.registerTool("plan_create_account", {
@@ -2024,7 +2039,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       changes = await resolveListFields(callOperation, domain, changes, account);
       const rating = accountChangeRisk(changes);
       const plan = await makePlan({ operationId: "post_rest_domain_domain_user_settings_ext", pathParams: { domain, ext: account }, body: changes, reason, actor, callOperation, riskOverride: rating.risk });
-      return success({ ...publicPlan(plan, redactSensitive), fieldRisk: rating }, { expiresAt: plan.expiresAt }, rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`);
+      const followUps = followUpQuestions({ current: plan.preimage?.available ? plan.preimage.data : {}, changes });
+      const data = { ...publicPlan(plan, redactSensitive), fieldRisk: rating };
+      if (followUps.length) data.followUps = followUps;
+      return success(data, { expiresAt: plan.expiresAt }, (rating.risk ? "Account update planned. Only operator-level fields are changed." : `Account update planned. These fields need full admin: ${rating.elevatedFields.join(", ")}.`) + followUpText(followUps));
     } catch (error) { return failure(error, "plan"); }
   });
 

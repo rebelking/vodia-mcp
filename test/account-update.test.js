@@ -221,6 +221,23 @@ test("accounts that have one name get it in the right field, and extensions keep
   // And an extension is left alone.
   const person = await call("plan_account_batch", { domain: "one.example.com", reason: "rename", operations: [{ action: "update", account: "7000", changes: { first_name: "Sam", display_name: "Lee" } }] });
   assert.deepEqual(person.data.operations[0].changes, { first_name: "Sam", display_name: "Lee" });
+  assert.equal(person.data.followUps, undefined);
+});
+
+test("hunt group extensions with no ring time are planned, with the questions still open", async () => {
+  // Hunt group steps are sensitive settings, so that switch has to be on first.
+  assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);
+  const single = await call("plan_update_account", { domain: "one.example.com", account: "7100", changes: { st1_ext: "101 102 103" }, reason: "add members" });
+  assert.equal(single.bad, false, single.text);
+  assert.deepEqual(single.data.request.body, { st1_ext: "101 102 103" });
+  assert.ok(single.data.followUps.some((q) => q.field === "st1_dur"));
+  assert.match(single.text, /STILL OPEN.*How many seconds/);
+  const batch = await call("plan_account_batch", { domain: "one.example.com", reason: "add members", operations: [{ action: "update", account: "7100", changes: { st1_ext: "101", st1_dur: "30" } }] });
+  assert.equal(batch.bad, false, batch.text);
+  const open = batch.data.followUps[0];
+  assert.equal(open.account, "7100");
+  assert.ok(!open.questions.some((q) => q.field === "st1_dur"));
+  assert.ok(open.questions.some((q) => q.field === "st4_ext"));
 });
 
 test("the field search knows the name fields of every account type", async () => {
