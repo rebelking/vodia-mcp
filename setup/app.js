@@ -431,7 +431,7 @@ function feedbackCard() {
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.
 function updatesCard() {
   const spot = h("div", { className: "stack" }), body = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Checking GitHub\u2026"));
-  let timer, waiting = null, showAll = false, tabSpinning = false;
+  let timer, waiting = null, showAll = false, tabSpinning = false, fresh = false;
   // While an install runs, the tab icon keeps turning and a big ring turns on the page.
   const spinTab = (on) => { if (on === tabSpinning) return; tabSpinning = on; on ? window.VodiaSpin?.start() : window.VodiaSpin?.stop(); };
   const installing = (text) => h("div", { className: "msg note installing" }, h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin big", "aria-hidden": "true" }), h("span", {}, text));
@@ -440,7 +440,7 @@ function updatesCard() {
   async function load() {
     if (!body.isConnected && waiting === null) return;
     let data;
-    try { data = await api("/updates"); }
+    try { data = await api(fresh ? "/updates?fresh=1" : "/updates"); fresh = false; }
     catch (error) {
       // While the new version starts, the server does not answer for a few seconds.
       if (waiting) { spinTab(true); body.replaceChildren(installing(`Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
@@ -450,11 +450,22 @@ function updatesCard() {
     const onGitHub = data.branches.find((b) => b.name === running);
     const newer = Boolean(commit && onGitHub?.sha && onGitHub.sha !== commit);
     const busy = data.pending || data.last?.state === "running";
-    const parts = [h("div", { className: "card" },
-      h("div", {}, h("b", {}, "Running now: "), `version ${data.version}, branch ${running}`),
-      when && h("div", { className: "muted" }, "Installed " + new Date(when).toLocaleString() + (commit ? ` \u00b7 ${commit}` : "")),
-      newer ? h("div", {}, h("b", {}, "Newer on GitHub: "), `${running} has changed since you installed it (${onGitHub.sha}).`)
-        : commit && onGitHub ? h("div", { className: "muted" }, "Up to date with GitHub.") : null)];
+    // One plain answer to "is this the newest?", and when GitHub was last asked.
+    const checked = data.checkedAt ? new Date(data.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+    const state = !onGitHub ? "gone" : !commit ? "unknown" : newer ? "newer" : "current";
+    const words = {
+      newer: ["warn", `A newer version of ${running} is on GitHub (${onGitHub?.sha}). Click \u201cUpdate now\u201d.`],
+      current: ["good", `You have the newest version of ${running}.`],
+      unknown: ["note", `Can't tell whether this is the newest ${running}: it was installed before version tracking. Click \u201cUpdate now\u201d once and it will always know.`],
+      gone: ["note", `The branch ${running} is no longer on GitHub. Pick main to stay up to date.`],
+    }[state];
+    const recheck = h("button", { type: "button", className: "link" }, "Check now");
+    recheck.addEventListener("click", () => { fresh = true; stop(); load(); });
+    const parts = [h("div", { className: "card stack" },
+      h("div", {}, h("b", {}, "Running now: "), `version ${data.version}, branch ${running}${commit ? ` (${commit})` : ""}`),
+      when && h("div", { className: "muted" }, "Installed " + new Date(when).toLocaleString()),
+      h("div", { className: `msg ${words[0] === "warn" ? "note" : words[0]}` }, words[1]),
+      h("div", { className: "muted", style: "font-size:13px" }, checked ? `Checked GitHub at ${checked}. ` : "", recheck))];
     if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
     if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
       `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
@@ -474,7 +485,7 @@ function updatesCard() {
       const compare = h("a", { href: `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`, target: "_blank", rel: "noopener" }, "See what\u2019s different \u2197");
       pick.addEventListener("change", () => { compare.href = `https://github.com/${data.repo}/compare/${encodeURIComponent(running)}...${encodeURIComponent(pick.value)}`; });
       const go = h("button", { type: "button", className: "main", disabled: busy || !data.helper }, "Install this branch");
-      const install = () => { go.textContent = pick.value === running ? (newer ? "Get the newer version" : "Reinstall") : "Install this branch"; };
+      const install = () => { go.textContent = pick.value !== running ? "Install this branch" : state === "current" ? "Reinstall" : "Update now"; };
       pick.addEventListener("change", install);
       go.addEventListener("click", () => run(go, spot, "Starting\u2026", async () => {
         const ref = pick.value;
@@ -490,6 +501,8 @@ function updatesCard() {
     if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; spinTab(true); return again(3000); }
     if (waiting && data.last?.state !== "running") { waiting = null; }
     spinTab(false);
+    // Keep the answer current while the page is open.
+    again(60000);
   }
   // Wait until the card is on the page: the check above stops polling once it is gone.
   setTimeout(load, 0);

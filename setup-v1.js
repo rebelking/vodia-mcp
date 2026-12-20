@@ -611,10 +611,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     return { link: `${base}/setup`, qr: appQr };
   });
   // Updates: which branches are on GitHub, which one is running, and installing one.
-  route("get", "/updates", "admin", async () => {
+  route("get", "/updates", "admin", async (req) => {
     let branches = [], problem = "";
-    try { branches = await updates.branches(); } catch (error) { problem = error.message; }
-    return { repo: UPDATE_REPO, testBranch: UPDATE_TEST_BRANCH, version: CONNECTOR_VERSION, build: BUILD, branches, problem, ...updates.status() };
+    // "Check now" asks GitHub again; it is limited so the page can't use up GitHub's allowance.
+    const fresh = req.query?.fresh === "1";
+    if (fresh) limit(req, "updates-fresh", 20);
+    try { branches = await updates.branches(fresh); } catch (error) { problem = error.message; }
+    return { repo: UPDATE_REPO, testBranch: UPDATE_TEST_BRANCH, version: CONNECTOR_VERSION, build: BUILD, branches, problem, checkedAt: updates.checkedAt(), ...updates.status() };
   });
   route("post", "/updates", "admin", async (req, _res, who) => {
     const ref = String(req.body?.ref || "").trim();
