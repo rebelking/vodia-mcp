@@ -301,6 +301,7 @@ function setupPage(state, link) {
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
+    ["phone", "Phone app", () => [phoneCard()]],
     ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
     ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
   ];
@@ -314,6 +315,56 @@ function setupPage(state, link) {
   document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: state.build ? "Installed " + state.build.split(" ")[1] : "" }, "v" + (state.version || "") + ((state.build || "").split(" ")[0] ? " \u00b7 " + state.build.split(" ")[0] : "")));
   show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside), h("div", { className: "pane" }, current[2]())));
   main.className = "wide";
+}
+// Phone notifications: a buzz the moment a change is waiting for approval.
+function notificationsBox() {
+  const spot = h("div", { className: "stack" }), box = h("div", { className: "card stack" }, h("b", {}, "Notifications"), spot);
+  const iphone = /iPhone|iPad/.test(navigator.userAgent), installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const b64 = (key) => { const pad = "=".repeat((4 - key.length % 4) % 4), raw = atob((key + pad).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+  async function paint() {
+    if (!supported || (iphone && !installed)) {
+      return spot.replaceChildren(h("p", { className: "muted" }, iphone ? "On iPhone, add this page to your home screen first (steps above), open it from there, and come back to this page to turn notifications on." : "This browser can't show notifications. Use Chrome or Safari on your phone."));
+    }
+    let state; try { state = await api("/push"); } catch (error) { return spot.replaceChildren(note("bad", error.message)); }
+    const reg = await navigator.serviceWorker.register("/setup-sw.js", { scope: "/" });
+    const sub = await reg.pushManager.getSubscription();
+    const on = Boolean(sub) && Notification.permission === "granted";
+    const msg = h("div", { className: "stack" });
+    const turnOn = h("button", { type: "button", className: "main" }, on ? "Turn on again" : "Turn on notifications");
+    turnOn.addEventListener("click", () => run(turnOn, msg, "Asking your phone\u2026", async () => {
+      if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked. Allow them for Vodia MCP in your phone's Settings, then try again.");
+      const fresh = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(state.key) });
+      await api("/push/subscribe", { subscription: fresh.toJSON() });
+      await paint();
+    }));
+    const test = on && h("button", { type: "button" }, "Send a test");
+    if (test) test.addEventListener("click", () => run(test, msg, "Sending\u2026", async () => { const { sent } = await api("/push/test", {}); msg.replaceChildren(note(sent ? "good" : "bad", sent ? "Sent. It should buzz in a few seconds." : "Nothing was sent. Turn notifications on again.")); }));
+    const off = on && h("button", { type: "button" }, "Turn off here");
+    if (off) off.addEventListener("click", () => run(off, msg, "Turning off\u2026", async () => { await api("/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); await paint(); }));
+    spot.replaceChildren(
+      h("p", { className: "muted" }, on ? "On for this phone. You get a notification the moment a change is waiting for your approval; tap it to open the approval page." : "Get a notification the moment a change is waiting for your approval, even during a voice call. Tap it to open the approval page."),
+      h("div", { className: "row" }, turnOn, test, off), msg,
+      state.devices > 0 && h("p", { className: "muted", style: "font-size:13px;margin:0" }, `${state.devices} device${state.devices === 1 ? "" : "s"} signed up for your account.`));
+  }
+  paint().catch((error) => spot.replaceChildren(note("bad", error.message || "Could not set up notifications.")));
+  return box;
+}
+// The setup page as an app on a phone: scan the code, then add it to the home screen.
+function phoneCard() {
+  const spot = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Making the code\u2026"));
+  api("/app-qr").then((data) => {
+    const svg = new DOMParser().parseFromString(data.qr, "image/svg+xml").documentElement;
+    spot.replaceChildren(
+      h("div", { className: "qr" }, document.importNode(svg, true)),
+      h("p", { className: "muted", style: "text-align:center;margin:0" }, data.link),
+      h("div", { className: "row phone-steps" },
+        h("div", { className: "card" }, h("b", {}, "iPhone"), h("ol", { className: "muted" }, h("li", {}, "Scan the code with the camera and open it in Safari."), h("li", {}, "Tap Share, the square with the arrow."), h("li", {}, "Tap Add to Home Screen, then Add."))),
+        h("div", { className: "card" }, h("b", {}, "Android"), h("ol", { className: "muted" }, h("li", {}, "Scan the code and open it in Chrome."), h("li", {}, "Tap the three-dot menu."), h("li", {}, "Tap Add to Home screen or Install app.")))),
+      note("note", "It opens full screen with the red dot ring icon, and you sign in with your passkey as usual. It updates itself whenever this server updates."),
+      notificationsBox());
+  }).catch((error) => spot.replaceChildren(note("bad", error.message)));
+  return section("\u260E", "", "Phone app", "Put Vodia MCP on your phone's home screen. Anyone on your team can scan this code; they still need their own sign-in.", null, spot);
 }
 // Feature requests and bug reports go by email to the people who build Vodia MCP.
 function feedbackCard() {
@@ -407,6 +458,7 @@ const ICONS = {
   connections: '<path d="M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.5-1.5A4.5 4.5 0 0 1 17.5 18z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/>',
   updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
   signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
   captures: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
 };

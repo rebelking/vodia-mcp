@@ -23,6 +23,11 @@ Everything below, down to the 1.1.0 follow-up, is in this release. The main addi
 - `plan_set_attendant_greeting_text` sets an auto attendant's welcome greeting as text that the PBX reads out with text to speech (stored as `$s/<language>/<base64>` in `wavfile`).
 - `stage_audio_upload` + `plan_upload_attendant_audio` upload a WAV to a prompt slot (0 is the welcome greeting). The AI app sends the file in base64 pieces; the PBX gets the real WAV with `audio/wav`, not JSON. The approval page shows the file name, length, format and SHA-256, and the slot is read back afterwards to check it is the same file. Needs the "Sensitive settings" switch, like other attendant audio.
 - `get_attendant_greeting` shows what callers hear: the greeting text, decoded, and whether a WAV is in the welcome slot.
+## December 19, 2026 — phone notifications and approval emails (test branch)
+
+- Phone app notifications: on the Phone app page, "Turn on notifications" signs that phone up. When a change starts waiting, administrators' phones get "Waiting for your approval"; tapping it opens the approval page. On iPhone it works from the home-screen app (iOS 16.4 or newer). Approving still needs the person signed in.
+- Approval emails: the moment a change starts waiting, an email with an "Open the approval page" button goes out (on by default under Email alerts).
+- While a change is waiting, the change card in the AI app shows an "Open the approval page" button, and AI apps are told to always write the link out.
 
 ## December 19, 2026 — Updates page (test branch)
 
