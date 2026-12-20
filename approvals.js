@@ -213,7 +213,10 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
   // "Don't ask me each time": for everyday changes (name "changes") and for each switch that is on.
   function noAsk(name) {
     if (name === "changes") return changesGoAhead().on;
-    return permission(name).noAsk;
+    const state = permission(name);
+    // Sensitive changes follow "Go ahead" whenever their own switch is on, also when the switch is turned on later.
+    if (name === "sensitive") return Boolean(state.on && (state.noAsk || changesGoAhead().on));
+    return state.noAsk;
   }
   // Everyday changes: "no" means go ahead, "no@<ms>" means go ahead until that time, then ask again.
   function changesGoAhead() {
@@ -263,7 +266,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     revision() { Object.keys(PERMISSIONS).forEach(permission); return sha(JSON.stringify(db.prepare("SELECT name,value,changed_at FROM mcp_settings ORDER BY name").all())).slice(0, 12); },
     meta: () => ({ changes: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='changes'").get(), ask: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='ask:changes'").get() }),
     whoIs: (by) => (by ? whoIs(by) : null),
-    goAheadUntil: (name) => (name === "changes" ? changesGoAhead().until : permission(name).noAskUntil),
+    goAheadUntil: (name) => (name === "changes" ? changesGoAhead().until : name === "sensitive" && !permission(name).noAsk && changesGoAhead().on ? changesGoAhead().until : permission(name).noAskUntil),
     setNoAsk(name, value, by, minutes = null) {
       const until = value && minutes ? Date.now() + Math.round(minutes) * 60_000 : null;
       if (name === "changes") {

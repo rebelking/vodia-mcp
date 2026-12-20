@@ -18,9 +18,11 @@ export function accountKind(current = {}, type = "") {
   if (t === "hunts" || t === "huntgroup") return "huntgroup";
   if (t === "acds" || t === "queue") return "queue";
   if (t === "orbits" || t === "orbit") return "orbit";
+  if (t === "attendants" || t === "attendant") return "attendant";
   if (current && typeof current === "object") {
     if (Object.hasOwn(current, "st1_ext")) return "huntgroup";
     if (Object.hasOwn(current, "wait_time") || Object.hasOwn(current, "wait_dest")) return "queue";
+    if (Object.hasOwn(current, "input_0") || Object.hasOwn(current, "code_0")) return "attendant";
   }
   return null;
 }
@@ -61,6 +63,25 @@ const rules = [
       if (filled(after.wait_time) && !filled(after.wait_dest)) questions.push({ field: "wait_dest", question: `Callers wait up to ${after.wait_time} seconds. Where should they go after that?` });
       if (filled(after.wait_dest) && !filled(after.wait_time)) questions.push({ field: "wait_time", question: `Callers go to ${after.wait_dest} after the wait limit. How many seconds should that limit be?` });
       if (filled(after.maxcall) && !filled(after.max_call_dest)) questions.push({ field: "max_call_dest", question: `The queue takes up to ${after.maxcall} waiting calls. Where should calls go when it is full?` });
+      return questions;
+    },
+  },
+  {
+    // Auto attendant. Its key table has rows 0-9: input_N is the key (or digits)
+    // the caller presses, code_N is where that sends them. The row number is not the key.
+    kind: "attendant",
+    touches: (changes) => Object.keys(changes).some((k) => /^(input|code|prompt)_\d$|^(timeout|operator|wavfile)$/.test(k)),
+    ask(after) {
+      const questions = [];
+      const rows = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+      for (const n of rows) {
+        if (filled(after[`input_${n}`]) && !filled(after[`code_${n}`])) questions.push({ field: `code_${n}`, question: `Pressing ${after[`input_${n}`]} has no destination. Where should it send callers?` });
+        if (filled(after[`code_${n}`]) && !filled(after[`input_${n}`])) questions.push({ field: `input_${n}`, question: `${after[`code_${n}`]} is a destination with no key. Which key should reach it?` });
+      }
+      if (!rows.some((n) => filled(after[`input_${n}`]))) questions.push({ field: "input_0", question: "Which keys should do what? For example, 1 goes to an extension and 2 goes to a hunt group." });
+      if (!filled(after.wavfile)) questions.push({ field: "wavfile", question: "What should callers hear first: a text greeting read out loud, or an uploaded recording?" });
+      if (!filled(after.timeout)) questions.push({ field: "timeout", question: "Where should callers go if they press nothing?" });
+      if (!filled(after.operator)) questions.push({ field: "operator", question: "Who should get the call when a caller presses 0 for the operator?" });
       return questions;
     },
   },

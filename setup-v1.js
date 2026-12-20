@@ -293,7 +293,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     return Object.entries(PERMISSIONS).map(([name, item]) => {
       const state = states[name], by = /^user:(.+)$/.exec(state.changedBy || "");
       const person = by ? auth.listUsers().find((user) => user.id === by[1]) : null;
-      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, noAsk: state.noAsk, noAskUntil: state.noAskUntil || null, changedAt: state.changedAt,
+      return { name, title: item.title, covers: item.covers, on: state.on, until: state.until, noAsk: desk.noAsk(name), noAskUntil: desk.noAsk(name) ? desk.goAheadUntil(name) || null : null, changedAt: state.changedAt,
         changedBy: person ? person.email : state.changedBy === "timer" ? "the timer" : state.changedBy === "server" ? "the server command line" : state.changedBy || "server settings",
         allowedByProfile: profileAllows(name), profileNeeded: item.profile };
     });
@@ -327,6 +327,28 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     // Sensitive changes (forwarding, trunks, dial plans) follow the same choice, but only while their own switch is on.
     if (desk.permission("sensitive").on) desk.setNoAsk("sensitive", on, by, minutes);
     log(on ? "setup_go_ahead_on" : "setup_go_ahead_off", who, { minutes });
+    return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), server: approvalSnapshot() };
+  });
+  // One button for "let the AI do its work": changes on, sensitive settings on, and no approval links,
+  // all for the same time. Dangerous switches (deletes, system-wide) are never touched. Stopping is instant.
+  const FREE_TIMERS = [60, 240, 1440];
+  route("post", "/work-freely", "admin", (req, _res, who) => {
+    const on = req.body?.on === true, by = `user:${who.user.id}`;
+    if (on) {
+      const minutes = Number(req.body?.minutes);
+      if (!FREE_TIMERS.includes(minutes)) throw new Problem(422, "Choose 1 hour, 4 hours or 1 day.");
+      if (!profileAllows("sensitive")) throw new Problem(409, `The server settings do not allow sensitive changes. Set VODIA_ADMIN_PROFILE=${PERMISSIONS.sensitive.profile} on the server first.`);
+      extra.prove(req, who, `work-freely:${minutes}`);
+      if (!desk.changesOn()) desk.setChanges(true, by);
+      desk.setPermission("sensitive", true, minutes, by);
+      desk.setNoAsk("changes", true, by, minutes);
+      desk.setNoAsk("sensitive", true, by, minutes);
+      log("setup_work_freely_on", who, { minutes });
+    } else {
+      desk.setNoAsk("changes", false, by);
+      if (desk.permission("sensitive").on) desk.setNoAsk("sensitive", false, by);
+      log("setup_work_freely_off", who, {});
+    }
     return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), server: approvalSnapshot() };
   });
   route("post", "/permissions", "admin", (req, _res, who) => {

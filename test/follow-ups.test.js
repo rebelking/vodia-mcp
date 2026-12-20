@@ -62,3 +62,29 @@ test("the text tells the assistant to ask, after the change", () => {
   assert.match(text, /STILL OPEN for 600/);
   assert.match(text, /How many seconds/);
 });
+
+// Attendant 700 as read from the PBX on 2026-12-20: row 0 is key 1 -> 101, row 1 key 2 -> 103, row 2 key 3 -> 700.
+const ATT = { input_0: "1", code_0: "101", input_1: "2", code_1: "103", input_2: "3", code_2: "700", input_3: "", code_3: "", wavfile: "recordings/att4096.wav", timeout: "", operator: "" };
+
+test("an attendant is recognised by its key table", () => {
+  assert.equal(accountKind(ATT), "attendant");
+  assert.equal(accountKind({}, "attendants"), "attendant");
+});
+
+test("a key with no destination, or a destination with no key, is asked about", () => {
+  assert.deepEqual(fields(followUpQuestions({ current: ATT, changes: { input_3: "4" } })), ["code_3", "timeout", "operator"]);
+  assert.deepEqual(fields(followUpQuestions({ current: ATT, changes: { code_3: "600" } })), ["input_3", "timeout", "operator"]);
+  assert.match(followUpQuestions({ current: ATT, changes: { input_3: "4" } })[0].question, /Pressing 4 has no destination/);
+});
+
+test("a complete attendant asks nothing", () => {
+  assert.deepEqual(followUpQuestions({ current: ATT, changes: { input_3: "4", code_3: "600", timeout: "600", operator: "101" } }), []);
+});
+
+test("a new attendant gets the whole questionnaire", () => {
+  assert.deepEqual(fields(followUpQuestions({ current: {}, changes: { operator: "101" }, type: "attendants" })), ["input_0", "wavfile", "timeout"]);
+});
+
+test("an attendant change that does not touch keys, greeting, no-input or operator asks nothing", () => {
+  assert.deepEqual(followUpQuestions({ current: ATT, changes: { display: "Bakery" } }), []);
+});

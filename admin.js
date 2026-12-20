@@ -1684,7 +1684,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       body = checkDeclaredValues(operation_id, body);
       const plan = await makePlan({ operationId: operation_id, pathParams: path_params || {}, queryParams: query_params || {}, body, reason, actor, callOperation });
-      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Change planned. Review the exact request and preimage before applying it.");
+      // Attendant settings and account settings: list what the change leaves open.
+      const followUps = /^post_rest_(attendant_account_settings|domain_domain_user_settings_ext)$/.test(operation_id)
+        ? followUpQuestions({ current: plan.preimage?.available ? plan.preimage.data : {}, changes: body, type: operation_id.startsWith("post_rest_attendant") ? "attendants" : "" })
+        : [];
+      const data = publicPlan(plan, redactSensitive);
+      if (followUps.length) data.followUps = followUps;
+      return success(data, { expiresAt: plan.expiresAt }, "Change planned. Review the exact request and preimage before applying it." + followUpText(followUps));
     } catch (error) { return failure(error, "plan"); }
   });
 

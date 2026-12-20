@@ -285,6 +285,7 @@ function setupPage(state, link) {
   if (!ready) {
     return show(false, heading, pbxCard,
       section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
+      workFreely(state, refresh),
       changesCard(state, refresh),
       section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
       mySignIn(state), teamSignIn(state.sso),
@@ -294,7 +295,7 @@ function setupPage(state, link) {
   const pages = [
     ["pbx", "Your PBX", () => [pbxCard]],
     ["apps", "AI apps", () => [section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))]],
-    ["changes", "Changes and approvals", () => [changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
+    ["changes", "Changes and approvals", () => [workFreely(state, refresh), changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
     ["history", "History", () => [historyCard()]],
     ["email", "Email alerts", () => [emailCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
@@ -447,6 +448,21 @@ function connectionsCard() {
   return section("+", "", "AWS, Microsoft 365 and Cloudflare", "These keys are the most sensitive thing on this server. Unlock them with your passkey or password. The page opens for 15 minutes and then locks again. An AI app cannot do this for you.", open, spot);
 }
 // The switch that lets AI apps ask for changes, and the way to the requests.
+// The one button most people need: let AI apps work without approval links for a while.
+function workFreely(state, refresh) {
+  const spot = h("div", { className: "stack" }), id = "w" + ++ids;
+  const sensitive = (state.permissions || []).find((one) => one.name === "sensitive");
+  const free = state.changes && state.noAskChanges && sensitive?.on && sensitive?.noAsk;
+  const timer = h("select", { id }, [[60, "1 hour"], [240, "4 hours"], [1440, "1 day"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
+  const go = h("button", { type: "button", className: "main" }, "Let AI work freely"), stop = h("button", { type: "button" }, "Stop, ask me again");
+  go.addEventListener("click", () => run(go, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: true, minutes: Number(timer.value) }); await refresh(); }));
+  stop.addEventListener("click", () => run(stop, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: false }); await refresh(); }));
+  const until = state.noAskChangesUntil ? ` until ${whenText(state.noAskChangesUntil)}` : "";
+  return section(free ? "\u2713" : "\u25B6", free ? "ok" : "", free ? `AI is working freely${until}` : "Let AI work freely",
+    free ? "Everyday and sensitive changes run right away, with no approval links. Each one is logged and you get a receipt. Deletes and system-wide changes still need their own switches."
+      : "One button: turns changes on, allows sensitive settings, and stops the approval links, all for the time you pick. Deletes and system-wide changes stay off.",
+    free ? stop : h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, go), spot);
+}
 function changesCard(state, refresh) {
   const spot = h("div", { className: "stack" }), on = state.changes;
   const flip = h("button", { type: "button" }, on ? "Turn off" : "Turn on");
