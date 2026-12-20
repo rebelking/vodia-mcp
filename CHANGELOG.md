@@ -6,6 +6,9 @@
 - The AI app hears first: the next answer from any tool starts its message with a PBX TROUBLE note, once per problem, so the AI tells the administrator before the customer calls.
 - Call quality: the watch also rates every new call from the PBX's own RTCP-XR reports (MOS, packet loss, jitter, round-trip delay). An extension or trunk with 2 or more bad-sounding calls within an hour is reported as "Poor call quality", and clears after an hour without one. A call sounds bad below MOS 3.6, or at 3% loss, 40 ms jitter or 400 ms delay.
 - New read-only tool `get_call_quality`: rates the newest calls of a tenant (or of one extension) and says which extensions or trunks the bad calls share.
+- New read-only tool `get_pbx_overview` ("start here"): a card with the PBX at a glance (version and uptime, tenants, accounts, registered phones, trunks up and not registered, calls now, disk, open trouble), what needs attention, one line per tenant, and buttons with suggested next questions. With a tenant it shows that tenant, plus the call quality of its last 10 calls.
+- New MCP prompt `vodia-operator`: in apps that list MCP prompts as slash commands, it starts an administrator session with the overview card.
+- Fixed: `read_vodia_api` showed the license key of `get_rest_system_license`; it is hidden now, like in the other tools.
 - `VODIA_WATCH=off` turns the watch off; `VODIA_WATCH_EVERY_MS` changes how often it looks.
 
 ## December 20, 2026 — real dropdown choices (merged)

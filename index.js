@@ -64,6 +64,7 @@ import { registerAwsMarketplaceDeployTools } from "./aws-marketplace-ec2-deploy-
 import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
 import { troubleNow } from "./watch-v1.js";
+import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
@@ -6303,6 +6304,44 @@ server.registerTool(
     return { ...success({ trouble }, {}, line), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
   }
 );
+
+// The first thing to show an administrator: the PBX at a glance, as a card.
+const OVERVIEW_UI_URI = "ui://vodia/pbx-overview/v1/mcp-app.html";
+if (typeof server.registerResource === "function") server.registerResource("Vodia PBX at a glance", OVERVIEW_UI_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+  contents: [{ uri: OVERVIEW_UI_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(projectRoot, "ui/pbx-overview-app.html"), "utf8") }],
+}));
+server.registerTool(
+  "get_pbx_overview",
+  {
+    title: "Show the PBX at a glance",
+    description: "Start here. A short overview card of the PBX for the administrator: version and uptime, tenants, accounts, registered phones, trunks up and not registered, calls now, disk, open trouble, and what needs attention, with suggested next questions. Give a domain for one tenant instead (adds call quality of its last 10 calls). Read-only. Show it when a session starts, when the administrator says hello or asks how things are, and after /vodia-operator.",
+    inputSchema: { domain: z.string().min(1).optional().describe("One tenant; leave out for the whole PBX") },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    _meta: { ui: { resourceUri: OVERVIEW_UI_URI }, "ui/resourceUri": OVERVIEW_UI_URI },
+  },
+  async ({ domain }) => {
+    scopedAudit("get_pbx_overview", { domain });
+    try {
+      const overview = await buildOverview({
+        domain: domain || null,
+        trouble: troubleNow(),
+        readPbx: async (operation, params) => (await callOperation(operation, params)).data,
+        domains: async () => extractVisibleTenantNames((await callOperation("get_rest_system_domains", {})).data).filter((name) => !ALLOWED_DOMAINS.size || ALLOWED_DOMAINS.has(name)),
+      });
+      const line = `${overview.scope === "tenant" ? domain : "PBX"} at a glance: ${overview.tiles.map((t) => `${t.label} ${t.value}${t.note ? ` (${t.note})` : ""}`).join("; ")}. ${overview.attention.length ? `Needs attention: ${overview.attention.map((a) => a.text).join("; ")}.` : "Nothing needs attention."}`;
+      return { ...scopedSuccess({ overview }, {}, line), _meta: { ui: { resourceUri: OVERVIEW_UI_URI }, "ui/resourceUri": OVERVIEW_UI_URI } };
+    } catch (error) { return failure(error); }
+  }
+);
+// A slash command in apps that list MCP prompts: start a session with the overview.
+if (typeof server.registerPrompt === "function") server.registerPrompt("vodia-operator", {
+  title: "Vodia operator",
+  description: "Start an administrator session: the PBX at a glance, then what needs attention.",
+  argsSchema: { tenant: z.string().optional().describe("One tenant, or leave empty for the whole PBX") },
+}, ({ tenant }) => ({
+  messages: [{ role: "user", content: { type: "text", text: `I am the PBX administrator. Call get_pbx_overview${tenant ? ` with domain ${tenant}` : ""} and show me the card. Then, in two or three short lines, tell me what needs attention first and offer to look into it. Keep it short.` } }],
+}));
 
 server.registerTool(
   "get_call_quality",
