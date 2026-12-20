@@ -41,7 +41,7 @@ test("a hunt group change that does not touch the steps asks nothing", () => {
 
 test("a new hunt group made in the same batch is covered by its type", () => {
   const qs = followUpQuestions({ current: {}, changes: { st1_ext: "101" }, type: "hunts" });
-  assert.ok(fields(qs).includes("st1_dur"));
+  assert.deepEqual(fields(qs), ["st1_dur", "algo", "st2_ext", "st4_ext"]);
 });
 
 test("queues ask for the missing half of the wait limit and the full-queue destination", () => {

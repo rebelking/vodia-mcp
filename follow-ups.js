@@ -38,7 +38,7 @@ const rules = [
           questions.push({ field: `st${n}_dur`, question: `Step ${n} rings ${after[`st${n}_ext`]}. How many seconds should it ring before moving on?` });
         }
       }
-      if (Object.hasOwn(after, "algo") && !filled(after.algo) && Object.keys(changes).some((k) => /^st[1-4]_ext$/.test(k))) {
+      if (!filled(after.algo) && Object.keys(changes).some((k) => /^st[1-4]_ext$/.test(k))) {
         questions.push({ field: "algo", question: "Should the extensions in each step ring all at once, or one by one?" });
       }
       const lastStep = [1, 2, 3].filter((n) => filled(after[`st${n}_ext`])).pop() || 0;
