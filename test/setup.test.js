@@ -65,3 +65,10 @@ test("updates and feature requests need a signed-in person", async () => {
 test("the phone app QR code needs a signed-in person", async () => {
   assert.equal((await fetch(`${base}/setup-api/app-qr`, { headers: { accept: "application/json" } })).status, 401);
 });
+test("a phone can ask for a sign-in code; only a signed-in person can approve it", async () => {
+  const started = await (await post("/setup-api/pair/start", {})).json();
+  assert.match(started.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal((await (await post("/setup-api/pair/poll", { poll: started.poll })).json()).waiting, true);
+  assert.equal((await post("/setup-api/pair/poll", { poll: "made-up" })).status, 410);
+  assert.equal((await post("/setup-api/pair/approve", { code: started.code })).status, 401);
+});

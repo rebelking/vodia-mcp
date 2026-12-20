@@ -168,8 +168,39 @@ async function signInPage() {
   const email = field("Email", { type: "email", autocomplete: "username", required: true }), password = field("Password", { type: "password", autocomplete: "current-password", required: true });
   show(true, title("Sign in", "Use your Vodia MCP email and password."), h("div", { className: "card" },
     form([email.box, password.box], "Sign in", "Signing in\u2026", () => withCode(() => api("/login", { email: email.input.value, password: password.input.value }))), otherWays(options, {}, true)),
+    h("div", { className: "card stack" }, h("b", {}, "Signed in on your computer?"), h("p", { className: "muted", style: "margin:0" }, "Sign this phone in from there, with no password to type."), h("button", { type: "button", onclick: pairPage }, "Sign in with my computer")),
     h("p", { className: "muted" }, h("button", { className: "link", type: "button", onclick: forgotPage }, "Forgot your password?")));
-  email.input.focus();
+  if (!/iPhone|iPad|Android/.test(navigator.userAgent)) email.input.focus();
+}
+// This device shows a short code; the person types it on a computer that's signed in. Then this device is signed in too.
+async function pairPage() {
+  let started;
+  try { started = await api("/pair/start", {}); } catch (error) { return show(true, title("Couldn't start", error.message), h("button", { type: "button", onclick: signInPage }, "Back")); }
+  const ends = Date.now() + started.seconds * 1000, left = h("p", { className: "muted" });
+  let stop = false;
+  const back = h("button", { type: "button", onclick: () => { stop = true; signInPage(); } }, "Back");
+  show(true, title("Sign in with your computer", "On your computer, open the Vodia MCP setup page, go to My sign-in, choose \u201cSign in a phone\u201d and type this code."),
+    h("div", { className: "card stack", style: "text-align:center" }, h("div", { className: "pair-code" }, started.code), h("p", { className: "muted", style: "margin:0" }, spinner(), "Waiting for your computer\u2026"), left), back);
+  while (!stop) {
+    const secs = Math.round((ends - Date.now()) / 1000);
+    if (secs <= 0) return show(true, title("The code ran out", "It works for 5 minutes. Try again."), h("button", { type: "button", className: "main", onclick: pairPage }, "New code"), h("button", { type: "button", onclick: signInPage }, "Back"));
+    left.textContent = `Works for ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} more.`;
+    await new Promise((wait) => setTimeout(wait, 2000));
+    if (stop) return;
+    try { const answer = await api("/pair/poll", { poll: started.poll }); if (!answer.waiting) { addPasskeyHint = true; if (!location.pathname.startsWith("/approve")) history.replaceState(null, "", "/setup#signin"); return start(); } }
+    catch (error) { if (error.status === 410) return show(true, title("The code ran out", "Try again."), h("button", { type: "button", className: "main", onclick: pairPage }, "New code")); }
+  }
+}
+let addPasskeyHint = false;
+// On a computer that's signed in: type the phone's code to sign that phone in.
+function pairPhoneCard() {
+  const spot = h("div", { className: "stack" }), code = field("Code shown on the phone", { autocomplete: "off", autocapitalize: "characters", maxLength: 9, placeholder: "ABCD-2345", required: true });
+  const body = form([code.box], "Sign in the phone", "Checking\u2026", async () => {
+    await sure("/pair/approve", { code: code.input.value });
+    code.input.value = "";
+    spot.replaceChildren(note("good", "Done. The phone is signed in. On the phone, go to My sign-in and add a passkey, so next time it's just Face ID or your fingerprint."));
+  });
+  return section("\u260E", "", "Sign in a phone", "On the phone, open the sign-in page and choose \u201cSign in with my computer\u201d. It shows a code; type it here. The code works once, for 5 minutes, and you confirm it with your passkey or password.", null, body, spot);
 }
 // Asks for a one-time link by email. The answer is always the same, so it never says whether an address has an account.
 function forgotPage() {
@@ -305,7 +336,7 @@ function setupPage(state, link) {
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
     ["phone", "Phone app", () => [phoneCard()]],
     ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
-    ["signin", "My sign-in", () => [mySignIn(state), teamSignIn(state.sso)]],
+    ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
   ];
   const wanted = link ? "people" : location.hash.slice(1);
   const current = pages.find(([id]) => id === wanted) || pages[0];

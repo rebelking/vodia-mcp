@@ -560,6 +560,41 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
     return { ok: true };
   });
+  // Sign in a phone from a computer that is already signed in, like signing in to a TV:
+  // the phone shows a short code, the person types it on the computer and confirms with their passkey or password.
+  db.exec(`CREATE TABLE IF NOT EXISTS device_pairings (code_hash TEXT PRIMARY KEY, poll_hash TEXT NOT NULL UNIQUE, user_id TEXT, approved_by TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)`);
+  const PAIR_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const pairCode = () => { const bytes = randomBytes(8); return [...bytes].map((b) => PAIR_LETTERS[b % PAIR_LETTERS.length]).join("").replace(/^(.{4})/, "$1-"); };
+  const normalCode = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(.{4})/, "$1-");
+  route("post", "/pair/start", "open", (req) => {
+    limit(req, "pair-start", 20);
+    db.prepare("DELETE FROM device_pairings WHERE expires_at<?").run(now());
+    const code = pairCode(), poll = randomBytes(24).toString("base64url");
+    db.prepare("INSERT INTO device_pairings (code_hash,poll_hash,created_at,expires_at) VALUES (?,?,?,?)").run(sha(code), sha(poll), now(), now() + 300);
+    return { code, poll, seconds: 300 };
+  });
+  route("post", "/pair/approve", "signed-in", (req, _res, who) => {
+    limit(req, "pair-approve", 10);
+    const code = normalCode(req.body?.code);
+    if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new Problem(422, "Type the 8-character code shown on the phone.");
+    const row = db.prepare("SELECT * FROM device_pairings WHERE code_hash=?").get(sha(code));
+    if (!row || row.expires_at < now() || row.used_at || row.user_id) throw new Problem(404, "That code isn't valid any more. Ask the phone for a new one.");
+    extra.prove(req, who, `pair:${code}`);
+    db.prepare("UPDATE device_pairings SET user_id=?, approved_by=? WHERE code_hash=? AND user_id IS NULL").run(who.user.id, who.user.email, sha(code));
+    log("setup_phone_paired", who, {});
+    return { ok: true };
+  });
+  route("post", "/pair/poll", "open", (req, res) => {
+    limit(req, "pair-poll", 400);
+    const row = db.prepare("SELECT * FROM device_pairings WHERE poll_hash=?").get(sha(String(req.body?.poll || "")));
+    if (!row || row.expires_at < now() || row.used_at) throw new Problem(410, "This code ran out. Start again.");
+    if (!row.user_id) return { waiting: true };
+    const user = auth.getUser(row.user_id);
+    if (user?.status !== "active") throw new Problem(403, "This account is turned off.");
+    db.prepare("UPDATE device_pairings SET used_at=? WHERE poll_hash=?").run(now(), row.poll_hash);
+    audit("setup_signed_in", { actor: `user:${user.id}`, method: "paired phone" });
+    return me(user, signIn(req, res, user.id).csrf_token);
+  });
   // Phone notifications: only for administrators, who are the people who approve changes.
   route("get", "/push", "admin", (_req, _res, who) => ({ key: push.publicKey, devices: push.count(who.user.id) }));
   route("post", "/push/subscribe", "admin", (req, _res, who) => {
