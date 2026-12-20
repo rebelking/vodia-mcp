@@ -19,8 +19,8 @@ export function createUpdates({ dataDir, fetchImpl = fetch, helperPath = HELPER,
   let cache = null;
 
   // Branch names from GitHub, cached for a minute (GitHub allows 60 lookups an hour without a key).
-  async function branches() {
-    if (cache && cache.at > Date.now() - 60000) return cache.list;
+  async function branches(fresh = false) {
+    if (!fresh && cache && cache.at > Date.now() - 60000) return cache.list;
     const reply = await fetchImpl(`https://api.github.com/repos/${UPDATE_REPO}/branches?per_page=100`, {
       headers: { accept: "application/vnd.github+json", "user-agent": "vodia-mcp-updates" },
       signal: AbortSignal.timeout(10000),
@@ -32,6 +32,9 @@ export function createUpdates({ dataDir, fetchImpl = fetch, helperPath = HELPER,
       .sort((a, b) => (a.name === "main" ? -1 : b.name === "main" ? 1 : a.name.localeCompare(b.name)));
     cache = { at: Date.now(), list };
     return list;
+  }
+  function checkedAt() {
+    return cache?.at || 0;
   }
 
   const readJson = (file) => { try { return JSON.parse(readFileSync(file, "utf8")); } catch { return null; } };
@@ -61,5 +64,5 @@ export function createUpdates({ dataDir, fetchImpl = fetch, helperPath = HELPER,
     return { ok: true, ref };
   }
 
-  return { branches, status, request };
+  return { branches, status, request, checkedAt };
 }

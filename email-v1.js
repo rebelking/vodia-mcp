@@ -76,7 +76,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     return view();
   }
 
-  async function deliver(config, subject, text, html) {
+  async function deliver(config, subject, text, html, attachments) {
     if (!ready(config)) throw new EmailProblem("Fill in the mail server, the From address and at least one recipient first.");
     const transport = nodemailer.createTransport({
       host: config.host, port: config.port, secure: config.security === "ssl", requireTLS: config.security === "starttls", ignoreTLS: config.security === "none",
@@ -84,7 +84,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
       connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000, tls: { rejectUnauthorized: true },
     });
     try {
-      await transport.sendMail({ from: { name: config.fromName, address: config.fromEmail }, to: config.to, subject, text, ...(html ? { html } : {}) });
+      await transport.sendMail({ from: { name: config.fromName, address: config.fromEmail }, to: config.to, subject, text, ...(html ? { html } : {}), ...(attachments?.length ? { attachments } : {}) });
     } finally { transport.close(); }
   }
   // A short reason a person can act on. Never the server's full answer, which could hold addresses or tokens.
@@ -171,10 +171,10 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     } catch {}
   }
   // Mail to one person (not the alert list), for the "forgot password" link. Returns false when the mail server is not set up.
-  async function sendTo(address, subject, text, html) {
+  async function sendTo(address, subject, text, html, attachments) {
     const config = load();
     if (!config.host || !config.fromEmail || !EMAIL.test(String(address))) return false;
-    try { await deliver({ ...config, to: [String(address)] }, subject, text, html); return true; } catch (error) { audit("email_alert_failed", { reason: reasonOf(error), for: "forgot_password" }); return false; }
+    try { await deliver({ ...config, to: [String(address)] }, subject, text, html, attachments); return true; } catch (error) { audit("email_alert_failed", { reason: reasonOf(error), for: "forgot_password" }); return false; }
   }
   return { view, save, test, notify, describe, sendSummary, record, sendTo };
 }

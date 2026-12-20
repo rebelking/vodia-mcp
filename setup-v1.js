@@ -13,6 +13,7 @@ import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import QRCode from "qrcode";
 import { createPush } from "./push-v1.js";
+import { redactSensitive } from "./redact.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -201,7 +202,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     let done;
     try { done = auth.finishSecondFactor(req.body?.ticket, req.body?.code); } catch (error) { throw new Problem(403, error.message); }
     audit("setup_second_factor_used", { actor: `user:${done.user.id}`, method: done.method, ...(done.recoveryCodes ? { enrolled: true } : {}) });
-    return { ...me(done.user, signIn(req, res, done.user.id).csrf_token), ...(done.recoveryCodes ? { recoveryCodes: done.recoveryCodes } : {}) };
+    let phone = null;
+    // The phone app can send a new Face ID key along; it's saved only once the code was right.
+    try { phone = extra.savePhoneKey(done.user.id, extra.checkPhoneKey(req.body?.phoneKey)); } catch { /* signing in matters more than Face ID */ }
+    return { ...me(done.user, signIn(req, res, done.user.id).csrf_token), ...(done.recoveryCodes ? { recoveryCodes: done.recoveryCodes } : {}), ...(phone ? { phone } : {}) };
   });
   route("post", "/logout", "user", (_req, _res, who) => {
     db.prepare("DELETE FROM browser_sessions WHERE session_hash=?").run(who.raw.session_hash);
@@ -575,10 +579,58 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const title = clean(req.body?.title, 120).replace(/\s+/g, " "), details = clean(req.body?.details, 5000);
     if (title.length < 3 || details.length < 10) throw new Problem(422, "Add a short title and a few words about it.");
     const text = `${kind} from the Vodia MCP setup page\n\nFrom: ${who.user.email}\nServer: ${base}\nVersion: ${CONNECTOR_VERSION}${BUILD ? ` (${BUILD})` : ""}\n\n${title}\n\n${details}\n`;
-    const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text);
+    // The debug report from the person's device, plus the server's own state. Hidden values are hidden again here.
+    let attachments = [];
+    if (req.body?.debug && typeof req.body.debug === "object") {
+      const status = (() => { try { return updates.status(); } catch { return {}; } })();
+      const report = redactSensitive({ device: req.body.debug, server: { address: base, version: CONNECTOR_VERSION, build: BUILD, node: process.version, uptimeMinutes: Math.round(process.uptime() / 60), pbxConnected: Boolean(process.env.VODIA_URL && process.env.VODIA_USER), lastUpdate: status.last || null, updateLog: String(status.log || "").slice(-4000) } });
+      const json = JSON.stringify(report, null, 2);
+      if (json.length > 200_000) throw new Problem(413, "The debug report is too big. Send without it, or copy it instead.");
+      attachments = [{ filename: `vodia-mcp-debug-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`, content: json, contentType: "application/json" }];
+    }
+    const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text + (attachments.length ? "\nA debug report is attached.\n" : ""), undefined, attachments);
     log("setup_feedback_sent", who, { kind, title, sent });
     if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
     return { ok: true };
+  });
+  // Sign in a phone from a computer that is already signed in, like signing in to a TV:
+  // the phone shows a short code, the person types it on the computer and confirms with their passkey or password.
+  db.exec(`CREATE TABLE IF NOT EXISTS device_pairings (code_hash TEXT PRIMARY KEY, poll_hash TEXT NOT NULL UNIQUE, user_id TEXT, approved_by TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)`);
+  // The phone app can bring a Face ID key; it's saved for the person who approves the phone.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('device_pairings') WHERE name='phone_key'").get()) db.exec("ALTER TABLE device_pairings ADD COLUMN phone_key TEXT");
+  const PAIR_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const pairCode = () => { const bytes = randomBytes(8); return [...bytes].map((b) => PAIR_LETTERS[b % PAIR_LETTERS.length]).join("").replace(/^(.{4})/, "$1-"); };
+  const normalCode = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(.{4})/, "$1-");
+  route("post", "/pair/start", "open", (req) => {
+    limit(req, "pair-start", 20);
+    db.prepare("DELETE FROM device_pairings WHERE expires_at<?").run(now());
+    const code = pairCode(), poll = randomBytes(24).toString("base64url"), phoneKey = extra.checkPhoneKey(req.body?.phoneKey);
+    db.prepare("INSERT INTO device_pairings (code_hash,poll_hash,created_at,expires_at,phone_key) VALUES (?,?,?,?,?)").run(sha(code), sha(poll), now(), now() + 300, phoneKey ? JSON.stringify(phoneKey) : null);
+    return { code, poll, seconds: 300 };
+  });
+  route("post", "/pair/approve", "signed-in", (req, _res, who) => {
+    limit(req, "pair-approve", 10);
+    const code = normalCode(req.body?.code);
+    if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new Problem(422, "Type the 8-character code shown on the phone.");
+    const row = db.prepare("SELECT * FROM device_pairings WHERE code_hash=?").get(sha(code));
+    if (!row || row.expires_at < now() || row.used_at || row.user_id) throw new Problem(404, "That code isn't valid any more. Ask the phone for a new one.");
+    extra.prove(req, who, `pair:${code}`);
+    db.prepare("UPDATE device_pairings SET user_id=?, approved_by=? WHERE code_hash=? AND user_id IS NULL").run(who.user.id, who.user.email, sha(code));
+    log("setup_phone_paired", who, {});
+    return { ok: true };
+  });
+  route("post", "/pair/poll", "open", (req, res) => {
+    limit(req, "pair-poll", 400);
+    const row = db.prepare("SELECT * FROM device_pairings WHERE poll_hash=?").get(sha(String(req.body?.poll || "")));
+    if (!row || row.expires_at < now() || row.used_at) throw new Problem(410, "This code ran out. Start again.");
+    if (!row.user_id) return { waiting: true };
+    const user = auth.getUser(row.user_id);
+    if (user?.status !== "active") throw new Problem(403, "This account is turned off.");
+    db.prepare("UPDATE device_pairings SET used_at=? WHERE poll_hash=?").run(now(), row.poll_hash);
+    audit("setup_signed_in", { actor: `user:${user.id}`, method: "paired phone" });
+    let phone = null;
+    try { phone = row.phone_key ? extra.savePhoneKey(user.id, JSON.parse(row.phone_key)) : null; } catch { /* signing in matters more than Face ID */ }
+    return { ...me(user, signIn(req, res, user.id).csrf_token), ...(phone ? { phone } : {}) };
   });
   // Phone notifications: only for administrators, who are the people who approve changes.
   route("get", "/push", "admin", (_req, _res, who) => ({ key: push.publicKey, devices: push.count(who.user.id) }));
@@ -596,10 +648,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     return { link: `${base}/setup`, qr: appQr };
   });
   // Updates: which branches are on GitHub, which one is running, and installing one.
-  route("get", "/updates", "admin", async () => {
+  route("get", "/updates", "admin", async (req) => {
     let branches = [], problem = "";
-    try { branches = await updates.branches(); } catch (error) { problem = error.message; }
-    return { repo: UPDATE_REPO, testBranch: UPDATE_TEST_BRANCH, version: CONNECTOR_VERSION, build: BUILD, branches, problem, ...updates.status() };
+    // "Check now" asks GitHub again; it is limited so the page can't use up GitHub's allowance.
+    const fresh = req.query?.fresh === "1";
+    if (fresh) limit(req, "updates-fresh", 20);
+    try { branches = await updates.branches(fresh); } catch (error) { problem = error.message; }
+    return { repo: UPDATE_REPO, testBranch: UPDATE_TEST_BRANCH, version: CONNECTOR_VERSION, build: BUILD, branches, problem, checkedAt: updates.checkedAt(), ...updates.status() };
   });
   route("post", "/updates", "admin", async (req, _res, who) => {
     const ref = String(req.body?.ref || "").trim();

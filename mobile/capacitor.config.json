@@ -1,0 +1,12 @@
+{
+  "appId": "com.vodia.mcp",
+  "appName": "Vodia MCP",
+  "webDir": "www",
+  "appendUserAgent": "VodiaMCPApp/1.0",
+  "backgroundColor": "#0c1119",
+  "server": {
+    "allowNavigation": ["*"]
+  },
+  "ios": { "contentInset": "always" },
+  "android": { "allowMixedContent": false }
+}

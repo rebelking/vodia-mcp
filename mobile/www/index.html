@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https:">
+<title>Vodia MCP</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <img src="icon.svg" alt="" class="logo" width="88" height="88">
+  <h1>Vodia MCP</h1>
+  <p class="lead">Connect to your own Vodia MCP server.</p>
+  <form id="connect" novalidate>
+    <label for="address">Server address</label>
+    <input id="address" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="mcp.example.com" required>
+    <p class="hint">The address of your MCP setup page. You'll find it, and a QR code with it, under Phone app on that page.</p>
+    <p id="problem" class="problem" role="alert" hidden></p>
+    <button type="submit" id="go">Connect</button>
+  </form>
+  <div id="recent" hidden>
+    <p class="hint">Recently used</p>
+    <ul id="servers"></ul>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

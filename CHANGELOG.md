@@ -41,6 +41,12 @@ Everything below, down to the 1.1.0 follow-up, is in this release. The main addi
 - `plan_set_attendant_greeting_text` sets an auto attendant's welcome greeting as text that the PBX reads out with text to speech (stored as `$s/<language>/<base64>` in `wavfile`).
 - `stage_audio_upload` + `plan_upload_attendant_audio` upload a WAV to a prompt slot (0 is the welcome greeting). The AI app sends the file in base64 pieces; the PBX gets the real WAV with `audio/wav`, not JSON. The approval page shows the file name, length, format and SHA-256, and the slot is read back afterwards to check it is the same file. Needs the "Sensitive settings" switch, like other attendant audio.
 - `get_attendant_greeting` shows what callers hear: the greeting text, decoded, and whether a WAV is in the welcome slot.
+## December 19, 2026 — Face ID and passkey pop-up in the phone app (test branch)
+
+- Face ID (or a fingerprint on Android) in the phone app. The app makes a key in the phone's secure chip that only signs after Face ID; the server keeps just the public key. It's turned on as part of signing in ("Use Face ID next time", on by default), or later under My sign-in. After that, opening the app signs in with a glance, and approving a change asks for Face ID by itself instead of the password and authenticator code. A phone's key stops working after 90 days without use. Keys are listed under My sign-in and can be removed there.
+- "Sign in with a passkey" in the phone app opens a small Safari or Chrome window, where passkeys work for any server address (the app's own web view can't). You confirm the code shown in the app with your passkey, and the app signs itself in and turns on Face ID at the same time.
+- A Face ID key is only saved after the person also proves who they are (password and code, or a passkey), so an AI that controls a signed-in page can't add one of its own.
+
 ## December 19, 2026 — phone notifications and approval emails (test branch)
 
 - Phone app notifications: on the Phone app page, "Turn on notifications" signs that phone up. When a change starts waiting, administrators' phones get "Waiting for your approval"; tapping it opens the approval page. On iPhone it works from the home-screen app (iOS 16.4 or newer). Approving still needs the person signed in.
