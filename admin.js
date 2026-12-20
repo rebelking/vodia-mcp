@@ -428,6 +428,15 @@ async function rawBinaryRequest(operation, { pathParams = {}, queryParams = {}, 
   };
 }
 
+// Settings as they stand, without values the PBX changes on its own every second.
+// A service flag returns its live clock in "time" ("2026 12 20 14:57:15 1"), which would
+// make every service flag change look like someone else changed it after the plan.
+const LIVE_CLOCK = /^\d{4} \d{1,2} \d{1,2} \d{1,2}:\d{2}:\d{2}( \d+)?$/;
+export function settledState(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  return Object.fromEntries(Object.entries(data).filter(([name, value]) => !(name === "time" && typeof value === "string" && LIVE_CLOCK.test(value))));
+}
+
 async function preimageFor(operation, pathParams, queryParams, callOperation) {
   const reader = apiCatalog.operations.find((candidate) => candidate.method === "GET" && candidate.risk === "read" && candidate.path === operation.path && candidate.callable);
   if (!reader) return { available: false, data: null };
@@ -1205,11 +1214,20 @@ async function refuseUnknownFields(callOperation, domain, account, changes) {
   throw new Error(`The PBX has no setting called: ${hints.join("; ")}. Nothing was planned. Use find_setting_field to look up the right name, or set allow_unknown_fields to true if you are sure.`);
 }
 
+async function isServiceFlag(callOperation, domain, account) {
+  try {
+    const data = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } })).data;
+    return Boolean(data && typeof data === "object" && Object.hasOwn(data, "ctrlflag") && Object.hasOwn(data, "holiday"));
+  } catch { return false; }
+}
+
 async function resolveListFields(callOperation, domain, changes, account, target = "account") {
   if (!changes || typeof changes !== "object") return changes;
   const out = { ...changes };
   for (const [field, listKey] of Object.entries(SETTING_TARGETS[target].lists)) {
     if (!Object.hasOwn(out, field)) continue;
+    // "page" is the wallboard page for extensions, but on a service flag it is its own setting. Leave a flag's page alone.
+    if (field === "page" && account && await isServiceFlag(callOperation, domain, account)) continue;
     const list = await fieldChoices(callOperation, domain, field, account, listKey);
     if (!list) continue;
     const picked = pickChoice(list, out[field]);
@@ -2880,7 +2898,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         }
       } else if (plan.preimage?.available) {
         const current = await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
-        if (!current.available || createHash("sha256").update(JSON.stringify(current.data)).digest("hex") !== createHash("sha256").update(JSON.stringify(plan.preimage.data)).digest("hex")) {
+        if (!current.available || createHash("sha256").update(JSON.stringify(settledState(current.data))).digest("hex") !== createHash("sha256").update(JSON.stringify(settledState(plan.preimage.data))).digest("hex")) {
           throw new Error("PBX state changed after the plan was created. Nothing was written; create and review a new plan.");
         }
       }

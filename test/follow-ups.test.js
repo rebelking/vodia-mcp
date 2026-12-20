@@ -88,3 +88,10 @@ test("a new attendant gets the whole questionnaire", () => {
 test("an attendant change that does not touch keys, greeting, no-input or operator asks nothing", () => {
   assert.deepEqual(followUpQuestions({ current: ATT, changes: { display: "Bakery" } }), []);
 });
+
+test("a service flag's live clock does not count as a change made by someone else", async () => {
+  const { settledState } = await import("../admin.js");
+  const a = settledState({ mode: "manual", time: "2026 12 20 14:42:35 1" }), b = settledState({ mode: "manual", time: "2026 12 20 14:57:15 1" });
+  assert.deepEqual(a, b);
+  assert.deepEqual(settledState({ time: "10" }), { time: "10" }, "a time setting that is not the clock still counts");
+});
