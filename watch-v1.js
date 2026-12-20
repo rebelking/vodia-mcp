@@ -9,9 +9,16 @@
 //   It must be down on two looks in a row before it is reported, so a single slow answer is not an alert.
 // - A phone (SIP registration, not an app push token) that was registered and is gone on two looks in a
 //   row is reported. When 3 or more phones of one tenant go at once, that is one "many phones" alert.
+// - Call quality: each new call record is rated from its RTCP-XR report (MOS, packet loss, jitter, delay).
+//   An extension or trunk with 2 or more bad-sounding calls within an hour is reported.
 // - When a reported problem clears, a "back to normal" event is raised.
 
+import { rateCall } from "./quality-v1.js";
+
 const DEFAULT_EVERY_MS = 5 * 60 * 1000;
+const QUALITY_WINDOW_MS = 60 * 60 * 1000; // bad calls are counted over the last hour
+const QUALITY_MIN_CALLS = 2; // this many bad calls on one extension or trunk in that hour is a problem
+const QUALITY_MAX_FETCH = 25; // call records read per tenant per check
 const KEEP_EVENTS = 200;
 
 const state = {
@@ -76,6 +83,32 @@ export function compare(memory, domain, look) {
   return issues;
 }
 
+// Call quality: new call records since the last look are rated; an extension or trunk with 2 or more
+// bad-sounding calls in the last hour is a problem until an hour passes without one.
+// memory keeps the newest record id seen and the bad calls of the last hour.
+export function compareQuality(memory, domain, calls, newestId, now = Date.now()) {
+  const seen = memory.get(domain) || { lastId: null, bad: [] };
+  const issues = [];
+  if (seen.lastId !== null) {
+    for (const call of calls) {
+      if (!call.bad) continue;
+      for (const leg of call.legs.filter((l) => l.bad)) seen.bad.push({ at: now, target: leg.target, kind: leg.kind, name: leg.name, mos: leg.mos, why: leg.why, from: call.from, to: call.to });
+    }
+  }
+  seen.bad = seen.bad.filter((entry) => now - entry.at < QUALITY_WINDOW_MS);
+  const byTarget = new Map();
+  for (const entry of seen.bad) byTarget.set(entry.target, [...(byTarget.get(entry.target) || []), entry]);
+  for (const [target, list] of byTarget) {
+    if (list.length < QUALITY_MIN_CALLS) continue;
+    const mos = list.map((e) => e.mos).filter((v) => typeof v === "number" && v > 0);
+    const reasons = [...new Set(list.flatMap((e) => e.why.map((w) => w.replace(/[0-9.]+/, "").trim())))];
+    issues.push({ id: `quality:${domain}:${target}`, kind: "quality", domain, title: `Poor call quality on ${target}`, detail: `${list.length} bad-sounding calls in the last hour${mos.length ? `, worst MOS ${Math.min(...mos)}` : ""} (${reasons.join(", ")}).`, account: list[0].name });
+  }
+  if (newestId !== null && newestId !== undefined) seen.lastId = newestId;
+  memory.set(domain, seen);
+  return issues;
+}
+
 function record(event) {
   state.events.unshift(event);
   if (state.events.length > KEEP_EVENTS) state.events.length = KEEP_EVENTS;
@@ -94,7 +127,7 @@ export function settle(open, found, now = new Date()) {
   for (const [id, issue] of [...open]) {
     if (ids.has(id)) continue;
     open.delete(id);
-    raised.push({ type: "recovered", at: now.toISOString(), ...issue, title: issue.title.replace(/ is down$/, " is back").replace(/^Phone lost registration: /, "Phone registered again: ").replace(/ phones lost registration$/, " phones: registrations are back") });
+    raised.push({ type: "recovered", at: now.toISOString(), ...issue, title: issue.title.replace(/ is down$/, " is back").replace(/^Phone lost registration: /, "Phone registered again: ").replace(/ phones lost registration$/, " phones: registrations are back").replace(/^Poor call quality on /, "Call quality is good again on ") });
   }
   return raised;
 }
@@ -115,8 +148,22 @@ export function troubleNow() {
 export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS }) {
   if (state.started || process.env.VODIA_WATCH === "off") return { stop() {}, checkNow: async () => troubleNow() };
   state.started = true;
-  const memory = new Map();
+  const memory = new Map(), qualityMemory = new Map();
   let running = false;
+  // New call records since the last look, rated for quality. The first look only notes where to start.
+  async function newCalls(domain) {
+    const list = await readPbx("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: 50 } });
+    const rows = rowsOf(list).filter((row) => row && row.id !== undefined);
+    const newest = rows.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) || null;
+    const lastId = qualityMemory.get(domain)?.lastId ?? null;
+    if (lastId === null) return { calls: [], newest };
+    const fresh = rows.filter((row) => Number(row.id) > lastId).slice(0, QUALITY_MAX_FETCH);
+    const calls = [];
+    for (const row of fresh) {
+      try { calls.push(rateCall(await readPbx("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id: row.id } }))); } catch {}
+    }
+    return { calls, newest };
+  }
   async function checkNow() {
     if (running) return troubleNow();
     running = true;
@@ -129,6 +176,12 @@ export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, eve
             readPbx("get_rest_domain_domain_registrations", { pathParams: { domain } }),
           ]);
           found.push(...compare(memory, domain, readTenant(trunks, registrations)));
+          try {
+            const { calls, newest } = await newCalls(domain);
+            found.push(...compareQuality(qualityMemory, domain, calls, newest));
+          } catch (error) {
+            audit("pbx_watch_quality_failed", { domain, reason: String(error?.message || error).slice(0, 200) });
+          }
         } catch (error) {
           // One tenant that cannot be read must not hide the others.
           audit("pbx_watch_tenant_failed", { domain, reason: String(error?.message || error).slice(0, 200) });

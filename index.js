@@ -64,6 +64,7 @@ import { registerAwsMarketplaceDeployTools } from "./aws-marketplace-ec2-deploy-
 import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
 import { troubleNow } from "./watch-v1.js";
+import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
 
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 export const catalog = JSON.parse(
@@ -6284,7 +6285,7 @@ server.registerTool(
   "get_pbx_trouble",
   {
     title: "Show PBX trouble",
-    description: "Show what the server's own PBX watch found: SIP trunks that are down and phones that lost their registration, across all tenants, with when it started, plus what recently came back. The watch reads the PBX every few minutes on its own. Use it when the administrator asks if anything is wrong, and whenever a tool answer starts with PBX TROUBLE. Read-only. To dig in, follow up with list_trunks, get_trunk_stats, list_registrations, get_extension_registration_history or troubleshoot_dropped_call.",
+    description: "Show what the server's own PBX watch found: SIP trunks that are down, phones that lost their registration, and extensions or trunks with bad-sounding calls, across all tenants, with when it started, plus what recently came back. The watch reads the PBX every few minutes on its own. Use it when the administrator asks if anything is wrong, and whenever a tool answer starts with PBX TROUBLE. Read-only. To dig in, follow up with list_trunks, get_trunk_stats, list_registrations, get_extension_registration_history or troubleshoot_dropped_call.",
     inputSchema: { domain: z.string().min(1).optional().describe("Only this tenant") },
     outputSchema: toolOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -6300,6 +6301,35 @@ server.registerTool(
       : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}`).join("; ")}.`
       : `No trouble found. Last check ${t.lastCheck || "not run yet"}.`;
     return { ...success({ trouble }, {}, line), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
+  }
+);
+
+server.registerTool(
+  "get_call_quality",
+  {
+    title: "Check call quality",
+    description: `Rate the most recent calls of a tenant from the PBX's own RTCP-XR reports: MOS, packet loss, jitter and round-trip delay for each extension and trunk leg, and which extensions or trunks the bad calls share. A leg sounds bad below MOS ${QUALITY_LIMITS.mos}, or at ${QUALITY_LIMITS.lossPct}% packet loss, ${QUALITY_LIMITS.jitterMs} ms jitter or ${QUALITY_LIMITS.rttMs} ms delay. Read-only. Use it when people complain about choppy, robotic or one-way audio, or after get_pbx_trouble reports poor call quality.`,
+    inputSchema: { domain: z.string().min(1), calls: z.number().int().min(1).max(50).default(20).describe("How many of the newest calls to rate"), extension: z.string().min(1).optional().describe("Only calls with this extension") },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  async ({ domain, calls, extension }) => {
+    scopedAudit("get_call_quality", { domain, calls, extension });
+    try {
+      const list = (await callOperation("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: extension ? 100 : calls } })).data;
+      let rows = (Array.isArray(list) ? list : []).filter((row) => row && row.id !== undefined);
+      if (extension) rows = rows.filter((row) => (row.extensions || []).map(String).includes(String(extension)));
+      rows = rows.slice(0, calls);
+      const rated = [];
+      for (const row of rows) {
+        try { rated.push(rateCall((await callOperation("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id: row.id } })).data)); } catch {}
+      }
+      const summary = summarizeQuality(rated);
+      const line = !summary.checked ? "None of these calls carried a quality report (the phones or trunks may not send RTCP-XR)."
+        : summary.bad ? `${summary.bad} of ${summary.checked} calls sounded bad. Most affected: ${summary.targets.slice(0, 3).map((t) => `${t.target} (${t.calls} call${t.calls === 1 ? "" : "s"}${t.worstMos ? `, worst MOS ${t.worstMos}` : ""})`).join(", ")}.`
+        : `All ${summary.checked} calls sounded fine (average MOS ${summary.averageMos ?? "n/a"}).`;
+      return scopedSuccess({ domain, limits: QUALITY_LIMITS, summary, calls: rated }, {}, line);
+    } catch (error) { return failure(error); }
   }
 );
 

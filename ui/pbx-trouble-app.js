@@ -10,7 +10,7 @@ const el = (tag, props = {}, ...kids) => {
   return node;
 };
 const when = (iso) => { try { return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch { return iso || ""; } };
-const LABEL = { trunk: "Trunk", phone: "Phone", phones: "Phones" };
+const LABEL = { trunk: "Trunk", phone: "Phone", phones: "Phones", quality: "Call quality" };
 
 function theme(context) {
   const mode = context?.theme;

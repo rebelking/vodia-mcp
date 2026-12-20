@@ -4,6 +4,8 @@
 - New email alert kind "PBX trouble", on by default, under Email alerts on the setup page.
 - New read-only tool `get_pbx_trouble`, with a card that lists what is down, since when, and what came back.
 - The AI app hears first: the next answer from any tool starts its message with a PBX TROUBLE note, once per problem, so the AI tells the administrator before the customer calls.
+- Call quality: the watch also rates every new call from the PBX's own RTCP-XR reports (MOS, packet loss, jitter, round-trip delay). An extension or trunk with 2 or more bad-sounding calls within an hour is reported as "Poor call quality", and clears after an hour without one. A call sounds bad below MOS 3.6, or at 3% loss, 40 ms jitter or 400 ms delay.
+- New read-only tool `get_call_quality`: rates the newest calls of a tenant (or of one extension) and says which extensions or trunks the bad calls share.
 - `VODIA_WATCH=off` turns the watch off; `VODIA_WATCH_EVERY_MS` changes how often it looks.
 
 ## December 20, 2026 — real dropdown choices (merged)
