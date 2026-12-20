@@ -223,7 +223,9 @@ function looksPrivate(text) {
   const parts = text.split(/[\s,;]+/).filter(Boolean);
   if (!parts.length) return false;
   const one = (part) => (PHONE.test(part) && part.replace(/\D/g, "").length >= 7) || EMAIL.test(part) || HEX_ID.test(part);
-  return one(text) || parts.some(one);
+  // A number written with spaces, such as 617 555 0120. A list of extensions (101 102 103) is not one.
+  const spacedPhone = /^\+?1?[\s.-]?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}$/.test(text);
+  return spacedPhone || parts.some(one);
 }
 const auditWords = (field) => String(field).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^a-z0-9]+/gi, "_").toLowerCase();
 export function isPrivateAuditField(field) {
@@ -827,8 +829,20 @@ async function makePlan({
   return plan;
 }
 
+// What a plan shows: contact details (phone numbers, email and MAC addresses) and secrets are hidden
+// with the same check the receipts use. Nothing is cut short. The stored plan keeps the real values.
+export function maskContacts(value, field = "", depth = 0) {
+  if (depth > 30) return value;
+  if (Array.isArray(value)) return value.map((item) => maskContacts(item, field, depth + 1));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, maskContacts(child, key, depth + 1)]));
+  }
+  if (typeof value === "string" && /\[REDACTED/.test(value)) return value;
+  return value === null || value === undefined || typeof value === "object" ? value : privacySafeAuditValue(field, value);
+}
+
 function publicPlan(plan, redactSensitive) {
-  return redactSensitive({
+  const shown = redactSensitive({
     changeId: plan.changeId,
     operationId: plan.operationId,
     method: plan.method,
@@ -845,6 +859,9 @@ function publicPlan(plan, redactSensitive) {
     expiresAt: plan.expiresAt,
     confirmationRequired: plan.confirmationRequired,
   });
+  shown.request = { ...shown.request, body: maskContacts(shown.request?.body) };
+  if (shown.preimage && typeof shown.preimage === "object") shown.preimage = { ...shown.preimage, data: maskContacts(shown.preimage.data) };
+  return shown;
 }
 
 
@@ -1292,7 +1309,7 @@ function publicAccountBatchPlan(plan, redactSensitive) {
     operationCount: plan.operations.length,
     creates: plan.operations.filter(x => x.action === 'create').length,
     updates: plan.operations.filter(x => x.action === 'update').length,
-    operations: redactSensitive ? redactSensitive(plan.operations) : plan.operations,
+    operations: (redactSensitive ? redactSensitive(plan.operations) : plan.operations).map((op) => op && op.changes ? { ...op, changes: maskContacts(op.changes) } : op),
     reason: plan.reason,
     expiresAt: plan.expiresAt.toISOString(),
     requiredConfirmation: plan.requiredConfirmation,

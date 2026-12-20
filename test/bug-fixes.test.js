@@ -30,3 +30,18 @@ test("a language code does not match inside another language's name", () => {
   assert.equal(pickChoice(list, "Jap").value, "jp");
   assert.equal(pickChoice(list, "chinese").value, "cn");
 });
+
+test("plans hide phone numbers and emails, keep switches, and keep every field", async () => {
+  const { maskContacts } = await import("../admin.js");
+  const changes = { cell_in: "6175550120", xmpp_adr: "carlos@angiebakery.example", sip_hist: "true", wakeup: "06:00", room: "Loading Dock", already: "[REDACTED]" };
+  assert.deepEqual(maskContacts(changes), { cell_in: "[REDACTED]", xmpp_adr: "[REDACTED]", sip_hist: "true", wakeup: "06:00", room: "Loading Dock", already: "[REDACTED]" });
+  const big = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${i}`, "x"]));
+  assert.equal(Object.keys(maskContacts(big)).length, 200);
+  assert.deepEqual(maskContacts([{ ani: "6175550100", n: 5 }]), [{ ani: "[REDACTED]", n: 5 }]);
+});
+
+test("extension lists stay readable, phone numbers written with spaces are hidden", () => {
+  assert.equal(privacySafeAuditValue("st1_ext", "101 102 103"), "101 102 103");
+  assert.equal(privacySafeAuditValue("cell_in", "617 555 0120"), "[REDACTED]");
+  assert.equal(privacySafeAuditValue("cell_in", "(617) 555-0120"), "[REDACTED]");
+});
