@@ -115,3 +115,11 @@ test("a change waiting for approval is emailed right away with a button to the a
   assert.match(smtp.mails[0], /Open the approval page/);
   smtp.close();
 });
+
+test("a bug report can carry a debug report attachment", async () => {
+  const smtp = await fakeSmtp(), { mail } = make();
+  mail.save(settings(smtp.port), "u");
+  assert.equal(await mail.sendTo("dev@example.com", "[Vodia MCP] Bug: x", "text", undefined, [{ filename: "vodia-mcp-debug.json", content: '{"device":{}}', contentType: "application/json" }]), true);
+  assert.match(smtp.mails[0], /vodia-mcp-debug\.json/);
+  smtp.close();
+});

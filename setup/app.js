@@ -13,7 +13,10 @@ function h(tag, props = {}, ...kids) {
 }
 async function api(path, body) {
   window.VodiaSpin?.start();
-  try { return await apiCall(path, body); } finally { window.VodiaSpin?.stop(); }
+  const started = performance.now(), method = body === undefined ? "GET" : "POST";
+  try { const answer = await apiCall(path, body); window.VodiaDebug?.call(method, path, 200, performance.now() - started); return answer; }
+  catch (error) { window.VodiaDebug?.call(method, path, error.status ?? 0, performance.now() - started, error.message); throw error; }
+  finally { window.VodiaSpin?.stop(); }
 }
 async function apiCall(path, body) {
   let reply;
@@ -370,15 +373,28 @@ function phoneCard() {
 // Feature requests and bug reports go by email to the people who build Vodia MCP.
 function feedbackCard() {
   const spot = h("div", { className: "stack" }), kindId = "k" + ++ids, detailsId = "d" + ++ids;
-  const kind = h("select", { id: kindId }, h("option", { value: "feature" }, "A feature I'd like"), h("option", { value: "bug" }, "Something is broken"));
-  const name = field("Title", { required: true, maxLength: 120, placeholder: "For example: show the trunk name on the receipt" });
-  const details = h("textarea", { id: detailsId, required: true, maxLength: 5000, rows: 7, placeholder: "What you'd like, or what happened and what you expected. Don't paste passwords or HAR files." });
-  const github = h("a", { href: "https://github.com/rebelking/vodia-mcp/issues/new", target: "_blank", rel: "noopener" }, "Or open an issue on GitHub \u2197");
-  const body = form([h("div", {}, h("label", { htmlFor: kindId }, "This is"), kind), name.box, h("div", {}, h("label", { htmlFor: detailsId }, "Details"), details)], "Send", "Sending\u2026", async () => {
-    await api("/feedback", { kind: kind.value, title: name.input.value, details: details.value });
-    name.input.value = ""; details.value = "";
-    spot.replaceChildren(note("good", "Sent. Thank you."));
+  const kind = h("select", { id: kindId }, h("option", { value: "bug" }, "Something is broken"), h("option", { value: "feature" }, "A feature I'd like"));
+  const name = field("Title", { required: true, maxLength: 120, placeholder: "For example: the approval card didn't show a link" });
+  const details = h("textarea", { id: detailsId, required: true, maxLength: 5000, rows: 7, placeholder: "What you did, what happened and what you expected. Don't paste passwords." });
+  // The debug report: what this page did lately and any errors, plus the server's version and state. Never passwords or what you typed elsewhere.
+  const attach = h("input", { type: "checkbox", checked: true });
+  const attachRow = h("label", { className: "check muted" }, attach, " Attach a debug report (recommended for bugs)");
+  const preview = h("pre", { className: "debug-preview" });
+  const look = h("details", {}, h("summary", { className: "muted" }, "What's in the debug report?"),
+    h("p", { className: "muted" }, "The last pages and server calls on this device (path, status, time), any errors, your browser or phone model, and the server's version and update state. Passwords, keys and what you typed are never included."), preview);
+  look.addEventListener("toggle", () => { if (look.open) preview.textContent = JSON.stringify(window.VodiaDebug?.report() || {}, null, 2); });
+  kind.addEventListener("change", () => { attach.checked = kind.value === "bug"; });
+  const copy = h("button", { type: "button" }, "Copy debug report");
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(JSON.stringify(window.VodiaDebug?.report() || {}, null, 2)); spot.replaceChildren(note("good", "Debug report copied. Paste it into an email or chat.")); }
+    catch { spot.replaceChildren(note("bad", "This browser wouldn't copy. Open \u201cWhat's in the debug report?\u201d and copy it from there.")); }
   });
+  const github = h("a", { href: "https://github.com/rebelking/vodia-mcp/issues/new", target: "_blank", rel: "noopener" }, "Or open an issue on GitHub \u2197");
+  const body = form([h("div", {}, h("label", { htmlFor: kindId }, "This is"), kind), name.box, h("div", {}, h("label", { htmlFor: detailsId }, "Details"), details), attachRow, look], "Send", "Sending\u2026", async () => {
+    await api("/feedback", { kind: kind.value, title: name.input.value, details: details.value, ...(attach.checked ? { debug: window.VodiaDebug?.report() } : {}) });
+    name.input.value = ""; details.value = "";
+    spot.replaceChildren(note("good", attach.checked ? "Sent with the debug report. Thank you." : "Sent. Thank you."));
+  }, copy);
   return section("\u2709", "", "Request a feature or report a bug", "It goes by email to the Vodia MCP team, with your email address, this server's address and the version, so they can answer you.", null, body, spot, github);
 }
 // Updates: pick a branch from GitHub and install it here, so nobody has to copy and paste commands.

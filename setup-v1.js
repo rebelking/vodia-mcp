@@ -12,6 +12,7 @@ import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import QRCode from "qrcode";
 import { createPush } from "./push-v1.js";
+import { redactSensitive } from "./redact.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
@@ -545,7 +546,16 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const title = clean(req.body?.title, 120).replace(/\s+/g, " "), details = clean(req.body?.details, 5000);
     if (title.length < 3 || details.length < 10) throw new Problem(422, "Add a short title and a few words about it.");
     const text = `${kind} from the Vodia MCP setup page\n\nFrom: ${who.user.email}\nServer: ${base}\nVersion: ${CONNECTOR_VERSION}${BUILD ? ` (${BUILD})` : ""}\n\n${title}\n\n${details}\n`;
-    const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text);
+    // The debug report from the person's device, plus the server's own state. Hidden values are hidden again here.
+    let attachments = [];
+    if (req.body?.debug && typeof req.body.debug === "object") {
+      const status = (() => { try { return updates.status(); } catch { return {}; } })();
+      const report = redactSensitive({ device: req.body.debug, server: { address: base, version: CONNECTOR_VERSION, build: BUILD, node: process.version, uptimeMinutes: Math.round(process.uptime() / 60), pbxConnected: Boolean(process.env.VODIA_URL && process.env.VODIA_USER), lastUpdate: status.last || null, updateLog: String(status.log || "").slice(-4000) } });
+      const json = JSON.stringify(report, null, 2);
+      if (json.length > 200_000) throw new Problem(413, "The debug report is too big. Send without it, or copy it instead.");
+      attachments = [{ filename: `vodia-mcp-debug-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`, content: json, contentType: "application/json" }];
+    }
+    const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text + (attachments.length ? "\nA debug report is attached.\n" : ""), undefined, attachments);
     log("setup_feedback_sent", who, { kind, title, sent });
     if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
     return { ok: true };

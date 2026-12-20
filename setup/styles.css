@@ -72,3 +72,4 @@ label.check input[type=checkbox] { width: 18px; height: 18px; margin: 0; padding
 @media (max-width: 600px) { .version-chip { display: none; } }
 @supports (padding: env(safe-area-inset-top)) { header { padding-top: max(16px, env(safe-area-inset-top)); } body { padding-bottom: env(safe-area-inset-bottom); } }
 .phone-steps { align-items: stretch; } .phone-steps .card { flex: 1; min-width: 220px; margin: 0; padding: 18px; } .phone-steps ol { margin: 8px 0 0; padding-left: 20px; }
+.debug-preview { max-height: 260px; overflow: auto; font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; white-space: pre-wrap; word-break: break-all; }
