@@ -72,3 +72,53 @@ test("a phone can ask for a sign-in code; only a signed-in person can approve it
   assert.equal((await post("/setup-api/pair/poll", { poll: "made-up" })).status, 410);
   assert.equal((await post("/setup-api/pair/approve", { code: started.code })).status, 401);
 });
+test("Face ID in the phone app: the key comes with the sign-in, then signs in and confirms by itself", async () => {
+  const { generateKeyPairSync, sign } = await import("node:crypto");
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const spki = publicKey.export({ format: "der", type: "spki" }).toString("base64url");
+  const signed = (challenge, key = privateKey) => sign("sha256", Buffer.from(challenge, "base64url"), { key, dsaEncoding: "der" }).toString("base64url");
+  const fresh = async () => (await (await post("/setup-api/phone-keys/challenge", {})).json()).challenge;
+  const phoneKey = async (key = privateKey, pub = spki) => { const challenge = await fresh(); return { publicKey: pub, challenge, signature: signed(challenge, key), name: "Test iPhone" }; };
+  // A new person signs in with password and code from the phone app.
+  const token = link("phone@example.com");
+  const asked = await (await post("/setup-api/join/accept", { token, password: "another long password" })).json();
+  const totp = new URL(asked.setup.uri).searchParams.get("secret");
+  // A key whose signature doesn't match is ignored; the sign-in still works.
+  const other = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const wrong = await phoneKey(other.privateKey);
+  const done = await post("/setup-api/login/code", { ticket: asked.ticket, code: totpAt(totp, Math.floor(Date.now() / 30000)), phoneKey: { ...wrong, publicKey: spki } });
+  assert.equal(done.status, 200); assert.equal((await done.json()).phone, undefined);
+  // Next sign-in brings a good key and gets it saved.
+  const login = await (await post("/setup-api/login", { email: "phone@example.com", password: "another long password" })).json();
+  const step = Math.floor(Date.now() / 30000) + 1;
+  const saved = await post("/setup-api/login/code", { ticket: login.ticket, code: totpAt(totp, step), phoneKey: await phoneKey() });
+  assert.equal(saved.status, 200);
+  const body = await saved.json();
+  assert.equal(body.phone.days, 90);
+  // Face ID signs in with no password.
+  const start = await (await post("/setup-api/phone-login/options", {})).json();
+  assert.equal((await post("/setup-api/phone-login", { id: body.phone.id, challenge: start.challenge, signature: signed(start.challenge, other.privateKey) })).status, 400);
+  const again = await (await post("/setup-api/phone-login/options", {})).json();
+  const inReply = await post("/setup-api/phone-login", { id: body.phone.id, challenge: again.challenge, signature: signed(again.challenge) });
+  assert.equal(inReply.status, 200);
+  const cookie = inReply.headers.get("set-cookie").split(";")[0], me = await inReply.json();
+  assert.equal(me.email, "phone@example.com"); assert.equal(me.signIn.phones.length, 1);
+  // A challenge works once.
+  assert.equal((await post("/setup-api/phone-login", { id: body.phone.id, challenge: again.challenge, signature: signed(again.challenge) })).status, 400);
+  // Face ID also confirms an action, like approving a phone's sign-in code.
+  const pairing = await (await post("/setup-api/pair/start", {})).json();
+  const headers = { cookie, "x-setup-csrf": me.csrf };
+  const need = await post("/setup-api/pair/approve", { code: pairing.code }, headers);
+  assert.equal(need.status, 428);
+  const ask = await need.json();
+  assert.equal(ask.ways.phone, true);
+  const confirm = await (await post("/setup-api/confirm/options", { purpose: ask.purpose }, headers)).json();
+  assert.equal((await post("/setup-api/pair/approve", { code: pairing.code, proof: { phone: { id: body.phone.id, challenge: confirm.challenge, signature: signed(confirm.challenge) } } }, headers)).status, 200);
+  // A phone that signs in through a passkey pop-up brings its key the same way.
+  const second = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const pop = await (await post("/setup-api/pair/start", { phoneKey: await phoneKey(second.privateKey, second.publicKey.export({ format: "der", type: "spki" }).toString("base64url")) })).json();
+  const confirm2 = await (await post("/setup-api/confirm/options", { purpose: `pair:${pop.code}` }, headers)).json();
+  assert.equal((await post("/setup-api/pair/approve", { code: pop.code, proof: { phone: { id: body.phone.id, challenge: confirm2.challenge, signature: signed(confirm2.challenge) } } }, headers)).status, 200);
+  const paired = await (await post("/setup-api/pair/poll", { poll: pop.poll })).json();
+  assert.equal(typeof paired.phone.id, "string"); assert.equal(paired.signIn.phones.length, 2);
+});

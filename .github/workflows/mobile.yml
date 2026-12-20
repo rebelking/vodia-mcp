@@ -57,6 +57,8 @@ jobs:
         with: { node-version: 24, cache: npm, cache-dependency-path: mobile/package-lock.json }
       - run: npm ci
       - run: npx cap add ios && npm run assets -- --ios && npx cap sync ios
+      - name: Face ID permission text
+        run: plutil -insert NSFaceIDUsageDescription -string "Face ID signs you in and approves changes on your Vodia MCP server." ios/App/App/Info.plist
       - name: Test build (iPhone simulator, no signing needed)
         run: |
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \

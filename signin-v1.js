@@ -33,7 +33,9 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
   db.exec(`CREATE TABLE IF NOT EXISTS setup_passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL,
       alg INTEGER NOT NULL, counter INTEGER NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER);
     CREATE TABLE IF NOT EXISTS setup_identities (provider TEXT NOT NULL, subject TEXT NOT NULL, user_id TEXT NOT NULL, label TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (provider, subject));
-    CREATE TABLE IF NOT EXISTS setup_sso (provider TEXT PRIMARY KEY, config TEXT NOT NULL)`);
+    CREATE TABLE IF NOT EXISTS setup_sso (provider TEXT PRIMARY KEY, config TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS setup_device_keys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, public_key TEXT NOT NULL,
+      created_at INTEGER NOT NULL, last_used_at INTEGER)`);
   // People who joined with Google or Microsoft have no password of their own.
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='setup_no_password'").get()) db.exec(`CREATE TABLE setup_no_password (user_id TEXT PRIMARY KEY);
     INSERT OR IGNORE INTO setup_no_password SELECT i.user_id FROM setup_identities i JOIN users u ON u.id=i.user_id WHERE i.created_at - u.created_at BETWEEN 0 AND 3`);
@@ -72,8 +74,36 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
   }
   const callback = (provider) => `${base}/sso/${provider}/callback`;
   const options = () => ({ google: Boolean(readConfig("google")), microsoft: Boolean(readConfig("microsoft")) });
+  // --- Face ID or fingerprint in the phone app ---
+  // The phone app keeps a private key in the phone's secure chip that only signs after Face ID or a
+  // fingerprint. The server keeps only the public key. A key not used for 90 days stops working.
+  const PHONE_KEY_DAYS = 90;
+  function liveDeviceKeys(userId) {
+    db.prepare("DELETE FROM setup_device_keys WHERE COALESCE(last_used_at, created_at) < ?").run(now() - PHONE_KEY_DAYS * 86400);
+    return db.prepare("SELECT * FROM setup_device_keys WHERE user_id=? ORDER BY created_at").all(userId);
+  }
+  // Checks that the phone signed this exact challenge, and returns the stored key it used.
+  function useDeviceKey(body, kind) {
+    const started = take(body?.challenge);
+    if (!started || started.kind !== kind) throw bad();
+    db.prepare("DELETE FROM setup_device_keys WHERE COALESCE(last_used_at, created_at) < ?").run(now() - PHONE_KEY_DAYS * 86400);
+    const row = db.prepare("SELECT * FROM setup_device_keys WHERE id=?").get(String(body?.id || ""));
+    if (!row) throw new Problem(401, "Face ID isn't set up for this phone any more. Sign in another way, then turn it on again.");
+    if (!checkDeviceSignature(row.public_key, body.challenge, body.signature)) throw bad();
+    const user = activeUser(row.user_id);
+    db.prepare("UPDATE setup_device_keys SET last_used_at=? WHERE id=?").run(now(), row.id);
+    return { user, started, row };
+  }
+  function checkDeviceSignature(publicKey, challenge, signature) {
+    try {
+      const key = createPublicKey({ key: bytes(publicKey), format: "der", type: "spki" });
+      if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails.namedCurve !== "prime256v1") return false;
+      return verify("sha256", bytes(challenge), { key, dsaEncoding: "der" }, bytes(signature));
+    } catch { return false; }
+  }
   const own = (id) => ({
     passkeys: db.prepare("SELECT id,name FROM setup_passkeys WHERE user_id=? ORDER BY created_at").all(id),
+    phones: liveDeviceKeys(id).map(({ id: keyId, name }) => ({ id: keyId, name })),
     accounts: Object.fromEntries(db.prepare("SELECT provider,label FROM setup_identities WHERE user_id=?").all(id).map((row) => [row.provider, row.label])),
     options: options(),
   });
@@ -121,14 +151,17 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
   // not enough: an AI that controls the browser could click a button, but it cannot do this.
   const hasPassword = (id) => !db.prepare("SELECT 1 FROM setup_no_password WHERE user_id=?").get(id);
   // A password only counts as proof together with a code from the authenticator app.
-  const ways = (id) => ({ passkey: own(id).passkeys.length > 0, password: hasPassword(id) && auth.secondFactor.enrolled(id) });
+  const ways = (id) => ({ passkey: own(id).passkeys.length > 0, phone: liveDeviceKeys(id).length > 0, password: hasPassword(id) && auth.secondFactor.enrolled(id) });
   function prove(req, who, purpose) {
     const can = ways(who.user.id), proof = req.body?.proof;
-    if (!can.passkey && !can.password) throw new Problem(409, hasPassword(who.user.id) ? "Add a passkey first, or sign out and sign in with your password to set up your authenticator app." : "Add a passkey on the setup page first. It proves that it is really you.");
+    if (!can.passkey && !can.phone && !can.password) throw new Problem(409, hasPassword(who.user.id) ? "Add a passkey first, or sign out and sign in with your password to set up your authenticator app." : "Add a passkey on the setup page first. It proves that it is really you.");
     if (!proof) throw Object.assign(new Problem(428, "Confirm that it is you."), { reason: "confirm", more: { purpose, ways: can } });
     limit(req, "confirm", 60);
     if (proof.passkey) {
       const { user, started } = usePasskey(proof.passkey, "confirm");
+      if (user.id !== who.user.id || started.userId !== who.user.id || started.purpose !== purpose) throw bad();
+    } else if (proof.phone) {
+      const { user, started } = useDeviceKey(proof.phone, "confirm");
       if (user.id !== who.user.id || started.userId !== who.user.id || started.purpose !== purpose) throw bad();
     } else {
       if (!can.password || !auth.authenticate(who.user.email, proof.password)) throw new Problem(403, "That password is not right. After 5 wrong tries, the account locks for 15 minutes.");
@@ -174,6 +207,50 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
     limit(req, "passkey", 60);
     const { user } = usePasskey(req.body, "login");
     signedIn(user, "passkey");
+    return me(user, signIn(req, res, user.id).csrf_token);
+  });
+
+  // A phone that wants Face ID first signs a challenge with its new key, proving it really holds it.
+  // The key is only saved once the person also proves who they are: by signing in with password and
+  // code, by approving the phone from a passkey, or (later) by confirming under My sign-in.
+  route("post", "/phone-keys/challenge", "open", (req) => {
+    limit(req, "phone-key", 30);
+    return { challenge: remember({ kind: "phone-own" }, 300) };
+  });
+  function checkPhoneKey(body) {
+    if (!body) return null;
+    const started = take(body.challenge);
+    if (!started || started.kind !== "phone-own" || !checkDeviceSignature(body.publicKey, body.challenge, body.signature)) throw bad();
+    return { publicKey: String(body.publicKey), name: String(body.name || "").trim().slice(0, 60) || "Phone app" };
+  }
+  function savePhoneKey(userId, key) {
+    if (!key) return null;
+    if (liveDeviceKeys(userId).length >= 10) throw new Problem(409, "You already have 10 phones with Face ID. Remove one under My sign-in first.");
+    const id = random();
+    db.prepare("INSERT INTO setup_device_keys (id,user_id,name,public_key,created_at,last_used_at) VALUES (?,?,?,?,?,?)").run(id, userId, key.name, key.publicKey, now(), now());
+    audit("setup_phone_key_added", { actor: `user:${userId}`, name: key.name });
+    return { id, days: PHONE_KEY_DAYS };
+  }
+  // Turning on Face ID later, from a phone that is already signed in. Asks for proof like adding a passkey.
+  route("post", "/phone-keys", "user", (req, _res, who) => {
+    const can = ways(who.user.id);
+    if (can.passkey || can.phone || can.password) prove(req, who, "add-phone-key");
+    else if (who.raw.created_at < now() - 600) throw new Problem(409, "Sign out and sign in again, then turn on Face ID within 10 minutes.");
+    return savePhoneKey(who.user.id, checkPhoneKey(req.body?.phoneKey));
+  });
+  route("post", "/phone-keys/remove", "user", (req, _res, who) => {
+    db.prepare("DELETE FROM setup_device_keys WHERE id=? AND user_id=?").run(String(req.body?.id || ""), who.user.id);
+    audit("setup_phone_key_removed", { actor: `user:${who.user.id}` });
+    return { ok: true };
+  });
+  route("post", "/phone-login/options", "open", (req) => {
+    limit(req, "phone-login", 60);
+    return { challenge: remember({ kind: "phone-login" }, 120) };
+  });
+  route("post", "/phone-login", "open", (req, res) => {
+    limit(req, "phone-login", 60);
+    const { user } = useDeviceKey(req.body, "phone-login");
+    signedIn(user, "Face ID in the phone app");
     return me(user, signIn(req, res, user.id).csrf_token);
   });
 
@@ -291,5 +368,5 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
     const on = options(), button = (id, text, hidden) => `<button type="button" class="other" data-signin="${id}"${hidden ? " hidden" : ""}>${text}</button>`;
     return `<div id="signin" data-back="${escapeHtml(back)}"><p class="error" id="signin-error" role="alert" hidden></p>${button("passkey", "Sign in with a passkey", true)}${on.google ? button("google", "Continue with Google") : ""}${on.microsoft ? button("microsoft", "Continue with Microsoft") : ""}</div><script src="/setup-assets/signin.js"></script>`;
   };
-  return { own, settings, options, prove };
+  return { own, settings, options, prove, checkPhoneKey, savePhoneKey };
 }

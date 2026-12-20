@@ -29,6 +29,53 @@ async function apiCall(path, body) {
   if (data.csrf) csrf = data.csrf;
   return data;
 }
+// Inside the Vodia MCP phone app: Face ID through the phone's secure chip, and a Safari or Chrome
+// pop-up for passkeys (the app's own web view can't use passkeys for a server's address).
+const PhoneApp = (() => {
+  const cap = window.Capacitor, native = Boolean(cap?.isNativePlatform?.());
+  const plugin = (name) => (native ? cap.Plugins?.[name] || cap.registerPlugin?.(name) : null);
+  const key = plugin("DeviceKey"), browser = plugin("Browser"), account = location.host, STORE = "vodia-phone-key";
+  const name = /iPhone|iPad/.test(navigator.userAgent) ? "iPhone app" : "Android app";
+  const saved = () => { try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch { return null; } };
+  const keep = (value) => { try { if (value) localStorage.setItem(STORE, JSON.stringify(value)); else localStorage.removeItem(STORE); } catch { /* private mode */ } };
+  let can;
+  async function face() {
+    if (!key) return null;
+    if (can === undefined) { try { can = await key.available(); } catch { can = { available: false }; } }
+    return can.available ? can.name || "Face ID" : null;
+  }
+  const signWith = async (challenge, reason) => {
+    try { return (await key.sign({ account, challenge, reason })).signature; }
+    catch (error) {
+      if (error?.code === "MISSING") keep(null);
+      throw new Error(error?.code === "CANCELLED" ? "Cancelled." : error?.message || "That didn't work. Try again.");
+    }
+  };
+  // Makes a new key and proves the phone holds it. The server saves it only once the person also proves who they are.
+  async function newKey() {
+    if (!(await face())) return null;
+    const { publicKey } = await key.create({ account });
+    const { challenge } = await api("/phone-keys/challenge", {});
+    return { publicKey, challenge, signature: await signWith(challenge, `Turn on ${await face()} for Vodia MCP`), name };
+  }
+  const got = (answer) => { if (answer?.phone?.id) keep({ id: answer.phone.id }); return answer; };
+  async function signIn() {
+    const mine = saved(), { challenge } = await api("/phone-login/options", {});
+    try { return await api("/phone-login", { id: mine.id, challenge, signature: await signWith(challenge, "Sign in to Vodia MCP") }); }
+    catch (error) { if (error.status === 401) { keep(null); drop(); } throw error; }
+  }
+  async function confirm(purpose) {
+    const { challenge } = await api("/confirm/options", { purpose });
+    return { phone: { id: saved().id, challenge, signature: await signWith(challenge, "Confirm it\u2019s you") } };
+  }
+  const drop = () => (key ? key.remove({ account }).catch(() => {}) : null);
+  async function turnOff() { const mine = saved(); keep(null); await drop(); if (mine) await api("/phone-keys/remove", { id: mine.id }).catch(() => {}); }
+  // Forgets the key here if the server no longer has it (removed on another device, or unused for 90 days).
+  const check = (phones) => { const mine = saved(); if (mine && phones && !phones.some((item) => item.id === mine.id)) { keep(null); drop(); } };
+  async function turnOn() { const phoneKey = await newKey(); if (!phoneKey) throw new Error("Set up Face ID or a fingerprint on this phone first."); got(await sure("/phone-keys", { phoneKey })); }
+  return { native, face, newKey, turnOn, got, signIn, confirm, turnOff, check, has: () => Boolean(key && saved()), open: (url) => browser.open({ url }), close: () => (browser ? browser.close().catch(() => {}) : null), popup: Boolean(browser) };
+})();
+let wantFace = true;
 // Sends an action. If the server wants proof of who is here, asks for a passkey or password, then sends it again.
 async function sure(path, body) {
   try { return await api(path, body); } catch (error) {
@@ -38,16 +85,19 @@ async function sure(path, body) {
       const spot = h("div", { className: "stack" }), box = h("dialog", { "aria-labelledby": "sure-title" });
       let sent = false;
       const send = async (proof) => { const result = await api(path, { ...body, proof }); sent = true; box.close(); done(result); };
-      const key = ways.passkey && VodiaSignIn.supported && h("button", { type: "button", className: "main wide" }, "Use my passkey");
+      const phone = ways.phone && PhoneApp.has() && h("button", { type: "button", className: "main wide" }, "Use Face ID");
+      if (phone) phone.addEventListener("click", () => run(phone, spot, "Waiting for Face ID\u2026", async () => send(await PhoneApp.confirm(purpose))));
+      const key = !phone && ways.passkey && VodiaSignIn.supported && !PhoneApp.native && h("button", { type: "button", className: "main wide" }, "Use my passkey");
       if (key) key.addEventListener("click", () => run(key, spot, "Waiting for your passkey\u2026", async () => send(await VodiaSignIn.confirm(purpose, csrf))));
       const password = field("Your Vodia MCP password", { type: "password", autocomplete: "new-password", required: true });
       const code = field("Code from your authenticator app", { autocomplete: "one-time-code", inputMode: "numeric", maxLength: 12, required: true }, "Or one of your recovery codes.");
       const typed = ways.password && form([password.box, code.box], "Confirm", "Checking\u2026", () => send({ password: password.input.value, code: code.input.value }));
-      box.append(h("div", { className: "stack" }, h("div", {}, h("h2", { id: "sure-title" }, "Confirm it\u2019s you"), h("p", { className: "muted" }, "This keeps an AI from doing it for you.")), key, spot,
-        key && typed ? h("details", {}, h("summary", {}, "Use my password"), h("div", { className: "stack" }, typed)) : typed || (!key && note("bad", "This browser can\u2019t use your passkey. Open this page on the device that has it.")),
+      box.append(h("div", { className: "stack" }, h("div", {}, h("h2", { id: "sure-title" }, "Confirm it\u2019s you"), h("p", { className: "muted" }, "This keeps an AI from doing it for you.")), phone || key, spot,
+        (phone || key) && typed ? h("details", {}, h("summary", {}, "Use my password"), h("div", { className: "stack" }, typed)) : typed || (!key && note("bad", "This browser can\u2019t use your passkey. Open this page on the device that has it.")),
         h("button", { type: "button", onclick: () => box.close() }, "Cancel")));
       box.addEventListener("close", () => { box.remove(); if (!sent) failed(new Error("Cancelled. Nothing was changed.")); });
       document.body.append(box); box.showModal();
+      if (phone) phone.click(); // In the phone app, Face ID comes up by itself.
     });
   }
 }
@@ -121,7 +171,7 @@ function appPicker(who) {
 function otherWays(options, more, passkey) {
   const spot = h("div", { className: "stack" });
   const way = (label, work) => { const button = h("button", { type: "button", className: "wide" }, label); button.addEventListener("click", () => run(button, spot, label, work)); return button; };
-  const ways = [passkey && VodiaSignIn.supported && way("Sign in with a passkey", async () => { csrf = (await VodiaSignIn.passkey()).csrf; await start(); }),
+  const ways = [passkey && VodiaSignIn.supported && !PhoneApp.native && way("Sign in with a passkey", async () => { csrf = (await VodiaSignIn.passkey()).csrf; await start(); }),
     options.google && way("Continue with Google", () => VodiaSignIn.go("google", { back: location.pathname + location.search, ...more })), options.microsoft && way("Continue with Microsoft", () => VodiaSignIn.go("microsoft", { back: location.pathname + location.search, ...more }))].filter(Boolean);
   return ways.length ? h("div", { className: "stack" }, h("div", { className: "or" }, "or"), spot, ...ways) : null;
 }
@@ -142,7 +192,8 @@ function codeStep(started) {
       enroll && h("p", { className: "muted small" }, "Can\u2019t scan? Enter this key: ", h("code", {}, started.setup.secret)),
       form([code.box], enroll ? "Turn on and continue" : "Continue", "Checking\u2026", async () => {
         let done;
-        try { done = await api("/login/code", { ticket: started.ticket, code: code.input.value }); }
+        const phoneKey = wantFace && !PhoneApp.has() ? await PhoneApp.newKey().catch(() => null) : null;
+        try { done = PhoneApp.got(await api("/login/code", { ticket: started.ticket, code: code.input.value, ...(phoneKey ? { phoneKey } : {}) })); }
         catch (error) { if (/Start again|took too long/.test(error.message)) { history.replaceState(null, "", "/setup"); } throw error; }
         history.replaceState(null, "", location.pathname.startsWith("/join") ? "/setup" : location.pathname + location.search);
         if (done.recoveryCodes) return recoveryPage(done.recoveryCodes);
@@ -165,31 +216,64 @@ async function withCode(work) {
 async function signInPage() {
   top_.replaceChildren();
   const options = await api("/options").catch(() => ({}));
+  const face = await PhoneApp.face();
   const email = field("Email", { type: "email", autocomplete: "username", required: true }), password = field("Password", { type: "password", autocomplete: "current-password", required: true });
-  show(true, title("Sign in", "Use your Vodia MCP email and password."), h("div", { className: "card" },
-    form([email.box, password.box], "Sign in", "Signing in\u2026", () => withCode(() => api("/login", { email: email.input.value, password: password.input.value }))), otherWays(options, {}, true)),
-    h("div", { className: "card stack" }, h("b", {}, "Signed in on your computer?"), h("p", { className: "muted", style: "margin:0" }, "Sign this phone in from there, with no password to type."), h("button", { type: "button", onclick: pairPage }, "Sign in with my computer")),
+  const faceSpot = h("div", { className: "stack" }), faceButton = PhoneApp.has() && h("button", { type: "button", className: "main wide" }, `Sign in with ${face}`);
+  const faceIn = () => run(faceButton, faceSpot, `Waiting for ${face}\u2026`, async () => { csrf = (await PhoneApp.signIn()).csrf; await start(); });
+  if (faceButton) faceButton.addEventListener("click", faceIn);
+  const remember = face && !PhoneApp.has() && h("input", { type: "checkbox", id: "want-face", checked: wantFace, onchange: (event) => { wantFace = event.target.checked; } });
+  const popup = PhoneApp.popup && h("button", { type: "button", className: "wide", onclick: () => pairPage(true) }, "Sign in with a passkey");
+  show(true, title("Sign in", faceButton ? `Use ${face}, or your email and password.` : "Use your Vodia MCP email and password."),
+    faceButton && h("div", { className: "card stack" }, faceButton, faceSpot),
+    h("div", { className: "card" },
+      form([email.box, password.box, remember && h("label", { className: "check" }, remember, ` Use ${face} next time`)], "Sign in", "Signing in\u2026", () => withCode(() => api("/login", { email: email.input.value, password: password.input.value }))),
+      popup && h("div", { className: "stack" }, h("div", { className: "or" }, "or"), popup, h("p", { className: "muted small", style: "margin:0" }, "Opens a small browser window where your passkey works.")),
+      otherWays(options, {}, true)),
+    h("div", { className: "card stack" }, h("b", {}, "Signed in on your computer?"), h("p", { className: "muted", style: "margin:0" }, "Sign this phone in from there, with no password to type."), h("button", { type: "button", onclick: () => pairPage(false) }, "Sign in with my computer")),
     h("p", { className: "muted" }, h("button", { className: "link", type: "button", onclick: forgotPage }, "Forgot your password?")));
-  if (!/iPhone|iPad|Android/.test(navigator.userAgent)) email.input.focus();
+  if (faceButton && !signInPage.tried) { signInPage.tried = true; faceIn(); }
+  else if (!/iPhone|iPad|Android/.test(navigator.userAgent)) email.input.focus();
 }
 // This device shows a short code; the person types it on a computer that's signed in. Then this device is signed in too.
-async function pairPage() {
+// In the phone app, the same code can instead open in a Safari or Chrome pop-up, where the person's passkey works.
+async function pairPage(popup) {
   let started;
-  try { started = await api("/pair/start", {}); } catch (error) { return show(true, title("Couldn't start", error.message), h("button", { type: "button", onclick: signInPage }, "Back")); }
+  try {
+    const phoneKey = wantFace && !PhoneApp.has() ? await PhoneApp.newKey().catch(() => null) : null;
+    started = await api("/pair/start", phoneKey ? { phoneKey } : {});
+  } catch (error) { return show(true, title("Couldn't start", error.message), h("button", { type: "button", onclick: signInPage }, "Back")); }
   const ends = Date.now() + started.seconds * 1000, left = h("p", { className: "muted" });
   let stop = false;
-  const back = h("button", { type: "button", onclick: () => { stop = true; signInPage(); } }, "Back");
-  show(true, title("Sign in with your computer", "On your computer, open the Vodia MCP setup page, go to My sign-in, choose \u201cSign in a phone\u201d and type this code."),
-    h("div", { className: "card stack", style: "text-align:center" }, h("div", { className: "pair-code" }, started.code), h("p", { className: "muted", style: "margin:0" }, spinner(), "Waiting for your computer\u2026"), left), back);
+  const back = h("button", { type: "button", onclick: () => { stop = true; PhoneApp.close(); signInPage(); } }, "Back");
+  const link = `${location.origin}/setup?pair=${encodeURIComponent(started.code)}`;
+  const reopen = popup && h("button", { type: "button", className: "main", onclick: () => PhoneApp.open(link) }, "Open the sign-in window again");
+  show(true, popup ? title("Sign in with your passkey", "Sign in in the window that opened, then confirm the code below. This app signs in by itself.")
+    : title("Sign in with your computer", "On your computer, open the Vodia MCP setup page, go to My sign-in, choose \u201cSign in a phone\u201d and type this code."),
+    h("div", { className: "card stack", style: "text-align:center" }, h("div", { className: "pair-code" }, started.code), h("p", { className: "muted", style: "margin:0" }, spinner(), popup ? "Waiting for your passkey\u2026" : "Waiting for your computer\u2026"), left), reopen, back);
+  if (popup) PhoneApp.open(link).catch(() => {});
   while (!stop) {
     const secs = Math.round((ends - Date.now()) / 1000);
-    if (secs <= 0) return show(true, title("The code ran out", "It works for 5 minutes. Try again."), h("button", { type: "button", className: "main", onclick: pairPage }, "New code"), h("button", { type: "button", onclick: signInPage }, "Back"));
+    if (secs <= 0) { PhoneApp.close(); return show(true, title("The code ran out", "It works for 5 minutes. Try again."), h("button", { type: "button", className: "main", onclick: () => pairPage(popup) }, "New code"), h("button", { type: "button", onclick: signInPage }, "Back")); }
     left.textContent = `Works for ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} more.`;
     await new Promise((wait) => setTimeout(wait, 2000));
     if (stop) return;
-    try { const answer = await api("/pair/poll", { poll: started.poll }); if (!answer.waiting) { addPasskeyHint = true; if (!location.pathname.startsWith("/approve")) history.replaceState(null, "", "/setup#signin"); return start(); } }
-    catch (error) { if (error.status === 410) return show(true, title("The code ran out", "Try again."), h("button", { type: "button", className: "main", onclick: pairPage }, "New code")); }
+    try {
+      const answer = await api("/pair/poll", { poll: started.poll });
+      if (!answer.waiting) { PhoneApp.got(answer); PhoneApp.close(); addPasskeyHint = !PhoneApp.has(); if (!location.pathname.startsWith("/approve")) history.replaceState(null, "", "/setup#signin"); return start(); }
+    } catch (error) { if (error.status === 410) { PhoneApp.close(); return show(true, title("The code ran out", "Try again."), h("button", { type: "button", className: "main", onclick: () => pairPage(popup) }, "New code")); } }
   }
+}
+// Opened in Safari or Chrome by the phone app: confirm the app's code with a passkey, and the app signs in.
+function pairHerePage(code) {
+  const spot = h("div", { className: "stack" }), yes = h("button", { type: "button", className: "main wide" }, "Yes, sign in the app");
+  yes.addEventListener("click", () => run(yes, spot, "Confirming\u2026", async () => {
+    await sure("/pair/approve", { code });
+    history.replaceState(null, "", "/setup");
+    show(true, title("The app is signed in", "Close this window to go back to the Vodia MCP app."));
+  }));
+  show(true, title("Sign in the Vodia MCP app?", "Only continue if the app on this phone shows this code."),
+    h("div", { className: "card stack", style: "text-align:center" }, h("div", { className: "pair-code" }, code), yes, spot,
+      h("button", { type: "button", onclick: () => { history.replaceState(null, "", "/setup"); start(); } }, "No, that's not my code")));
 }
 let addPasskeyHint = false;
 // On a computer that's signed in: type the phone's code to sign that phone in.
@@ -226,11 +310,15 @@ function mySignIn(who) {
   const act = (label, work, kind = "link") => { const button = h("button", { type: "button", className: kind }, label); button.addEventListener("click", () => run(button, spot, label, work)); return button; };
   const row = (name, state, button) => h("li", {}, h("span", { className: "who" }, name), h("span", { className: "role" }, state), button);
   const agent = navigator.userAgent, device = /iPhone|iPad/.test(agent) ? "iPhone or iPad" : /Android/.test(agent) ? "Android" : /Windows/.test(agent) ? "Windows" : /Mac/.test(agent) ? "Mac" : "This device";
+  const phones = who.signIn.phones || [];
   const list = [...passkeys.map((key) => row(key.name, "Passkey", act("Remove", async () => { await api("/passkeys/remove", { id: key.id }); await start(); }))),
+    ...phones.map((item) => row(item.name, "Face ID", act("Remove", async () => { await api("/phone-keys/remove", { id: item.id }); PhoneApp.check(phones.filter((other) => other.id !== item.id)); await start(); }))),
     ...[["google", "Google"], ["microsoft", "Microsoft"]].filter(([id]) => options[id] || accounts[id]).map(([id, name]) => row(accounts[id] || name, accounts[id] ? name : "Not connected",
       accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true }))))];
-  return section(passkeys.length ? "\u2713" : "+", passkeys.length ? "ok" : "", "Your sign-in", "A passkey lets you sign in with your fingerprint, face or PIN. Windows Hello and Touch ID work too.",
-    VodiaSignIn.supported ? act("Add a passkey", async () => { await VodiaSignIn.addPasskey(device, csrf, sure); await start(); }, "") : null,
+  const inApp = PhoneApp.native && h("span", { className: "row" });
+  if (inApp) PhoneApp.face().then((face) => { if (face && !PhoneApp.has()) inApp.append(act(`Turn on ${face}`, async () => { await PhoneApp.turnOn(); await start(); }, "")); });
+  return section(passkeys.length || phones.length ? "\u2713" : "+", passkeys.length || phones.length ? "ok" : "", "Your sign-in", PhoneApp.native ? "Face ID or your fingerprint signs you in and approves changes in this app. It stops working on a phone after 90 days without use." : "A passkey lets you sign in with your fingerprint, face or PIN. Windows Hello and Touch ID work too.",
+    inApp || VodiaSignIn.supported ? inApp || act("Add a passkey", async () => { await VodiaSignIn.addPasskey(device, csrf, sure); await start(); }, "") : null,
     h("div", { className: "stack" }, spot, list.length ? h("ul", { className: "people" }, list) : null));
 }
 // Administrators turn on Google and Microsoft for everyone here.
@@ -336,7 +424,7 @@ function setupPage(state, link) {
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
     ["phone", "Phone app", () => [phoneCard()]],
     ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
-    ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
+    ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
   ];
   const wanted = link ? "people" : location.hash.slice(1);
   const current = pages.find(([id]) => id === wanted) || pages[0];
@@ -791,7 +879,8 @@ async function start() {
   clearTimeout(approvalTimer);
   const token = location.pathname.startsWith("/join") ? location.hash.slice(1) : "";
   if (token) return joinPage(token);
-  try { const who = await api("/me"); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin && location.pathname.startsWith("/pcap")) await capturePage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
+  const pair = location.pathname === "/setup" ? new URLSearchParams(location.search).get("pair") : null;
+  try { const who = await api("/me"); PhoneApp.check(who.signIn?.phones); if (pair && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(pair)) return pairHerePage(pair); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin && location.pathname.startsWith("/pcap")) await capturePage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
   catch (error) { if (error.status === 401) signInPage(); else show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again")); }
 }
 window.addEventListener("hashchange", () => { if (location.pathname.startsWith("/approve") && location.hash) start(); });

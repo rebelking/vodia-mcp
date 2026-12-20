@@ -194,7 +194,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     let done;
     try { done = auth.finishSecondFactor(req.body?.ticket, req.body?.code); } catch (error) { throw new Problem(403, error.message); }
     audit("setup_second_factor_used", { actor: `user:${done.user.id}`, method: done.method, ...(done.recoveryCodes ? { enrolled: true } : {}) });
-    return { ...me(done.user, signIn(req, res, done.user.id).csrf_token), ...(done.recoveryCodes ? { recoveryCodes: done.recoveryCodes } : {}) };
+    let phone = null;
+    // The phone app can send a new Face ID key along; it's saved only once the code was right.
+    try { phone = extra.savePhoneKey(done.user.id, extra.checkPhoneKey(req.body?.phoneKey)); } catch { /* signing in matters more than Face ID */ }
+    return { ...me(done.user, signIn(req, res, done.user.id).csrf_token), ...(done.recoveryCodes ? { recoveryCodes: done.recoveryCodes } : {}), ...(phone ? { phone } : {}) };
   });
   route("post", "/logout", "user", (_req, _res, who) => {
     db.prepare("DELETE FROM browser_sessions WHERE session_hash=?").run(who.raw.session_hash);
@@ -563,14 +566,16 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Sign in a phone from a computer that is already signed in, like signing in to a TV:
   // the phone shows a short code, the person types it on the computer and confirms with their passkey or password.
   db.exec(`CREATE TABLE IF NOT EXISTS device_pairings (code_hash TEXT PRIMARY KEY, poll_hash TEXT NOT NULL UNIQUE, user_id TEXT, approved_by TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER)`);
+  // The phone app can bring a Face ID key; it's saved for the person who approves the phone.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('device_pairings') WHERE name='phone_key'").get()) db.exec("ALTER TABLE device_pairings ADD COLUMN phone_key TEXT");
   const PAIR_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const pairCode = () => { const bytes = randomBytes(8); return [...bytes].map((b) => PAIR_LETTERS[b % PAIR_LETTERS.length]).join("").replace(/^(.{4})/, "$1-"); };
   const normalCode = (value) => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(.{4})/, "$1-");
   route("post", "/pair/start", "open", (req) => {
     limit(req, "pair-start", 20);
     db.prepare("DELETE FROM device_pairings WHERE expires_at<?").run(now());
-    const code = pairCode(), poll = randomBytes(24).toString("base64url");
-    db.prepare("INSERT INTO device_pairings (code_hash,poll_hash,created_at,expires_at) VALUES (?,?,?,?)").run(sha(code), sha(poll), now(), now() + 300);
+    const code = pairCode(), poll = randomBytes(24).toString("base64url"), phoneKey = extra.checkPhoneKey(req.body?.phoneKey);
+    db.prepare("INSERT INTO device_pairings (code_hash,poll_hash,created_at,expires_at,phone_key) VALUES (?,?,?,?,?)").run(sha(code), sha(poll), now(), now() + 300, phoneKey ? JSON.stringify(phoneKey) : null);
     return { code, poll, seconds: 300 };
   });
   route("post", "/pair/approve", "signed-in", (req, _res, who) => {
@@ -593,7 +598,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (user?.status !== "active") throw new Problem(403, "This account is turned off.");
     db.prepare("UPDATE device_pairings SET used_at=? WHERE poll_hash=?").run(now(), row.poll_hash);
     audit("setup_signed_in", { actor: `user:${user.id}`, method: "paired phone" });
-    return me(user, signIn(req, res, user.id).csrf_token);
+    let phone = null;
+    try { phone = row.phone_key ? extra.savePhoneKey(user.id, JSON.parse(row.phone_key)) : null; } catch { /* signing in matters more than Face ID */ }
+    return { ...me(user, signIn(req, res, user.id).csrf_token), ...(phone ? { phone } : {}) };
   });
   // Phone notifications: only for administrators, who are the people who approve changes.
   route("get", "/push", "admin", (_req, _res, who) => ({ key: push.publicKey, devices: push.count(who.user.id) }));
