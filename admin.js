@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
-import { containsRedacted } from "./redact.js";
+import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText } from "./follow-ups.js";
@@ -211,13 +211,31 @@ const PREDEFINED_TRUNK_TEMPLATES = new Map([
     },
   }],
 ]);
-const PRIVATE_AUDIT_FIELD = /(?:email|e_?mail|phone|mobile|cell|ani|did|mac|hash|digest|password|secret|token|authorization|cookie|session|pin|serial|private.?key|api.?key|credential)/i;
-const PRIVATE_AUDIT_VALUE = /(?:^[0-9A-F]{12}$|^[0-9A-F]{16,}$|^\+?\d{7,15}$|^[^\s@]+@[^\s@]+\.[^\s@]+$)/i;
+// Settings named like a secret are always hidden. Names are split into words first, so
+// "ani_policy", "company" or "mapping" are not caught by "ani", "pin" or "mac".
+const PRIVATE_AUDIT_WORD = /(?:^|_)(?:hash|digest|pass(?:word|wd)?|secret|token|authorization|auth|cookie|session|pin|serial|private_key|api_key|apikey|credential|mac|mac_address)(?:$|_|\d)/;
+// Contact details are hidden by what they hold: phone numbers (one or a list), email addresses
+// and MAC addresses. On/off switches such as email_* or cell_* stay readable.
+const PHONE = /^\+?[\d().\- ]{7,20}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HEX_ID = /^(?:[0-9A-F]{12}|[0-9A-F]{16,}|(?:[0-9A-F]{2}[:-]){5}[0-9A-F]{2})$/i;
+function looksPrivate(text) {
+  const parts = text.split(/[\s,;]+/).filter(Boolean);
+  if (!parts.length) return false;
+  const one = (part) => (PHONE.test(part) && part.replace(/\D/g, "").length >= 7) || EMAIL.test(part) || HEX_ID.test(part);
+  return one(text) || parts.some(one);
+}
+const auditWords = (field) => String(field).replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^a-z0-9]+/gi, "_").toLowerCase();
+export function isPrivateAuditField(field) {
+  return PRIVATE_AUDIT_WORD.test(auditWords(field)) || WRITE_ONLY_FIELDS.has(String(field)) || isSensitiveKey(field);
+}
 
-function privacySafeAuditValue(field, value, depth = 0) {
-  if (PRIVATE_AUDIT_FIELD.test(field)) return "[REDACTED]";
+export function privacySafeAuditValue(field, value, depth = 0) {
+  // An empty value or an on/off switch holds no secret, so it may be shown
+  const isSwitch = typeof value === "boolean" || (typeof value === "string" && /^(?:true|false)$/i.test(value.trim()));
+  if (isPrivateAuditField(field) && !(value === "" || value == null || isSwitch)) return "[REDACTED]";
   if (value == null || typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return PRIVATE_AUDIT_VALUE.test(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
+  if (typeof value === "string") return looksPrivate(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
   if (depth >= 4) return "[REDACTED-COMPLEX]";
   if (Array.isArray(value)) return value.slice(0, 25).map((item) => privacySafeAuditValue(field, item, depth + 1));
   if (typeof value === "object") {
@@ -686,12 +704,15 @@ function accountChangeRisk(changes) {
 // After a write, check each field that was sent against the read-back, so a field the PBX
 // quietly ignored is reported instead of passing as success.
 const SECRET_FIELD = /pass|secret|pin$|token|key|hash/i;
-function comparable(value) {
+export function comparable(value) {
   if (value === true) return "true";
   if (value === false || value === null || value === undefined) return "";
   if (Array.isArray(value)) return JSON.stringify(value.map((v) => String(v)));
   if (typeof value === "object") return JSON.stringify(value);
   const text = String(value).trim();
+  // The PBX drops a leading zero from times (07:00 comes back as 7:00): compare them as times.
+  const time = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (time) return `${Number(time[1])}:${time[2]}${time[3] && time[3] !== "00" ? `:${time[3]}` : ""}`;
   return text === "false" ? "" : text;
 }
 function compareWrite(sent, readBack) {
@@ -1162,12 +1183,15 @@ function checkDeclaredValues(operationId, body) {
 
 // Accepts the value, or the name as shown on the PBX page (any case), or a part of the name that
 // matches only one choice. Anything else is refused with the real choices.
-function pickChoice(list, wanted) {
+export function pickChoice(list, wanted) {
   const text = String(wanted ?? "").trim(), low = text.toLowerCase();
   if (!text || ["none", "default", list.empty.toLowerCase()].includes(low)) return { value: "" };
   const exact = list.choices.find((row) => row.value.toLowerCase() === low) || list.choices.find((row) => row.label.toLowerCase() === low);
   if (exact) return { value: exact.value };
-  const partial = list.choices.filter((row) => row.label.toLowerCase().includes(low));
+  // Match the start of a word in the name, so "es" does not hit "Chinese" or "Japanese".
+  const escaped = low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wordStart = new RegExp(`(?:^|[^a-z0-9])${escaped}`, "i");
+  const partial = list.choices.filter((row) => wordStart.test(row.label));
   if (partial.length === 1) return { value: partial[0].value };
   const shown = (rows) => rows.map((row) => `${row.label || row.value} (${row.value})`).join(", ");
   if (partial.length > 1) return { error: `"${text}" matches more than one ${list.title.toLowerCase()}: ${shown(partial.slice(0, 15))}. Say which one.` };
@@ -1305,7 +1329,7 @@ function singleChangeReceipt({ plan, change_id, verification, fieldCheck, operat
     rows = Object.entries(fields).map(([field, { before, after }]) => {
       const missed = fieldCheck?.notApplied?.find((row) => row.field === field);
       const unchecked = !fieldCheck || fieldCheck.cannotCheck?.some((row) => row.field === field);
-      return { label: `${target ? `${target}: ` : ""}${friendlyField(field)}`, before, after, status: missed ? "bad" : unchecked ? "unchecked" : "ok", note: missed ? `The PBX still has: ${missed.now === undefined || missed.now === "" ? "(empty)" : missed.now}` : undefined };
+      return { label: `${target ? `${target}: ` : ""}${friendlyField(field)}`, before, after, status: missed ? "bad" : unchecked ? "unchecked" : "ok", note: missed ? `The PBX still has: ${missed.now === undefined || missed.now === "" ? "(empty)" : privacySafeAuditValue(field, missed.now)}` : undefined };
     });
   } else {
     rows = [{ label: `${title}${target ? ` ${target}` : ""}`, status: "unchecked", note: "The PBX accepted it. This kind of change has no read-back." }];
@@ -1323,7 +1347,7 @@ function batchReceipt({ plan, results }) {
     const unchecked = row.success && (row.verification?.available === false || row.verification?.fieldCheck?.cannotCheck?.length);
     // Secrets (voicemail PINs, passwords, keys) are never shown, here or anywhere else in the answer.
     const hidden = Object.keys(item.changes || {}).filter(isSecretSetting);
-    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : value}`).join(", ") : "created";
+    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : privacySafeAuditValue(field, value)}`).join(", ") : "created";
     return {
       label: `${item.action === "create" ? "Create" : "Update"} account ${row.target}`,
       after,

@@ -85,7 +85,9 @@ export function redactSensitive(value, depth = 0, context = {}) {
     const operationSensitive =
       /^(?:mac|macs|mac_address|mac_addresses|license_key|licensekey)$/.test(normalized) ||
       (context.operationId === "get_rest_system_license" && /^(?:key|serial|license_key)$/.test(normalized));
-    output[key] = (isSensitiveKey(key) || operationSensitive) && !hasNoSecret(item)
+    // sip_hist and web_hist hold password hashes on some pages but are on/off switches on extensions
+    const historySwitch = PASSWORD_HISTORY.test(normalized) && /^(?:true|false|on|off|yes|no|[01])$/i.test(String(item).trim());
+    output[key] = (isSensitiveKey(key) || operationSensitive) && !hasNoSecret(item) && !historySwitch
       ? "[REDACTED]"
       : redactSensitive(item, depth + 1, context);
   }
