@@ -1277,11 +1277,47 @@ const SERVICE_FLAG_LISTS = {
   invert: { title: "Logic", empty: "", choices: [{ value: "true", label: "Specify times when flag is active" }, { value: "false", label: "Specify times when flag is not active" }] },
 };
 
+// Call queue settings, from the PBX's own page (tenant/acd.htm). Some names (timeout, policy) mean
+// other things on other account types, so these are only checked on a queue.
+const L = (title, empty, pairs) => ({ title, empty, choices: pairs.map(([value, label]) => ({ value, label })) });
+const SECONDS = (list) => list.map((n) => [String(n), String(n)]);
+const QUEUE_LISTS = {
+  algorithm: L("Algorithm for selecting next agent", "", [["random", "Random"], ["skill", "Skill based"], ["idle", "Ring longest idle first"], ["list", "Use preference from the Agents setting"]]),
+  delay: L("Ring stage duration (seconds)", "Default", SECONDS([2, 5, 10, 15, 20, 30, 40, 50, 60, 90, 120, 180, 300])),
+  speed_limit: L("Number of agents added per ring stage", "Default", SECONDS([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20])),
+  stage_behavior: L("When entering the next stage", "Keep agents ringing", [["cancel", "Stop ringing agents"]]),
+  max_call_action: L("After the maximum calls is reached", "Limit the number of connected calls", [["reject", "Reject with busy"], ["play_audio", "Reject with audio message"], ["redirect", "Redirect call"]]),
+  policy: L("Call routing based on", "Queue entry time", [["same", "Try to pull out callers when their last agent becomes available"]]),
+  timeout: L("After hearing ringback for (seconds)", "Default", SECONDS([5, 10, 15, 20, 30, 40, 50, 60, 90, 120, 180, 300])),
+  hangup_policy: L("Show missed call on phones when caller hangs up", "When there is only one agent ringing", [["always", "Always"], ["never", "Never"]]),
+  reject: L("When an agent rejects the call", "Silence and mark the call as missed for the agent", [["ignore", "Ignore the event"], ["silence", "Silence the call for the agent"], ["hangup", "Disconnect call when no other agents are available"]]),
+  ignore_login: L("Use the login status for agents", "For all agents", [["add", "Only for primary agents"], ["all", "Ignore login status for all agents"]]),
+  missed_logout: L("Automatically log agent out after missing calls", "Never", [["1", "After 1 missed call"], ["2", "After 2 missed calls"], ["3", "After 3 missed calls"]]),
+  recover_time: L("Agent recovery time (seconds)", "None", SECONDS([1, 5, 10, 15, 20, 30, 60, 120, 180, 300])),
+  minstaff: L("Logged-in agents required to allow log out", "", SECONDS([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])),
+  dndring: L("Notify agents on DND", "Off", [["pool0", "Primary agents"], ["all", "All agents for this queue"]]),
+  reglogout: L("Automatic log out for agents", "Default", [["none", "None"], ["dnd", "When agent is on DND during a call attempt"], ["reg", "When agent has no device available during a call attempt"], ["retcode:486", "When a device of the agent returns a busy code"], ["retcode:4xx 5xx 6xx", "When a device of the agent returns a error code or timeout"], ["expired:60", "When a device of the agent is not registered for one minute"], ["dnd;reg;retcode:4xx 5xx 6xx;expired:60", "All of the above"]]),
+  midnight_logout: L("Log agents out at midnight", "Default", [["true", "Yes"], ["false", "No"]]),
+  ani_policy: L("Use caller-ID for agent outbound call", "Default", [["primary-logged-in", "When logged in as primary agent"], ["logged-in", "When logged in as agent"], ["primary", "For primary agents"], ["always", "For all agents"], ["never", "Don't use"]]),
+};
+
+function checkFixedLists(lists, changes) {
+  const out = { ...changes };
+  for (const [field, list] of Object.entries(lists)) {
+    if (!Object.hasOwn(out, field)) continue;
+    const wanted = out[field] === true ? "true" : out[field] === false ? "false" : out[field];
+    const picked = pickChoice(list, wanted);
+    if (picked.error) throw new Error(`${picked.error} Nothing was planned.`);
+    out[field] = picked.value;
+  }
+  return out;
+}
+
 // Rules that depend on the kind of account: hunt group ring-time defaults, service flag choices.
 // type is the account type when it is created in the same batch; otherwise the PBX is asked.
 async function applyAccountKindRules(callOperation, domain, account, changes, type = "") {
   if (!changes || typeof changes !== "object") return { changes, notes: [] };
-  const relevant = Object.keys(changes).some((k) => /^st[1-3]_ext$/.test(k) || Object.hasOwn(SERVICE_FLAG_LISTS, k));
+  const relevant = Object.keys(changes).some((k) => /^st[1-3]_ext$/.test(k) || Object.hasOwn(SERVICE_FLAG_LISTS, k) || Object.hasOwn(QUEUE_LISTS, k));
   if (!relevant) return { changes, notes: [] };
   let current = {};
   if (!type && account) {
@@ -1289,17 +1325,8 @@ async function applyAccountKindRules(callOperation, domain, account, changes, ty
   }
   const kind = accountKind(current, type);
   if (kind === "huntgroup") return huntStepDefaults(current, changes);
-  if (kind === "srvflag") {
-    const out = { ...changes };
-    for (const [field, list] of Object.entries(SERVICE_FLAG_LISTS)) {
-      if (!Object.hasOwn(out, field)) continue;
-      const wanted = out[field] === true ? "true" : out[field] === false ? "false" : out[field];
-      const picked = pickChoice(list, wanted);
-      if (picked.error) throw new Error(`${picked.error} Nothing was planned.`);
-      out[field] = picked.value;
-    }
-    return { changes: out, notes: [] };
-  }
+  if (kind === "srvflag") return { changes: checkFixedLists(SERVICE_FLAG_LISTS, changes), notes: [] };
+  if (kind === "queue") return { changes: checkFixedLists(QUEUE_LISTS, changes), notes: [] };
   return { changes, notes: [] };
 }
 

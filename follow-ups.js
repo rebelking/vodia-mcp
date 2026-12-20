@@ -57,9 +57,12 @@ const rules = [
   },
   {
     kind: "queue",
-    touches: (changes) => ["wait_time", "wait_dest", "maxcall", "max_call_action", "max_call_dest"].some((k) => Object.hasOwn(changes, k)),
+    touches: (changes) => ["wait_time", "wait_dest", "maxcall", "max_call_action", "max_call_dest", "all_agents", "algorithm", "delay"].some((k) => Object.hasOwn(changes, k)),
     ask(after) {
       const questions = [];
+      // How agents are picked and how long each ring stage lasts are the operator's call: ask, do not assume.
+      if (filled(after.all_agents) && !filled(after.algorithm)) questions.push({ field: "algorithm", question: "How should the queue pick the next agent: random, skill based, ring longest idle first (the usual choice), or the order in the agents list?" });
+      if (filled(after.all_agents) && !filled(after.delay)) questions.push({ field: "delay", question: "How many seconds should each ring stage last before the next agents are added? Choices: 2, 5, 10, 15, 20, 30, 40, 50, 60, 90, 120, 180 or 300." });
       if (filled(after.wait_time) && !filled(after.wait_dest)) questions.push({ field: "wait_dest", question: `Callers wait up to ${after.wait_time} seconds. Where should they go after that?` });
       if (filled(after.wait_dest) && !filled(after.wait_time)) questions.push({ field: "wait_time", question: `Callers go to ${after.wait_dest} after the wait limit. How many seconds should that limit be?` });
       if (filled(after.maxcall) && !filled(after.max_call_dest)) questions.push({ field: "max_call_dest", question: `The queue takes up to ${after.maxcall} waiting calls. Where should calls go when it is full?` });

@@ -68,3 +68,10 @@ test("hunt group steps without a ring time get the 20-second default, and no rin
   const asked = followUpQuestions({ current: { st1_ext: "" }, changes: { st1_ext: "101", st1_dur: "20" }, type: "hunts" });
   assert.ok(!asked.some((q) => q.field === "algo"));
 });
+
+test("queues ask how agents are picked and how long a ring stage lasts", async () => {
+  const { followUpQuestions } = await import("../follow-ups.js");
+  const qs = followUpQuestions({ current: { wait_time: "", wait_dest: "", algorithm: "", delay: "" }, changes: { all_agents: "101 102 103" } });
+  assert.deepEqual(qs.map((q) => q.field), ["algorithm", "delay"]);
+  assert.match(qs[0].question, /longest idle/);
+});
