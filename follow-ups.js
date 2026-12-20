@@ -15,12 +15,14 @@ const filled = (value) => value !== undefined && value !== null && String(value)
 // (or the type it is being created as).
 export function accountKind(current = {}, type = "") {
   const t = String(type || "").toLowerCase();
+  if (t === "srvflags" || t === "srvflag") return "srvflag";
   if (t === "hunts" || t === "huntgroup") return "huntgroup";
   if (t === "acds" || t === "queue") return "queue";
   if (t === "orbits" || t === "orbit") return "orbit";
   if (t === "attendants" || t === "attendant") return "attendant";
   if (current && typeof current === "object") {
     if (Object.hasOwn(current, "st1_ext")) return "huntgroup";
+    if (Object.hasOwn(current, "ctrlflag") && Object.hasOwn(current, "holiday")) return "srvflag";
     if (Object.hasOwn(current, "wait_time") || Object.hasOwn(current, "wait_dest")) return "queue";
     if (Object.hasOwn(current, "input_0") || Object.hasOwn(current, "code_0")) return "attendant";
   }
@@ -40,9 +42,7 @@ const rules = [
           questions.push({ field: `st${n}_dur`, question: `Step ${n} rings ${after[`st${n}_ext`]}. How many seconds should it ring before moving on?` });
         }
       }
-      if (!filled(after.algo) && Object.keys(changes).some((k) => /^st[1-4]_ext$/.test(k))) {
-        questions.push({ field: "algo", question: "Should the extensions in each step ring all at once, or one by one?" });
-      }
+      // No ring-order question: every extension in a step rings together, step after step.
       const lastStep = [1, 2, 3].filter((n) => filled(after[`st${n}_ext`])).pop() || 0;
       for (const n of [2, 3]) {
         if (n > lastStep && !filled(after[`st${n}_ext`]) && filled(after[`st${n - 1}_ext`])) {
@@ -57,9 +57,12 @@ const rules = [
   },
   {
     kind: "queue",
-    touches: (changes) => ["wait_time", "wait_dest", "maxcall", "max_call_action", "max_call_dest"].some((k) => Object.hasOwn(changes, k)),
+    touches: (changes) => ["wait_time", "wait_dest", "maxcall", "max_call_action", "max_call_dest", "all_agents", "algorithm", "delay"].some((k) => Object.hasOwn(changes, k)),
     ask(after) {
       const questions = [];
+      // How agents are picked and how long each ring stage lasts are the operator's call: ask, do not assume.
+      if (filled(after.all_agents) && !filled(after.algorithm)) questions.push({ field: "algorithm", question: "How should the queue pick the next agent: random, skill based, ring longest idle first (the usual choice), or the order in the agents list?" });
+      if (filled(after.all_agents) && !filled(after.delay)) questions.push({ field: "delay", question: "How many seconds should each ring stage last before the next agents are added? Choices: 2, 5, 10, 15, 20, 30, 40, 50, 60, 90, 120, 180 or 300." });
       if (filled(after.wait_time) && !filled(after.wait_dest)) questions.push({ field: "wait_dest", question: `Callers wait up to ${after.wait_time} seconds. Where should they go after that?` });
       if (filled(after.wait_dest) && !filled(after.wait_time)) questions.push({ field: "wait_time", question: `Callers go to ${after.wait_dest} after the wait limit. How many seconds should that limit be?` });
       if (filled(after.maxcall) && !filled(after.max_call_dest)) questions.push({ field: "max_call_dest", question: `The queue takes up to ${after.maxcall} waiting calls. Where should calls go when it is full?` });
@@ -113,4 +116,19 @@ export function followUpText(questions, account) {
   if (!questions?.length) return "";
   const who = account ? ` for ${account}` : "";
   return ` STILL OPEN${who} — the change is fine as planned, but once it is applied ask the administrator, in plain words, unless they already said: ${questions.map((q) => q.question).join(" ")}`;
+}
+
+// A hunt group step with extensions and no ring time gets 20 seconds, the default Hamlet asked for.
+// The administrator can still give any other time.
+export const HUNT_STEP_DEFAULT_SECONDS = "20";
+export function huntStepDefaults(current = {}, changes = {}) {
+  const out = { ...changes }, notes = [];
+  for (const n of [1, 2, 3]) {
+    const ext = `st${n}_ext`, dur = `st${n}_dur`;
+    if (filled(out[ext]) && !filled(out[dur]) && !filled(current?.[dur])) {
+      out[dur] = HUNT_STEP_DEFAULT_SECONDS;
+      notes.push(`Step ${n} rings for ${HUNT_STEP_DEFAULT_SECONDS} seconds (the default, since no time was given).`);
+    }
+  }
+  return { changes: out, notes };
 }

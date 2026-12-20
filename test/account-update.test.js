@@ -224,14 +224,15 @@ test("accounts that have one name get it in the right field, and extensions keep
   assert.equal(person.data.followUps, undefined);
 });
 
-test("hunt group extensions with no ring time are planned, with the questions still open", async () => {
+test("hunt group extensions with no ring time get the 20-second default, with the next steps still open", async () => {
   // Hunt group steps are sensitive settings, so that switch has to be on first.
   assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);
   const single = await call("plan_update_account", { domain: "one.example.com", account: "7100", changes: { st1_ext: "101 102 103" }, reason: "add members" });
   assert.equal(single.bad, false, single.text);
-  assert.deepEqual(single.data.request.body, { st1_ext: "101 102 103" });
-  assert.ok(single.data.followUps.some((q) => q.field === "st1_dur"));
-  assert.match(single.text, /STILL OPEN.*How many seconds/);
+  assert.deepEqual(single.data.request.body, { st1_ext: "101 102 103", st1_dur: "20" });
+  assert.match(single.text, /Step 1 rings for 20 seconds/);
+  assert.ok(!single.data.followUps.some((q) => q.field === "st1_dur"));
+  assert.ok(single.data.followUps.some((q) => q.field === "st4_ext"));
   const batch = await call("plan_account_batch", { domain: "one.example.com", reason: "add members", operations: [{ action: "update", account: "7100", changes: { st1_ext: "101", st1_dur: "30" } }] });
   assert.equal(batch.bad, false, batch.text);
   const open = batch.data.followUps[0];

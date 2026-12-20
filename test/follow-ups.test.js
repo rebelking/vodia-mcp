@@ -16,7 +16,7 @@ test("the kind of account comes from its settings or its type", () => {
 
 test("hunt group extensions with no ring time ask for it, then the next steps and a final stage", () => {
   const qs = followUpQuestions({ current: HUNT, changes: { st1_ext: "101 102 103" } });
-  assert.deepEqual(fields(qs), ["st1_dur", "algo", "st2_ext", "st4_ext"]);
+  assert.deepEqual(fields(qs), ["st1_dur", "st2_ext", "st4_ext"]);
   assert.match(qs[0].question, /101 102 103.*How many seconds/);
 });
 
@@ -41,7 +41,7 @@ test("a hunt group change that does not touch the steps asks nothing", () => {
 
 test("a new hunt group made in the same batch is covered by its type", () => {
   const qs = followUpQuestions({ current: {}, changes: { st1_ext: "101" }, type: "hunts" });
-  assert.deepEqual(fields(qs), ["st1_dur", "algo", "st2_ext", "st4_ext"]);
+  assert.deepEqual(fields(qs), ["st1_dur", "st2_ext", "st4_ext"]);
 });
 
 test("queues ask for the missing half of the wait limit and the full-queue destination", () => {
