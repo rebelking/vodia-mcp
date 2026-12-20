@@ -102,3 +102,16 @@ test("a mail to one person goes only to that person, and says false when mail is
   assert.equal(await second.mail.sendTo("not an address", "Reset", "x"), false);
   smtp.close();
 });
+
+test("a change waiting for approval is emailed right away with a button to the approval page", async () => {
+  const smtp = await fakeSmtp(), { mail } = make();
+  mail.save(settings(smtp.port), "u");
+  mail.notify("change_approval_requested", { actor: "Claude", request_id: "EUA693tnuw_Dl3", title: "Create auto attendant 700", where: "grandmaple.example" });
+  mail.notify("change_approval_requested", { actor: "Claude", request_id: "bad id with spaces", title: "x" });
+  await new Promise((wait) => setTimeout(wait, 400));
+  assert.equal(smtp.mails.length, 1);
+  assert.match(smtp.mails[0], /Approve: Create auto attendant 700/);
+  assert.match(smtp.mails[0], /https:\/\/x\.example\/approve#EUA693tnuw_Dl3/);
+  assert.match(smtp.mails[0], /Open the approval page/);
+  smtp.close();
+});

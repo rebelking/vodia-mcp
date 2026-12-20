@@ -12,13 +12,14 @@ export const ALERTS = {
   summary: "Once a day, a summary of the changes that were made (only on days with changes)",
   timer: "A timer runs out",
   danger: "A dangerous switch is turned on or its asking is stopped",
+  approval: "A change is waiting for my approval (with a button to the approval page)",
 };
 const SECURITY = ["starttls", "ssl", "none"];
 const MAX_PER_HOUR = 10;
 const KEEP = 500;
 const EMAIL = /^[^\s@,;<>"'()]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$/;
 const HOST = /^[A-Za-z0-9]([A-Za-z0-9.-]{0,253}[A-Za-z0-9])?$/;
-const FOOT = "You are getting this because email alerts are turned on on the Vodia MCP setup page. This email never contains approval links, passwords or codes.";
+const FOOT = "You are getting this because email alerts are turned on on the Vodia MCP setup page. This email never contains passwords or codes. Approval links only open the approval page: you still sign in there to approve.";
 const plain = (value, max) => String(value ?? "").replace(/[\r\n\0]/g, " ").trim().slice(0, max);
 
 export class EmailProblem extends Error { constructor(message) { super(message); this.status = 422; } }
@@ -43,7 +44,7 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
     return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
   };
   const row = () => { try { return JSON.parse(db.prepare("SELECT value FROM mcp_settings WHERE name='email'").get()?.value || "null"); } catch { return null; } };
-  const empty = { host: "", port: 587, security: "starttls", user: "", fromEmail: "", fromName: "Vodia MCP", to: [], alerts: { summary: true, timer: false, danger: true }, summaryHour: 18, pw: "" };
+  const empty = { host: "", port: 587, security: "starttls", user: "", fromEmail: "", fromName: "Vodia MCP", to: [], alerts: { summary: true, timer: false, danger: true, approval: true }, summaryHour: 18, pw: "" };
   const load = () => ({ ...empty, ...(row() || {}), alerts: { ...empty.alerts, ...((row() || {}).alerts || {}) } });
   const ready = (config) => Boolean(config.host && config.fromEmail && config.to.length);
 
@@ -123,6 +124,12 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
       case "go_ahead_timer_ended": return { kind: "timer", card: { tone: "warn", heading: "Go ahead timer ran out", lead: "AI apps give you an approval link again before they change anything.", rows: [["Setting", "Ask me first"]] }, subject: "Timer ran out: AI apps ask first again", text: "The Go ahead timer ran out. AI apps give you an approval link again before they change anything." };
       case "permission_turned_on": return { kind: "danger", card: { tone: "danger", heading: "Dangerous switch turned on", lead: "AI apps may now make this kind of change. Turn it off on the setup page if this was not you.", rows: [["Switch", plain(details.permission, 40)], ["Turned on by", who(details.actor)], ["Until", details.until ? String(details.until) : "Until you turn it off"]] }, subject: `Switch turned on: ${plain(details.permission, 40)}`, text: `${who(details.actor)} turned on the "${plain(details.permission, 40)}" switch${details.until ? ` until ${details.until}` : ""}. AI apps may now make those changes${details.until ? " until then" : ""}.` };
       case "approval_not_asked_on": return { kind: "danger", card: { tone: "danger", heading: "Approval links stopped", lead: "AI apps now make these changes right away and leave a receipt. Asking comes back when the timer ends or when you turn it back on.", rows: [["Switch", plain(details.permission, 40)], ["Stopped by", who(details.actor)]] }, subject: `Asking stopped: ${plain(details.permission, 40)}`, text: `${who(details.actor)} stopped the approval link for "${plain(details.permission, 40)}" changes. AI apps now make them right away, with a receipt. Asking comes back when the timer ends or when it is turned back on.` };
+      // The person may be on a voice call or away from the AI app, where a link in the chat is easy to miss.
+      case "change_approval_requested": {
+        const link = publicBase && /^[\w-]{6,80}$/.test(String(details.request_id || "")) ? `${publicBase}/approve#${details.request_id}` : "";
+        if (!link) return null;
+        return { kind: "approval", card: { tone: "warn", heading: "Waiting for your approval", lead: "An AI app asked for this change. Nothing happens until you approve it on the approval page.", rows: [["Change", title || "a Vodia change"], ...(details.where ? [["Where", plain(details.where, 120)]] : []), ["Asked by", plain(details.actor, 80) || "an AI app"]], button: { label: "Open the approval page", url: link } }, subject: `Approve: ${title || "a Vodia change"}${where}`, text: `An AI app asked for this change. Nothing happens until you approve it.\n\nChange: ${title || "(no title)"}${where}\nApprove or say no here: ${link}` };
+      }
       default: return null;
     }
   }

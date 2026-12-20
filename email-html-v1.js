@@ -8,7 +8,7 @@ export const TONES = {
   danger: { band: "#c62828", soft: "#fdeaea", icon: "&#9888;" },
 };
 // tone, heading, lead, rows [[label, value]], list [{time, text, bad}], footer
-export function renderEmail({ tone = "info", heading, lead, rows = [], list = [], footer = "" }) {
+export function renderEmail({ tone = "info", heading, lead, rows = [], list = [], footer = "", button = null }) {
   const t = TONES[tone] || TONES.info;
   const rowHtml = rows.map(([label, value]) => `<tr><td style="padding:8px 0;color:#5f6b7a;font-size:14px;width:120px;vertical-align:top">${esc(label)}</td><td style="padding:8px 0;color:#1b2430;font-size:14px;font-weight:600">${esc(value)}</td></tr>`).join("");
   const listHtml = list.map((item) => `<tr><td style="padding:10px 0;border-top:1px solid #e6e9ee;font-size:13px;color:#5f6b7a;width:56px;vertical-align:top">${esc(item.time)}</td><td style="padding:10px 0;border-top:1px solid #e6e9ee;font-size:14px;color:${item.bad ? "#c62828" : "#1b2430"}">${item.bad ? "&#10007; " : "&#10003; "}${esc(item.text)}</td></tr>`).join("");
@@ -22,6 +22,7 @@ export function renderEmail({ tone = "info", heading, lead, rows = [], list = []
 <td style="padding-left:14px"><div style="font-size:12px;letter-spacing:1px;color:#5f6b7a;text-transform:uppercase">Vodia MCP</div><div style="font-size:20px;font-weight:700;color:#1b2430">${esc(heading)}</div></td></tr></table>
 ${lead ? `<p style="margin:18px 0 6px;font-size:15px;line-height:1.5;color:#2d3846">${esc(lead)}</p>` : ""}</td></tr>
 ${rowHtml ? `<tr><td style="padding:4px 28px 8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rowHtml}</table></td></tr>` : ""}
+${button && /^https:\/\//.test(button.url) ? `<tr><td style="padding:8px 28px 20px"><a href="${esc(button.url)}" style="display:inline-block;background:#d71920;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 22px;border-radius:10px">${esc(button.label)}</a><div style="margin-top:10px;font-size:12px;color:#7a8696;word-break:break-all">${esc(button.url)}</div></td></tr>` : ""}
 ${listHtml ? `<tr><td style="padding:4px 28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${listHtml}</table></td></tr>` : ""}
 <tr><td style="padding:16px 28px 24px;background:#fafbfc;border-top:1px solid #e6e9ee;font-size:12px;line-height:1.5;color:#7a8696">${esc(footer)}</td></tr>
 </table></td></tr></table></body></html>`;
