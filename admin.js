@@ -211,13 +211,23 @@ const PREDEFINED_TRUNK_TEMPLATES = new Map([
     },
   }],
 ]);
-const PRIVATE_AUDIT_FIELD = /(?:email|e_?mail|phone|mobile|cell|ani|did|mac|hash|digest|password|secret|token|authorization|cookie|session|pin|serial|private.?key|api.?key|credential)/i;
-const PRIVATE_AUDIT_VALUE = /(?:^[0-9A-F]{12}$|^[0-9A-F]{16,}$|^\+?\d{7,15}$|^[^\s@]+@[^\s@]+\.[^\s@]+$)/i;
+// Always hidden: secrets. Hidden only when they hold a phone number, address or MAC: personal fields.
+// An on/off value ("true", "false") or a short extension number is never personal, so it is shown.
+const SECRET_AUDIT_FIELD = /(?:hash|digest|password|passwd|secret|token|authorization|cookie|session|(?:^|_)pin(?:$|_)|serial|private.?key|api.?key|credential|^(?:sip|web)_hist$)/i;
+const PRIVATE_AUDIT_FIELD = /(?:email|e_?mail|phone|mobile|(?:^|_)cell(?:$|_)|(?:^|_)[efs]?ani(?:$|_)|(?:^|_)did(?:$|_)|(?:^|_)mac(?:$|_)|teams_number|fax|xmpp)/i;
+const PRIVATE_AUDIT_TOKEN = /^(?:[0-9A-F]{12}|[0-9A-F]{16,}|\+?\d{7,15}|[^\s@]+@[^\s@]+\.[^\s@]+)$/i;
+const ON_OFF_TEXT = /^(?:true|false|yes|no|on|off)$/i;
+const holdsPrivateValue = (text) => text.split(/[\s,;]+/).some((token) => PRIVATE_AUDIT_TOKEN.test(token));
 
-function privacySafeAuditValue(field, value, depth = 0) {
-  if (PRIVATE_AUDIT_FIELD.test(field)) return "[REDACTED]";
+export function privacySafeAuditValue(field, value, depth = 0) {
+  if (SECRET_AUDIT_FIELD.test(field)) return value === "" || value == null || value === false ? value : "[REDACTED]";
   if (value == null || typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return PRIVATE_AUDIT_VALUE.test(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text || ON_OFF_TEXT.test(text)) return value;
+    if (holdsPrivateValue(text)) return "[REDACTED]";
+    return PRIVATE_AUDIT_FIELD.test(field) && /\d{7,}/.test(text) ? "[REDACTED]" : value.slice(0, 256);
+  }
   if (depth >= 4) return "[REDACTED-COMPLEX]";
   if (Array.isArray(value)) return value.slice(0, 25).map((item) => privacySafeAuditValue(field, item, depth + 1));
   if (typeof value === "object") {
@@ -686,13 +696,17 @@ function accountChangeRisk(changes) {
 // After a write, check each field that was sent against the read-back, so a field the PBX
 // quietly ignored is reported instead of passing as success.
 const SECRET_FIELD = /pass|secret|pin$|token|key|hash/i;
-function comparable(value) {
+export function comparable(value) {
   if (value === true) return "true";
   if (value === false || value === null || value === undefined) return "";
   if (Array.isArray(value)) return JSON.stringify(value.map((v) => String(v)));
   if (typeof value === "object") return JSON.stringify(value);
   const text = String(value).trim();
-  return text === "false" ? "" : text;
+  if (text === "false") return "";
+  // A clock time the PBX stores without the leading zero (07:00 comes back as 7:00).
+  const clock = /^0?(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+  if (clock) return `${Number(clock[1])}:${clock[2]}${clock[3] ? `:${clock[3]}` : ""}`;
+  return text;
 }
 function compareWrite(sent, readBack) {
   const row = Array.isArray(readBack) ? readBack[0] : readBack;
@@ -1162,12 +1176,13 @@ function checkDeclaredValues(operationId, body) {
 
 // Accepts the value, or the name as shown on the PBX page (any case), or a part of the name that
 // matches only one choice. Anything else is refused with the real choices.
-function pickChoice(list, wanted) {
+export function pickChoice(list, wanted) {
   const text = String(wanted ?? "").trim(), low = text.toLowerCase();
   if (!text || ["none", "default", list.empty.toLowerCase()].includes(low)) return { value: "" };
   const exact = list.choices.find((row) => row.value.toLowerCase() === low) || list.choices.find((row) => row.label.toLowerCase() === low);
   if (exact) return { value: exact.value };
-  const partial = list.choices.filter((row) => row.label.toLowerCase().includes(low));
+  // Two or three letters ("es") must start a word, so they do not match inside "Chinese" or "Japanese".
+  const partial = list.choices.filter((row) => low.length <= 3 ? row.label.toLowerCase().split(/[^a-z0-9]+/).some((word) => word.startsWith(low)) : row.label.toLowerCase().includes(low));
   if (partial.length === 1) return { value: partial[0].value };
   const shown = (rows) => rows.map((row) => `${row.label || row.value} (${row.value})`).join(", ");
   if (partial.length > 1) return { error: `"${text}" matches more than one ${list.title.toLowerCase()}: ${shown(partial.slice(0, 15))}. Say which one.` };
@@ -1323,7 +1338,7 @@ function batchReceipt({ plan, results }) {
     const unchecked = row.success && (row.verification?.available === false || row.verification?.fieldCheck?.cannotCheck?.length);
     // Secrets (voicemail PINs, passwords, keys) are never shown, here or anywhere else in the answer.
     const hidden = Object.keys(item.changes || {}).filter(isSecretSetting);
-    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : value}`).join(", ") : "created";
+    const after = item.action === "update" ? Object.entries(item.changes || {}).map(([field, value]) => `${friendlyField(field)} = ${isSecretSetting(field) ? "(set, hidden)" : value === "" ? "(empty)" : privacySafeAuditValue(field, value)}`).join(", ") : "created";
     return {
       label: `${item.action === "create" ? "Create" : "Update"} account ${row.target}`,
       after,
