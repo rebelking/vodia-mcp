@@ -1,3 +1,9 @@
+## December 21, 2026 — Phone diagnosis (test branch)
+
+- New `diagnose_phone_problem` with a card: "Where is the problem?" For one-way audio, bad audio, dropped calls or a phone losing registration, it reads the extension's registration, its registration history, its recent calls with their RTCP-XR quality, and a packet capture when one exists. It then points at the phone, the customer's network, the internet, the Vodia PBX or the carrier, with each finding's proof line and the fix.
+- It recognizes: a phone behind NAT and SIP ALG on UDP 5060; registration drops, how long they lasted, public IP changes and drops at the same time every day (a scheduled restart); calls that end at about 32 seconds (lost ACK); bad audio on the phone side only versus the trunk side only; a private audio address in the SDP (one-way audio); a 200 OK never acknowledged; who sent the BYE and why.
+- When the evidence is thin, the card says what would settle it, and "Capture the next call" turns on packet capture for the extension through the normal approval.
+
 ## December 21, 2026 — Voice agent builder (test branch)
 
 - New builder card for AI voice agents (`show_voice_agent_builder`). It opens with Vodia's own voice agent templates in the same groups as the PBX, then a starting point by kind of business (hotel, restaurant, medical or dental office, auto repair, law office, salon, general office). You edit the greeting, instructions, voice and model, pick transfer destinations from the tenant's real extensions, and set a fallback, details to collect and an optional webhook. Create agent makes the voice agent account if it is new, then its script, each through the normal approval.
