@@ -430,7 +430,7 @@ function setupPage(state, link) {
     ["changes", "Changes and approvals", () => [workFreely(state, refresh), changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
     ["history", "History", () => [historyCard()]],
     ["email", "Email alerts", () => [emailCard()]],
-    ["watch", "Watch list", () => [watchListCard()]],
+    ["watch", "Watch list", () => [outagesCard(), watchListCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
@@ -610,6 +610,7 @@ function updatesCard() {
 }
 // Line icons for the left menu. Fixed strings written here, never page data.
 const ICONS = {
+  watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   pbx: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h3"/><circle cx="16" cy="16" r="1.2"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
   changes: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
@@ -798,6 +799,27 @@ function emailCard() {
       !cfg.ready && h("p", { className: "muted small" }, "Save the mail server, the From address and at least one recipient to turn alerts on, then send a test."));
   }
   return card;
+}
+// What happened: a summary of the phones and trunks that went down, then one line for each.
+function outagesCard() {
+  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
+  const range = h("select", { "aria-label": "How far back" }, ...[[1, "Last 24 hours"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
+  const show = h("select", { "aria-label": "Show" }, ...[["", "Everything"], ["phone", "Phones"], ["trunk", "Trunks"], ["quality", "Call quality"]].map(([id, name]) => h("option", { value: id }, name)));
+  const KIND = { phone: "Phone", phones: "Phones", trunk: "Trunk", quality: "Call quality" };
+  const long = (m) => m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${Math.floor(m / 1440)} d${Math.floor((m % 1440) / 60) ? ` ${Math.floor((m % 1440) / 60)} h` : ""}`;
+  const result = (item) => item.how === "open" ? h("b", {}, `Still down, ${long(item.minutes)} so far`) : item.how === "joined" ? "Then part of a bigger outage" : item.how === "unknown" ? "Not seen: this server restarted" : `${whenText(Date.parse(item.end))}, after ${long(item.minutes)}`;
+  let data = null;
+  const draw = () => {
+    const rows = data.items.filter((item) => !show.value || item.kind === show.value || (show.value === "phone" && item.kind === "phones"));
+    list.replaceChildren(note(data.counts.openNow ? "bad" : "good", data.summary),
+      rows.length ? h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["What", "Went down", "Came back"].map((name) => h("th", { scope: "col" }, name)))),
+        h("tbody", {}, rows.slice(0, 200).map((item) => h("tr", {}, h("td", {}, h("div", {}, h("b", {}, KIND[item.kind] || "Trouble"), " ", item.name), h("div", { className: "muted small" }, item.domain, item.kind !== "phone" && item.detail ? ` \u00b7 ${item.detail}` : "")), h("td", {}, whenText(Date.parse(item.start))), h("td", {}, result(item))))))) : h("p", { className: "muted" }, "Nothing to list here."),
+      ...(rows.length > 200 ? [h("p", { className: "muted small" }, "Showing the newest 200.")] : []));
+  };
+  const load = async () => { try { data = await api(`/outages?days=${range.value}`); draw(); } catch (error) { list.replaceChildren(note("bad", error.message)); } };
+  range.addEventListener("change", load); show.addEventListener("change", () => data && draw());
+  load();
+  return section("\u21ba", "", "What happened", "Phones that lost their registration, trunks that went down and call quality problems, newest first.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range), h("div", {}, show)), list));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.
 function watchListCard() {

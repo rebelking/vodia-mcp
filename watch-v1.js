@@ -133,6 +133,11 @@ export function settle(open, found, now = new Date()) {
   for (const [id, issue] of [...open]) {
     if (ids.has(id)) continue;
     open.delete(id);
+    // A phone that is now counted in a "many phones" outage did not come back: no all-clear for it.
+    if (issue.kind === "phone" && ids.has(`phones:${issue.domain}`)) {
+      raised.push({ type: "joined", at: now.toISOString(), ...issue, detail: "It is now part of a bigger outage on this tenant." });
+      continue;
+    }
     const minutes = Math.max(1, Math.round((now - new Date(issue.since)) / 60000));
     const detail = `Back to normal after about ${minutes} minute${minutes === 1 ? "" : "s"}. While it was down: ${issue.detail}`;
     raised.push({ type: "recovered", at: now.toISOString(), ...issue, detail, title: issue.title.replace(/ is down$/, " is back").replace(/^Phone lost registration: /, "Phone registered again: ").replace(/ phones lost registration$/, " phones: registrations are back").replace(/^Poor call quality on /, "Call quality is good again on ") });
@@ -152,8 +157,8 @@ export function troubleNow() {
 }
 
 // Starts the watch. readPbx(operationId, { pathParams }) returns the PBX answer (data). onEvent gets each
-// trouble/recovered event. domains() returns the tenant names to watch.
-export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, rules, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS }) {
+// trouble/recovered event; onRecord gets those and "joined" ones, for the outage history. domains() returns the tenant names to watch.
+export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () => {}, rules, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS }) {
   if (state.started || process.env.VODIA_WATCH === "off") return { stop() {}, checkNow: async () => troubleNow() };
   state.started = true;
   const memory = new Map(), qualityMemory = new Map();
@@ -197,6 +202,8 @@ export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, rul
       }
       for (const event of settle(state.open, found)) {
         record(event);
+        try { onRecord?.(event); } catch {}
+        if (event.type === "joined") continue;
         audit(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", { domain: event.domain, title: event.title });
         try { onEvent?.(event); } catch {}
       }

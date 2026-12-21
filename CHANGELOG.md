@@ -1,3 +1,10 @@
+## December 21, 2026 — What happened: outage history (test branch watch-list)
+
+- The Watch list page now starts with **What happened**: a summary of the phones that lost registration, trunks that went down and call quality problems, with when each went down, when it came back and how long it took. Pick the last 24 hours, 7, 30 or 90 days, and phones, trunks or call quality.
+- The history is saved on the server for 90 days, so a restart or an update no longer clears it. Alerts already in the audit log are added the first time.
+- New read-only AI tool `get_outage_history`: ask "what went down today?" or "which phones dropped this week?". `get_pbx_trouble` and its card now also sum up the last 24 hours.
+- Fixed: when a third phone dropped, the first two got a false "registered again" alert. They now count as part of the bigger outage.
+
 ## December 21, 2026 — Watch alerts on the phone app (test branch watch-list)
 
 - PBX watch alerts (a phone or trunk down, bad call quality, and the all-clear) now go to the Vodia MCP phone app as notifications. Email is off for them unless you choose it.

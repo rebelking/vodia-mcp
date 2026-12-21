@@ -9,6 +9,7 @@ import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { startPbxWatch } from "./watch-v1.js";
 import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
+import { createOutageLog } from "./outage-log-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
@@ -74,11 +75,14 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
   // The watch list says which phones raise an alert and how long they may be gone first.
   const watchList = createWatchList({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "watch-list.json"), audit });
+  // What went down, for how long, and what is still down: shown on the Watch list page and to the AI app.
+  const outages = createOutageLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "outages.json"), auditFile: process.env.VODIA_AUDIT_LOG, audit });
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
     readPbx: async (operation, params) => (await callOperation(operation, params)).data,
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
+    onRecord: (event) => outages.add(event),
     // Where the alert goes is the administrator's choice on the Watch list page: the phone app by default.
     onEvent: (event) => {
       const sendTo = watchList.get().sendTo || "phone";
@@ -438,6 +442,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Watch list: which phones raise an alert and how long they may be gone. Saving can switch alerts off for a
   // phone, so it needs proof, like the email settings. AI apps can only read it.
   route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
+  route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
   route("post", "/watch-list", "admin", (req, _res, who) => {
     extra.prove(req, who, "watch-list-save");
     try { return { ok: true, watchList: watchList.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof WatchListProblem ? new Problem(422, error.message) : error; }

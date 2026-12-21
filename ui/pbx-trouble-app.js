@@ -24,6 +24,7 @@ function render(t) {
   $("icon").textContent = open.length ? "!" : "\u2713";
   $("headline").textContent = open.length ? `${open.length} problem${open.length === 1 ? "" : "s"} on the PBX` : t.watching ? "No trouble found" : "The trouble watch is not running";
   $("sub").textContent = t.lastCheck ? `Last check ${when(t.lastCheck)}` : "No check has run yet";
+  if (t.lastDay?.summary) $("sub").textContent += ` \u00b7 ${t.lastDay.summary}`;
   const recentBack = (t.recent || []).filter((e) => e.type === "recovered").slice(0, 3);
   const rows = [
     ...open.map((issue) => el("div", { className: "row badrow" },
@@ -34,6 +35,7 @@ function render(t) {
     ...recentBack.map((e) => el("div", { className: "row" },
       el("div", { className: "label" }, e.title),
       el("span", { className: "chip ok" }, "\u2713 Back"),
+      el("div", { className: "what" }, String(e.detail || "").split(". ")[0]),
       el("div", { className: "when" }, `${e.domain} \u00b7 ${when(e.at)}`))),
   ];
   $("rows").hidden = rows.length === 0;

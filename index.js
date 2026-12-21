@@ -65,6 +65,7 @@ import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
 import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
+import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
 
@@ -6314,12 +6315,35 @@ server.registerTool(
     scopedAudit("get_pbx_trouble", { domain });
     const t = troubleNow();
     const pick = (list) => domain ? list.filter((item) => item.domain === domain) : list;
-    const trouble = { ...t, open: pick(t.open), recent: pick(t.recent) };
+    const day = outageHistory({ days: 1, domain });
+    const trouble = { ...t, open: pick(t.open), recent: pick(t.recent), lastDay: { summary: day.summary, counts: day.counts } };
     for (const issue of trouble.open) toldTrouble.add(`${issue.id}@${issue.since}`);
     const line = !t.watching ? "The trouble watch is not running on this server (it starts with the setup page; VODIA_WATCH=off turns it off)."
       : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}`).join("; ")}.`
       : `No trouble found. Last check ${t.lastCheck || "not run yet"}.`;
-    return { ...success({ trouble }, {}, line), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
+    return { ...success({ trouble }, {}, `${line} ${day.summary} For the full list or more days, use get_outage_history.`), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
+  }
+);
+
+// The history behind the alerts: one line per outage. Read-only.
+server.registerTool(
+  "get_outage_history",
+  {
+    title: "Show outage history",
+    description: "Sum up what went down on the PBX and for how long: phones that lost their registration, SIP trunks that went down and call quality problems, with start, end, length, and what is still down. Kept for 90 days, also across restarts. Use it when the administrator asks what happened today, overnight or this week, which phones or trunks dropped, how often, or for how long. Read-only. Show the result as the summary and a short table. For what is wrong right now use get_pbx_trouble.",
+    inputSchema: {
+      days: z.number().int().min(1).max(90).default(1).describe("How many days back: 1 = the last 24 hours"),
+      domain: z.string().min(1).optional().describe("Only this tenant"),
+    },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  async ({ days = 1, domain }) => {
+    scopedAudit("get_outage_history", { days, domain });
+    const history = outageHistory({ days, domain }), shown = history.items.slice(0, 100);
+    const how = (item) => ({ open: `still down, ${minutesText(item.minutes)} so far`, back: `back after ${minutesText(item.minutes || 1)} (${item.end})`, joined: "then part of a bigger outage", unknown: "end not seen: the MCP server restarted" })[item.how];
+    const lines = shown.map((item) => `- ${item.kind}: ${item.name} on ${item.domain}, from ${item.start}, ${how(item)}`);
+    return success({ outages: { ...history, items: shown, total: history.items.length } }, {}, [history.summary, ...lines].join("\n"));
   }
 );
 
