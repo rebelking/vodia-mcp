@@ -1,3 +1,10 @@
+## December 21, 2026 — Voice agent builder (test branch)
+
+- New builder card for AI voice agents (`show_voice_agent_builder`). It opens with Vodia's own voice agent templates in the same groups as the PBX, then a starting point by kind of business (hotel, restaurant, medical or dental office, auto repair, law office, salon, general office). You edit the greeting, instructions, voice and model, pick transfer destinations from the tenant's real extensions, and set a fallback, details to collect and an optional webhook. Create agent makes the voice agent account if it is new, then its script, each through the normal approval.
+- `plan_voice_agent` writes the agent's ivrnode.js from Vodia's AI Assistant template (OpenAI Realtime over SIP). The settings sit in one block at the top of the script, so `get_voice_agent` and the card can open an agent again and edit it. Older scripts made from Vodia's template are read as well as possible.
+- AI keys never pass through the chat. Save the OpenAI key on the setup page under AI voice agents, or reuse the key already in another voice agent's script. The key goes into the script only when the approved change is sent to the PBX, and the approval page, the result and later reads show it hidden.
+- The approval page shows a voice agent change as the choices made (greeting, instructions, transfers, fallback, key source) instead of the raw script.
+- Only the AI Voice Agent template on OpenAI can be built so far. Gemini, Grok and the routing and verification templates are listed as coming next.
 ## December 21, 2026 — OpenAI trunk (test branch)
 
 - OpenAI is now a third ready-made trunk, next to Microsoft Teams and Amazon Chime. `plan_create_predefined_trunk` with provider OpenAI asks only for the OpenAI project ID and builds the same gateway trunk to sip.api.openai.com over TLS that a working OpenAI trunk uses. It has no password: OpenAI reaches the PBX with a webhook to https://<tenant>/openai.

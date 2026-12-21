@@ -1,0 +1,155 @@
+// Voice agents: the builder card's data, the script it writes, and the AI key filled in only on the way to the PBX.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { proof, signInWithCode } from "./second-factor-helper.js";
+import { buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER, normalizeAgentConfig } from "../voice-agents-v1.js";
+
+const dir = mkdtempSync(join(tmpdir(), "vodia-agent-")), port = 38100 + (process.pid % 800), base = `http://127.0.0.1:${port}`;
+const PASSWORD = "a long password";
+const OLD_KEY = "sk-proj-" + "OldKey1234567890abcdef".repeat(2), NEW_KEY = "sk-proj-" + "NewKey0987654321fedcba".repeat(2);
+const users = [
+  { usertype: "extensions", name: "100", alias: ["100"], displayname: "Front Desk" },
+  { usertype: "extensions", name: "140", alias: ["140"], displayname: "Room Service" },
+  { usertype: "hunts", name: "500", alias: ["500"], displayname: "Front Desk Group" },
+  { usertype: "ivrnodes", name: "501", alias: ["501"], displayname: "Jarvis" },
+];
+const scripts = { "501": { content: `'use strict'\nvar secret = "${OLD_KEY}"\ncall.dial('openai')\n` } };
+const posted = [];
+const pbx = createServer((req, res) => {
+  const parts = []; req.on("data", (part) => parts.push(part)); req.on("end", () => {
+    const at = new URL(req.url, "http://pbx"), path = decodeURIComponent(at.pathname);
+    res.setHeader("content-type", "application/json");
+    if (path === "/rest/domain/one.example.com/users") return res.end(JSON.stringify(users));
+    const script = /^\/rest\/ivrnode\/(\d+)@one\.example\.com\/webtempl$/.exec(path);
+    if (script && req.method === "POST") { const body = JSON.parse(Buffer.concat(parts).toString()); posted.push({ agent: script[1], name: at.searchParams.get("name"), body }); scripts[script[1]] = { content: body.content }; return res.end("{}"); }
+    if (script) { if (!scripts[script[1]]) { res.statusCode = 404; return res.end("{}"); } return res.end(JSON.stringify(scripts[script[1]])); }
+    if (/^\/rest\/ivrnode\/\d+@one\.example\.com\/settings$/.test(path)) return res.end(JSON.stringify({ language: "en", timeout: "30" }));
+    res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
+  });
+});
+let env, server, admin, cookie, csrf;
+const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+const web = async (path, body) => { const reply = await fetch(base + "/setup-api" + path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, cookie: cookie || "", "x-setup-csrf": csrf || "" }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: reply.status, cookie: reply.headers.get("set-cookie"), ...(await reply.json()) }; };
+async function rpc(token, method, params) {
+  const reply = await fetch(base + "/mcp-admin", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const raw = await reply.text(), line = raw.startsWith("{") ? raw : raw.split("\n").find((item) => item.startsWith("data: ")).slice(6);
+  return JSON.parse(line).result;
+}
+const call = async (name, args) => { const result = await rpc(admin, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent?.data }; };
+const waiting = async () => (await web("/approvals")).waiting;
+const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) });
+
+test.before(async () => {
+  await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
+  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
+    VODIA_ADMIN_PROFILE: "operator",
+    VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
+    VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
+  server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
+  for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((done) => setTimeout(done, 100)); }
+  admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
+  const signedIn = await signInWithCode(web, { email: "owner@example.com", password: PASSWORD });
+  cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
+  assert.equal((await web("/changes", { on: true, proof: proof(PASSWORD) })).changes, true);
+  assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);
+});
+test.after(() => { server.kill(); pbx.close(); rmSync(dir, { recursive: true, force: true }); });
+
+
+
+async function approveAndApply(made) {
+  const change = { change_id: made.data.changeId, confirmation: made.data.confirmationRequired };
+  const first = await call("apply_vodia_change", change);
+  assert.match(first.text, /approve/i);
+  const item = (await waiting()).at(-1);
+  assert.ok(item, "an approval is waiting");
+  await approve(item);
+  return { item, done: await call("apply_vodia_change", change) };
+}
+const hotel = { name: "Maple Concierge", company: "Grand Maple", greeting: "Thank you for calling the Grand Maple Hotel.", instructions: "You are the receptionist for the Grand Maple Hotel.", transfers: [{ name: "Front desk", number: "500" }, { name: "Room service", number: "140" }], fallback: "500", details: ["name", "room number"] };
+
+test("the script is valid JavaScript, keeps Vodia's template shape and reads back", () => {
+  const { script, config } = buildAgentScript(hotel);
+  assert.doesNotThrow(() => new Function("call", "system", "Websocket", script));
+  assert.ok(script.includes(`var secret = "${KEY_PLACEHOLDER}"`));
+  assert.match(script, /realtime\.call\.incoming/); assert.match(script, /call\.dial\(agent\.dial\)/);
+  assert.match(script, /"voice": "marin"/);
+  const back = readAgentScript(script);
+  assert.equal(back.madeByBuilder, true); assert.deepEqual(back.settings.transfers, config.transfers); assert.equal(back.settings.greeting, hotel.greeting);
+  assert.equal(keyInScript(script.replace(KEY_PLACEHOLDER, NEW_KEY)), NEW_KEY);
+});
+
+test("bad choices are refused in plain words", () => {
+  assert.throws(() => normalizeAgentConfig({ ...hotel, greeting: "" }), /greeting/);
+  assert.throws(() => normalizeAgentConfig({ ...hotel, transfers: [{ name: "", number: "500" }] }), /name/);
+  assert.throws(() => normalizeAgentConfig({ ...hotel, webhook: "http://plain.example.com" }), /https/);
+  assert.throws(() => normalizeAgentConfig({ ...hotel, provider: "gemini" }), /Only OpenAI/);
+});
+
+test("an older script made from Vodia's template is read as well as it can be", () => {
+  const old = `var texts = {\n  initial: {\n    en: "Hello there."\n  }\n}\nvar timer = setTimeout(function() {\n  call.transfer('5000')\n}, 30000)\nbody: JSON.stringify({ model: "gpt-realtime" })\n"instructions": "Be nice. Here is a map of words to numbers: { Support: 5000}. Go."\nurl: 'https://api.openai.com/v1'\ncall.dial('openai')`;
+  const read = readAgentScript(old).settings;
+  assert.equal(read.greeting, "Hello there."); assert.equal(read.fallback, "5000"); assert.equal(read.fallbackSeconds, 30);
+  assert.deepEqual(read.transfers, [{ name: "Support", number: "5000" }]); assert.equal(read.provider, "openai");
+});
+
+test("the builder card gets the templates, business starting points and the tenant's real extensions", async () => {
+  const shown = await call("show_voice_agent_builder", { domain: "one.example.com" });
+  assert.equal(shown.bad, false, shown.text);
+  assert.ok(shown.data.templates.some((t) => t.name === "AI Voice Agent" && t.ready));
+  assert.ok(shown.data.presets.some((p) => p.id === "hotel"));
+  assert.ok(shown.data.accounts.some((row) => row.number === "500" && row.name === "Front Desk Group"));
+  assert.deepEqual(shown.data.agents.map((row) => row.number), ["501"]);
+  assert.equal(shown.data.suggestedNumber, "800");
+  assert.equal(shown.data.keys.openai.saved, false);
+  assert.equal(JSON.stringify(shown.data).includes(OLD_KEY), false);
+});
+
+test("a script can't be planned for an agent that doesn't exist, or with a missing key", async () => {
+  let made = await call("plan_voice_agent", { domain: "one.example.com", agent: "800", ...hotel, reason: "test" });
+  assert.ok(made.bad); assert.match(made.text, /does not exist/);
+  made = await call("plan_voice_agent", { domain: "one.example.com", agent: "501", ...hotel, reason: "test" });
+  assert.ok(made.bad); assert.match(made.text, /No OpenAI key is saved/);
+  made = await call("plan_voice_agent", { domain: "one.example.com", agent: "501", ...hotel, transfers: [{ name: "Nowhere", number: "999" }], key_from: "501", reason: "test" });
+  assert.ok(made.bad); assert.match(made.text, /not an account/);
+});
+
+test("a key saved on the setup page goes into the script only when it is sent, and is never shown", async () => {
+  const bad = await web("/ai-keys", { provider: "openai", key: "not a key" });
+  assert.equal(bad.status, 422);
+  const saved = await web("/ai-keys", { provider: "openai", key: NEW_KEY });
+  assert.equal(saved.keys.openai.saved, true); assert.equal(saved.keys.openai.endsWith, NEW_KEY.slice(-4));
+  assert.equal(JSON.stringify(saved).includes(NEW_KEY), false, "the setup page never shows the key back");
+  const made = await call("plan_voice_agent", { domain: "one.example.com", agent: "501", ...hotel, reason: "test" });
+  assert.equal(made.bad, false, made.text);
+  assert.equal(JSON.stringify(made).includes(NEW_KEY), false);
+  const { item, done } = await approveAndApply(made);
+  assert.equal(JSON.stringify(item).includes(NEW_KEY), false, "the approval page doesn't show the key");
+  assert.equal(done.bad, false, done.text);
+  assert.equal(JSON.stringify(done).includes(NEW_KEY), false, "the result doesn't show the key");
+  const sent = posted.at(-1);
+  assert.equal(sent.name, "ivrnode.js");
+  assert.ok(sent.body.content.includes(`var secret = "${NEW_KEY}"`), "the PBX got the real key");
+  assert.equal(sent.body.content.includes(KEY_PLACEHOLDER), false);
+  const read = await call("get_voice_agent", { domain: "one.example.com", agent: "501" });
+  assert.equal(read.bad, false, read.text);
+  assert.equal(read.data.madeByBuilder, true); assert.equal(read.data.scriptHasKey, true); assert.equal(read.data.ai.name, "Maple Concierge");
+  assert.equal(JSON.stringify(read).includes(NEW_KEY), false);
+  await web("/ai-keys/remove", { provider: "openai" });
+});
+
+test("a new agent can reuse another agent's key without anyone seeing it", async () => {
+  users.push({ usertype: "ivrnodes", name: "800", alias: ["800"], displayname: "New agent" });
+  scripts["501"] = { content: `var secret = "${OLD_KEY}"` };
+  const made = await call("plan_voice_agent", { domain: "one.example.com", agent: "800", ...hotel, key_from: "501", reason: "test" });
+  assert.equal(made.bad, false, made.text);
+  const { done } = await approveAndApply(made);
+  assert.equal(done.bad, false, done.text);
+  assert.equal(JSON.stringify(done).includes(OLD_KEY), false);
+  assert.ok(posted.at(-1).body.content.includes(`var secret = "${OLD_KEY}"`));
+});
