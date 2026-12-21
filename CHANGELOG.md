@@ -1,3 +1,9 @@
+## December 21, 2026 — Phone diagnosis (test branch)
+
+- New `diagnose_phone_problem` with a card: "Where is the problem?" For one-way audio, bad audio, dropped calls or a phone losing registration, it reads the extension's registration, its registration history, its recent calls with their RTCP-XR quality, and a packet capture when one exists. It then points at the phone, the customer's network, the internet, the Vodia PBX or the carrier, with each finding's proof line and the fix.
+- It recognizes: a phone behind NAT and SIP ALG on UDP 5060; registration drops, how long they lasted, public IP changes and drops at the same time every day (a scheduled restart); calls that end at about 32 seconds (lost ACK); bad audio on the phone side only versus the trunk side only; a private audio address in the SDP (one-way audio); a 200 OK never acknowledged; who sent the BYE and why.
+- When the evidence is thin, the card says what would settle it, and "Capture the next call" turns on packet capture for the extension through the normal approval.
+
 ## December 21, 2026 — License (test branch)
 
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.
