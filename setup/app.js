@@ -389,6 +389,7 @@ function watchSettings(state, link) {
     if (!busy) {
       try {
         const next = await api("/state");
+        if (newBuild(next)) return;
         if (next.server?.settingsRevision !== state.server.settingsRevision || next.waiting !== state.waiting || next.changes !== state.changes) return setupPage(next);
       } catch {}
     }
@@ -396,7 +397,17 @@ function watchSettings(state, link) {
   };
   watch = setTimeout(check, Math.max(1000, Math.min(15000, ...ends)));
 }
+// After an update the open page still runs the old script. When the server's build changes, load the new page.
+let loadedBuild = null;
+function newBuild(state) {
+  if (!state?.build) return false;
+  loadedBuild ??= state.build;
+  if (state.build === loadedBuild) return false;
+  location.reload();
+  return true;
+}
 function setupPage(state, link) {
+  if (!link && newBuild(state)) return;
   signedIn(state);
   watchSettings(state, link);
   const { pbx } = state, ready = pbx.ok, refresh = async () => setupPage(await api("/state"));
