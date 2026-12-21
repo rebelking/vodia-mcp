@@ -70,7 +70,17 @@ function redactString(value, depth, context) {
     // Password inside a link: https://user:secret@host or sip:user:secret@host
     .replace(/\b([a-z][a-z0-9+.-]{1,15}:(?:\/\/)?[^\s:@\/"'<>]+):[^\s@\/"'<>]+@/gi, "$1:[REDACTED]@")
     // Secrets in a link's query string
-    .replace(/([?&;](?:password|passwd|pass|pwd|pin|token|access_token|refresh_token|id_token|secret|client_secret|api_key|apikey|key|auth|signature|sig|session|sid)=)[^&;#\s"'<>]+/gi, "$1[REDACTED]");
+    .replace(/([?&;](?:password|passwd|pass|pwd|pin|token|access_token|refresh_token|id_token|secret|client_secret|api_key|apikey|key|auth|signature|sig|session|sid)=)[^&;#\s"'<>]+/gi, "$1[REDACTED]")
+    // Cloud API keys written into text, such as a voice agent script (OpenAI, Anthropic, xAI, Google, ElevenLabs, GitHub, AWS)
+    .replace(/\bsk-(?:proj-|ant-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g, "sk-[REDACTED]")
+    .replace(/\bxai-[A-Za-z0-9_-]{20,}/g, "xai-[REDACTED]")
+    .replace(/\bAIza[0-9A-Za-z_-]{30,}/g, "AIza[REDACTED]")
+    .replace(/\bsk_[A-Za-z0-9]{30,}/g, "sk_[REDACTED]")
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{30,}/g, "gh_[REDACTED]")
+    .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "AKIA[REDACTED]")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "[REDACTED_TOKEN]")
+    // A secret assigned in code: var secret = "...", apiKey: '...', token = "..."
+    .replace(/((?:secret|api_?key|apikey|access_?key|auth_?token|token|password|passwd)["']?\s*[:=]\s*["'])(?!\[REDACTED)[^"'\n]{8,}(["'])/gi, "$1[REDACTED]$2");
 }
 
 export function redactSensitive(value, depth = 0, context = {}) {

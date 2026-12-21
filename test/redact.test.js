@@ -67,3 +67,14 @@ test("settings that only look like secrets are left alone", () => {
   const settings = { blf_private_format: "{name}", line_private_format: "x", mb_pinsize: "4", pinlength: 4, bypass: "1", privacy_clip: "id header" };
   assert.deepEqual(redactSensitive(settings), settings);
 });
+
+test("API keys inside a voice agent script are hidden, the rest of the script stays readable", () => {
+  const key = "sk-proj-" + "A1b2C3d4E5f6G7h8I9j0".repeat(3);
+  const script = `'use strict'\nvar secret = "${key}"\nvar gemini = "AIza${"x".repeat(35)}"\nheader: [{ name: 'Authorization', value: 'Bearer ' + secret }]\ncall.transfer('5000')`;
+  const out = redactSensitive({ content: script }).content;
+  assert.doesNotMatch(out, /A1b2C3d4E5f6/);
+  assert.doesNotMatch(out, /x{35}/);
+  assert.match(out, /call\.transfer\('5000'\)/);
+  assert.match(out, /'Bearer ' \+ secret/);
+  assert.equal(containsRedacted({ content: out }), true);
+});
