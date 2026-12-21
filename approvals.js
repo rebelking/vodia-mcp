@@ -106,6 +106,11 @@ function flat(value, prefix = "", rows = []) {
 const HIDE = /^(?:confirmation|requiredConfirmation|confirmationRequired|requestHash|preimage|expires|expiresAt|createdAt|actor|changeId|planId|used|needs)(?:\.|$)/i;
 
 export function changeView(plan) {
+  // Some changes are shown by what the person chose rather than by the raw body (a voice agent's script).
+  if (Array.isArray(plan.approvalRows) && plan.approvalRows.length) {
+    const extra = flat(redactSensitive({ ...plan.pathParams, ...plan.queryParams })).filter((row) => row.name !== "domain");
+    return { title: plan.summary || `${plan.method} ${plan.path}`, where: plan.tenant || "The whole PBX", about: extra.map((row) => `${row.name}: ${row.after}`).join(", "), rows: redactSensitive(plan.approvalRows).map((row) => ({ name: String(row.name), after: String(row.after ?? ""), ...(row.before !== undefined ? { before: String(row.before) } : {}) })), reason: plan.reason, path: plan.path, risk: plan.risk, needs: plan.needs || [] };
+  }
   const before = plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object" && !Array.isArray(plan.preimage.data) ? redactSensitive(plan.preimage.data) : null;
   const after = redactSensitive(plan.body && typeof plan.body === "object" ? plan.body : {});
   const old = new Map(before ? flat(before).map((row) => [row.name, row.after]) : []);

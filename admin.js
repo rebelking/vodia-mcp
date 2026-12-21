@@ -10,6 +10,9 @@ import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMI
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
+import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose } from "./diagnose-v1.js";
+import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
+import { aiKeyStatus, getAiKey } from "./ai-keys-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
@@ -213,6 +216,43 @@ const PREDEFINED_TRUNK_TEMPLATES = new Map([
       };
     },
   }],
+  ["openai", {
+    id: "openai",
+    label: "OpenAI",
+    aliases: ["openai realtime", "openai sip", "chatgpt", "open ai"],
+    verified: true,
+    evidence: "Working OpenAI Realtime SIP trunk on a Vodia 70.x tenant, read 2026-12-21, and Vodia's OpenAI setup guide",
+    requiredInputs: [
+      { field: "project_id", label: "OpenAI project ID", question: "What is the OpenAI project ID? It starts with proj_ and is in the OpenAI dashboard under Settings, Project, General." },
+    ],
+    optionalInputs: [
+      { field: "name", label: "Trunk name", default: "OpenAI" },
+    ],
+    // OpenAI Realtime over SIP: calls go to sip:<project>@sip.api.openai.com over TLS. No password: OpenAI
+    // tells the PBX about each call with a webhook to https://<tenant>/openai, and the voice agent script accepts it.
+    build({ project_id, name }) {
+      const target = `sip:${project_id}@sip.api.openai.com;transport=tls`;
+      return {
+        dial_extension: "!",
+        name: name || "OpenAI",
+        reg_display: name || "OpenAI",
+        type: "gateway",
+        reg_registrar: "sip.api.openai.com",
+        reg_user: project_id,
+        outbound_proxy: "sip:sip.api.openai.com;transport=tls",
+        contact_hdr: target,
+        hru: target,
+        ht: target,
+        hf: "{ext}",
+        from_source: "pai",
+        codecs: "18 0 3 2 8 9 ilbc opus",
+        prack: "true",
+        use_uuid: "true",
+        earlymedia: "true",
+        dids: [],
+      };
+    },
+  }],
 ]);
 // Settings named like a secret are always hidden. Names are split into words first, so
 // "ani_policy", "company" or "mapping" are not caught by "ani", "pin" or "mac".
@@ -299,6 +339,18 @@ function operationPolicy(operation, { safeWrapper = false, riskOverride } = {}) 
   }
   return { allowed: true, needs, policy: needs.length ? needs.join("+") : "operator" };
 }
+
+// The AI key for a voice agent script: from the setup page's saved keys, or from another agent's script.
+async function loadSecret(fill, callOperation) {
+  if (fill.key) return;
+  if (fill.saved) fill.key = getAiKey(fill.provider);
+  else if (fill.fromAccount) {
+    const read = await callOperation("get_rest_ivrnode_account_webtempl", { pathParams: { account: fill.fromAccount }, queryParams: { name: "ivrnode.js" } });
+    fill.key = keyInScript(read.data?.content);
+  }
+  if (!fill.key) throw new Error(fill.saved ? "The saved OpenAI key is gone from the setup page. Nothing was changed. Save it again, then make a new plan." : `The key in ${fill.fromAccount} is gone. Nothing was changed.`);
+}
+function fillSecret(fill) { return fill?.key || ""; }
 
 function validateWriteBody(body) {
   const encoded = JSON.stringify(body ?? {});
@@ -615,7 +667,9 @@ function normalizeDid(value) {
   return did;
 }
 
-function predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name }) {
+function predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, project_id }) {
+  const project = String(project_id || "").trim();
+  if (project && !/^proj_[A-Za-z0-9]{8,64}$/.test(project)) throw new Error("The OpenAI project ID should look like proj_ followed by letters and numbers.");
   const normalizedFqdn = fqdn ? normalizeFqdn(fqdn) : "";
   const normalizedVoiceHost = voice_connector_host ? normalizeFqdn(voice_connector_host) : "";
   return {
@@ -626,6 +680,7 @@ function predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_passwo
     did: did ? normalizeDid(did) : "",
     allowed_addresses: String(allowed_addresses || "").trim(),
     name: String(name || "").trim(),
+    project_id: project,
   };
 }
 
@@ -1369,6 +1424,8 @@ function settingOptions(data) {
 
 export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
 export const DEVICE_CARD_URI = "ui://vodia/device-form/v1/mcp-app.html";
+export const DIAGNOSE_CARD_URI = "ui://vodia/diagnose/v1/mcp-app.html";
+export const VOICE_AGENT_CARD_URI = "ui://vodia/voice-agent/v1/mcp-app.html";
 
 function accountBatchOperation(item) {
   const operationId = item.action === 'create' ? 'post_rest_domain_domain_addacc' : 'post_rest_domain_domain_user_settings_ext';
@@ -1574,6 +1631,183 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const data = { domain, catalog: catalog.map(({ vendor, models }) => ({ vendor, models })), prefill: prefill || {}, apply: { planTool: "plan_provision_mac", applyTool: "apply_vodia_change", batchPlanTool: "plan_account_batch", batchApplyTool: "apply_account_batch" } };
       return success(data, { domain, vendorCount: catalog.length }, "The add-phone form is shown. Wait for the person to fill it in and press Add phone. If no card is shown, ask for the extension, MAC address, vendor, model and (for Yealink) the serial number, then call plan_provision_mac.");
     } catch (error) { return failure(error, "device form"); }
+  });
+
+  // Voice agents: the builder card, reading an agent back, and planning its script.
+  if (typeof server.registerResource === "function") server.registerResource("Vodia voice agent builder", VOICE_AGENT_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: VOICE_AGENT_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/voice-agent-app.html"), "utf8") }],
+  }));
+  const agentAccount = (domain, agent) => `${String(agent).trim()}@${domain}`;
+  const readAgentContent = async (account) => {
+    try { return String((await callOperation("get_rest_ivrnode_account_webtempl", { pathParams: { account }, queryParams: { name: "ivrnode.js" } })).data?.content || ""); }
+    catch (error) { if (/HTTP 404/.test(String(error?.message || error))) return ""; throw error; }
+  };
+  const tenantAccounts = async (domain) => {
+    const rows = (await callOperation("get_rest_domain_domain_users", { pathParams: { domain } })).data;
+    return (Array.isArray(rows) ? rows : []).filter((row) => !row.disabled).map((row) => ({ number: String(row.name ?? (row.alias || [])[0] ?? ""), name: String(row.displayname || "").trim(), type: String(row.usertype || "") })).filter((row) => row.number);
+  };
+
+  server.registerTool("show_voice_agent_builder", {
+    title: "Show the voice agent builder card",
+    description: "Show a card for creating or editing an AI voice agent (a Vodia voice agent account plus its ivrnode.js script) together with the person. It shows Vodia's voice agent templates, starting points by kind of business, the tenant's real extensions for transfers, the voices and whether an AI provider key is saved. The person describes the business and edits the greeting, instructions, transfers and fallback; the card then plans the change with plan_voice_agent and it goes through the normal approval. Use it whenever someone wants to create or change a voice agent. Pass what they already said as prefill (agent number, name, company, company_type, greeting, instructions, transfers). To edit an existing agent, pass its number as prefill.agent. In apps without cards, ask in words and call plan_voice_agent. Read-only.",
+    inputSchema: {
+      domain: z.string().min(1),
+      prefill: z.object({
+        agent: z.string().max(32).optional(), name: z.string().max(80).optional(), company: z.string().max(80).optional(), company_type: z.string().max(40).optional(),
+        greeting: z.string().max(600).optional(), instructions: z.string().max(12_000).optional(), voice: z.string().max(20).optional(),
+        transfers: z.array(z.object({ name: z.string().max(60), number: z.string().max(32) })).max(30).optional(), fallback: z.string().max(32).optional(), details: z.array(z.string().max(40)).max(15).optional(),
+      }).optional(),
+    },
+    outputSchema,
+    _meta: { ui: { resourceUri: VOICE_AGENT_CARD_URI }, "ui/resourceUri": VOICE_AGENT_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, prefill }) => {
+    audit("show_voice_agent_builder", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const accounts = await tenantAccounts(domain);
+      const agents = accounts.filter((row) => row.type === "ivrnodes");
+      let editing = null;
+      if (prefill?.agent && agents.some((row) => row.number === String(prefill.agent).trim())) {
+        const read = readAgentScript(await readAgentContent(agentAccount(domain, prefill.agent)));
+        editing = { agent: String(prefill.agent).trim(), madeByBuilder: read.madeByBuilder, settings: read.settings };
+      }
+      const usedNumbers = new Set(accounts.map((row) => row.number));
+      let suggested = "800"; for (let n = 800; n < 1000; n += 1) if (!usedNumbers.has(String(n))) { suggested = String(n); break; }
+      const data = {
+        domain, templates: VOICE_AGENT_TEMPLATES, presets: COMPANY_PRESETS.map(({ id, name, transfers, details }) => ({ id, name, transfers, details })),
+        presetText: Object.fromEntries(COMPANY_PRESETS.map((item) => [item.id, presetFor(item.id, "{company}")])),
+        voices: OPENAI_VOICES, models: OPENAI_MODELS, accounts: accounts.filter((row) => row.type !== "ivrnodes" || true), agents, suggestedNumber: suggested,
+        keys: aiKeyStatus(), keyFromAgents: agents.map((row) => row.number), prefill: prefill || {}, editing,
+        apply: { planTool: "plan_voice_agent", applyTool: "apply_vodia_change", batchPlanTool: "plan_account_batch", batchApplyTool: "apply_account_batch" },
+      };
+      return success(data, { domain, agents: agents.length }, "The voice agent builder card is shown. Wait for the person to fill it in and press Create agent. If no card is shown, ask what the business does, the agent's number and name, the greeting, who it can transfer to and the fallback extension, then call plan_voice_agent.");
+    } catch (error) { return failure(error, "voice agent builder"); }
+  });
+
+  server.registerTool("get_voice_agent", {
+    title: "Read a voice agent's AI settings",
+    description: "Read one voice agent: its account settings and what its ivrnode.js script is set up to do (provider, model, voice, greeting, instructions, transfers, fallback). API keys in the script are hidden. Read-only.",
+    inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, agent }) => {
+    audit("get_voice_agent", { actor, domain, agent });
+    try {
+      enforceTenant({ domain });
+      const account = agentAccount(domain, agent);
+      const settings = (await callOperation("get_rest_ivrnode_account_settings", { pathParams: { account } })).data || {};
+      const content = await readAgentContent(account);
+      const read = readAgentScript(content);
+      const data = redactSensitive({ agent: account, accountSettings: settings, hasScript: Boolean(content), scriptHasKey: Boolean(keyInScript(content)), madeByBuilder: read.madeByBuilder, ai: read.settings });
+      return success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`);
+    } catch (error) { return failure(error, "read"); }
+  });
+
+  server.registerTool("plan_voice_agent", {
+    title: "Plan a voice agent's AI script",
+    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, built from Vodia's AI Assistant template (OpenAI Realtime over SIP) with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes). Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup.",
+    inputSchema: {
+      domain: z.string().min(1), agent: z.string().min(1).max(32), name: z.string().max(80).optional(), company: z.string().max(80).optional(), company_type: z.string().max(40).optional(),
+      greeting: z.string().min(1).max(600), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
+      model: z.string().max(40).optional(), voice: z.string().max(20).optional(),
+      transfers: z.array(z.object({ name: z.string().max(60), number: z.string().max(32) })).max(30).default([]),
+      fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(10).max(600).default(30),
+      details: z.array(z.string().max(40)).max(15).default([]), webhook: z.string().max(500).optional(), end_call: z.boolean().default(true), dial: z.string().max(40).optional(),
+      key_from: z.string().max(32).default("saved").describe("'saved' for the key on the setup page, or another voice agent's number to reuse its key"),
+      reason: z.string().min(3).max(500),
+    },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async (args) => {
+    const { domain, agent, key_from, reason } = args;
+    audit("plan_voice_agent", { actor, domain, agent, key_from, reason });
+    try {
+      enforceTenant({ domain });
+      const account = agentAccount(domain, agent);
+      const accounts = await tenantAccounts(domain);
+      const mine = accounts.find((row) => row.number === String(agent).trim());
+      if (!mine) throw new Error(`Voice agent ${agent} does not exist on ${domain}. Create it first with plan_account_batch (action create, type ivrnodes).`);
+      if (mine.type !== "ivrnodes") throw new Error(`${agent} is a ${mine.type} account, not a voice agent. Pick another number.`);
+      const known = new Set(accounts.map((row) => row.number));
+      for (const row of args.transfers || []) if (row.number && !known.has(String(row.number).trim()) && !/^\+?\d{7,}$/.test(String(row.number).trim())) throw new Error(`Transfer "${row.name}" goes to ${row.number}, which is not an account on ${domain}.`);
+      if (args.fallback && !known.has(String(args.fallback).trim())) throw new Error(`The fallback ${args.fallback} is not an account on ${domain}.`);
+      let keySource;
+      if (key_from === "saved") {
+        if (!getAiKey("openai")) throw new Error("No OpenAI key is saved yet. Add it on the Vodia MCP setup page under AI voice agents, or pass key_from with another voice agent's number to reuse its key.");
+        keySource = { provider: "openai", saved: true };
+      } else {
+        const from = String(key_from).trim();
+        if (!accounts.some((row) => row.number === from && row.type === "ivrnodes")) throw new Error(`key_from ${from} is not a voice agent on ${domain}.`);
+        if (!keyInScript(await readAgentContent(agentAccount(domain, from)))) throw new Error(`Voice agent ${from}'s script has no key to reuse.`);
+        keySource = { provider: "openai", fromAccount: agentAccount(domain, from) };
+      }
+      const { script, config } = buildAgentScript(args);
+      const body = { content: script, comment: `Voice agent builder: ${config.name}` };
+      const plan = await makePlan({ operationId: "post_rest_ivrnode_account_webtempl", pathParams: { account }, queryParams: { name: "ivrnode.js" }, body, reason, actor, callOperation });
+      plan.secretFill = keySource;
+      // The approval page shows what the person chose; the rest of the script is Vodia's fixed template.
+      const pieces = (text, size = 3500) => { const out = []; for (let at = 0; at < text.length; at += size) out.push(text.slice(at, at + size)); return out; };
+      const oldScript = plan.preimage?.available ? String(plan.preimage.data?.content || "") : "";
+      plan.approvalRows = [
+        { name: "script", after: `ivrnode.js from Vodia's AI Assistant template (OpenAI Realtime over SIP), ${script.split("\n").length} lines`, ...(oldScript ? { before: `the current script, ${oldScript.split("\n").length} lines (it is replaced)` } : {}) },
+        { name: "agent name", after: config.name }, { name: "model", after: config.model }, { name: "voice", after: config.voice },
+        { name: "greeting", after: config.greeting },
+        ...pieces(config.instructions).map((part, index, all) => ({ name: all.length > 1 ? `instructions (part ${index + 1})` : "instructions", after: part })),
+        ...config.transfers.map((row) => ({ name: `transfer: ${row.name}`, after: row.number })),
+        { name: "fallback", after: config.fallback ? `${config.fallback} after ${config.fallbackSeconds} seconds` : "none" },
+        ...(config.details.length ? [{ name: "details to collect", after: config.details.join(", ") }] : []),
+        ...(config.webhook ? [{ name: "webhook", after: config.webhook }] : []),
+        { name: "ends calls itself", after: config.endCall ? "yes" : "no" }, { name: "dials", after: config.dial },
+        { name: "AI key", after: keySource.saved ? "the OpenAI key saved on the Vodia MCP setup page (added when sent)" : `the key already in ${keySource.fromAccount} (copied when sent)` },
+      ];
+      const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
+      return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent.`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
+  // Phone trouble: one check that reads everything the PBX knows about an extension and says where the problem is.
+  if (typeof server.registerResource === "function") server.registerResource("Vodia phone diagnosis", DIAGNOSE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: DIAGNOSE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/diagnose-app.html"), "utf8") }],
+  }));
+  server.registerTool("diagnose_phone_problem", {
+    title: "Find where a phone problem is",
+    description: "For complaints like one-way audio, choppy or robotic audio, dropped calls or a phone losing registration: reads the extension's current registration (private address behind NAT, transport, duplicate devices), its registration history (how often and how long it dropped, public IP changes, daily patterns), its recent calls (calls that end at about 32 seconds, RTCP-XR quality on the phone side versus the trunk side) and the packet capture of a call when there is one (private audio address in the SDP, 200 OK never acknowledged, who sent the BYE). Returns a verdict of where the problem most likely is (phone, customer network, internet, Vodia PBX or carrier), how sure it is, each finding with the line that proves it, the fix, and what to capture next when the evidence is thin. Shows a card. Read-only.",
+    inputSchema: {
+      domain: z.string().min(1), extension: z.string().min(1).max(32),
+      symptom: z.enum(["one_way_audio", "bad_quality", "dropped_calls", "registration_drops", "other"]).default("other"),
+      call_id: z.string().max(256).optional().describe("A call that showed the problem, if the person knows it (record number or Call-ID)"),
+      calls: z.number().int().min(1).max(30).default(10).describe("How many of the extension's newest calls to look at"),
+    },
+    outputSchema,
+    _meta: { ui: { resourceUri: DIAGNOSE_CARD_URI }, "ui/resourceUri": DIAGNOSE_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, extension, symptom, call_id, calls: howMany }) => {
+    audit("diagnose_phone_problem", { actor, domain, extension, symptom, call_id });
+    try {
+      enforceTenant({ domain });
+      const ext = String(extension).trim(), account = `${ext}@${domain}`, sources = {}, missing = {};
+      const read = async (name, operationId, args) => { try { const data = (await callOperation(operationId, args)).data; sources[name] = true; return data; } catch (error) { missing[name] = String(error?.message || error).slice(0, 200); return null; } };
+      const [regRows, histRows, list] = await Promise.all([
+        read("registrations", "get_rest_domain_domain_registrations", { pathParams: { domain } }),
+        read("registrationHistory", "get_rest_user_account_reghist", { pathParams: { account } }),
+        read("callRecords", "get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: 200 } }),
+      ]);
+      let rows = (Array.isArray(list) ? list : []).filter((row) => row && (row.extensions || []).map(String).includes(ext));
+      if (call_id) { const wanted = rows.filter((row) => String(row.id) === String(call_id) || row.call_id === call_id); rows = [...wanted, ...rows.filter((row) => !wanted.includes(row))]; }
+      rows = rows.slice(0, howMany);
+      const calls = [];
+      for (const row of rows) { try { const cdr = (await callOperation("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id: row.id } })).data; calls.push(readCall({ ...(Array.isArray(cdr) ? cdr[0] : cdr), pcap: row.pcap, id: row.id })); } catch {} }
+      let capture = [], capturedCall = null;
+      const withPcap = call_id ? rows.find((row) => (String(row.id) === String(call_id) || row.call_id === call_id) && row.pcap) : rows.find((row) => row.pcap);
+      if (withPcap) { try { capture = readCapture((await retrieveCallPcap({ domain, callId: String(withPcap.id), callOperation })).buffer); capturedCall = withPcap.id; sources.capture = true; } catch (error) { missing.capture = String(error?.message || error).slice(0, 200); } }
+      const registrations = readRegistrations(regRows, ext);
+      const history = Array.isArray(histRows) ? readRegistrationHistory(histRows) : null;
+      const result = diagnose({ symptom, extension: ext, registrations, history, calls, capture });
+      const data = redactSensitive({ domain, ...result, registrations, history: history ? { ...history, drops: history.drops.slice(-10) } : null, calls: calls.map(({ id, at, talked, answered, legs, pcap }) => ({ id, at, talked, answered, pcap, legs })), capturedCall, sources: Object.keys(sources), unavailable: missing, captureTool: "plan_extension_pcap", applyTool: "apply_vodia_change" });
+      const lines = [result.headline, ...result.findings.slice(0, 3).map((f) => `- ${f.headline}`), ...(result.needMore.length ? [`Next: ${result.needMore[0]}`] : [])];
+      return success(data, { verdict: result.verdict, confidence: result.confidence }, lines.join("\n"));
+    } catch (error) { return failure(error, "diagnosis"); }
   });
 
   server.registerTool("list_supported_phone_models", {
@@ -2695,16 +2929,17 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       sip_password: z.string().max(256).optional(),
       did: z.string().max(32).optional(),
       allowed_addresses: z.string().max(2048).optional(),
+      project_id: z.string().max(80).optional(),
       name: z.string().min(1).max(128).optional(),
     },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ provider, domain, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name }) => {
+  }, async ({ provider, domain, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, project_id, name }) => {
     audit("get_predefined_trunk_requirements", { actor, provider, domain, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name });
     try {
       const template = predefinedTrunkTemplate(provider);
       if (domain) enforceTenant({ domain });
-      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name });
+      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, project_id });
       const missing = template.requiredInputs.filter((field) => !supplied[field.field]).map((field) => ({ field: field.field, question: field.question }));
       return success({ template: publicPredefinedTemplate(template), supplied, missing, readyToPlan: missing.length === 0 }, { missingCount: missing.length }, missing.length ? "More information is required before the predefined trunk can be planned." : "All required predefined-trunk inputs are present.");
     } catch (error) { return failure(error); }
@@ -2712,7 +2947,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_create_predefined_trunk", {
     title: "Plan predefined SIP trunk creation",
-    description: "Plan creation of a verified predefined SIP trunk. If a required value such as the Microsoft Teams FQDN is missing, no change plan is created; the tool returns the exact question the assistant must ask the user.",
+    description: "Plan creation of a verified predefined SIP trunk (Microsoft Teams, Amazon Chime, or OpenAI Realtime SIP for AI voice agents). If a required value such as the Microsoft Teams FQDN is missing, no change plan is created; the tool returns the exact question the assistant must ask the user.",
     inputSchema: {
       domain: z.string().min(1).max(253),
       provider: z.string().min(1).max(128),
@@ -2722,17 +2957,18 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       sip_password: z.string().max(256).optional(),
       did: z.string().max(32).optional(),
       allowed_addresses: z.string().max(2048).optional(),
+      project_id: z.string().max(80).optional().describe("OpenAI only: the project ID, starting with proj_"),
       name: z.string().min(1).max(128).optional(),
       reason: z.string().min(3).max(500).default("Create predefined SIP trunk"),
     },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, reason }) => {
-    audit("plan_create_predefined_trunk", { actor, domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, reason });
+  }, async ({ domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, project_id, name, reason }) => {
+    audit("plan_create_predefined_trunk", { actor, domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, project_id, name, reason });
     try {
       enforceTenant({ domain });
       const template = predefinedTrunkTemplate(provider);
-      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name });
+      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, project_id });
       const missing = template.requiredInputs.filter((field) => !supplied[field.field]).map((field) => ({ field: field.field, question: field.question }));
       if (missing.length) {
         return success({ needsInput: true, template: publicPredefinedTemplate(template), missing, readyToPlan: false }, { missingCount: missing.length }, "Required predefined-trunk information is missing. Ask the user the returned question(s); do not guess.");
@@ -3075,7 +3311,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         catch (error) { throw new Error(`The snapshot before the delete did not work, so nothing was deleted: ${String(error?.message || error).slice(0, 200)}`); }
         audit("snapshot_taken", { actor, snapshot: snapshot.id, count: snapshot.count, trigger: "before delete", change_id });
       }
-      const result = await rawRequest(operation, plan);
+      // A voice agent script gets its AI key only now, on its way to the PBX.
+      if (plan.secretFill) await loadSecret(plan.secretFill, callOperation);
+      const result = await rawRequest(operation, plan.secretFill ? { ...plan, body: { ...plan.body, content: String(plan.body.content).replace(KEY_PLACEHOLDER, () => fillSecret(plan.secretFill)) } } : plan);
       if (plan.autoRestoreSeconds && plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object") {
         const source = Array.isArray(plan.preimage.data) ? plan.preimage.data[0] : plan.preimage.data;
         const restoreBody = Object.fromEntries(Object.keys(plan.body).filter((key) => Object.hasOwn(source || {}, key)).map((key) => [key, source[key]]));
@@ -3127,6 +3365,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : plan.precondition?.type === "audio-upload"
           ? await verifyAudioUpload(plan.pathParams, plan.precondition)
         : await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
+      if (plan.secretFill && verification?.data && typeof verification.data.content === "string") {
+        const used = fillSecret(plan.secretFill);
+        verification.data = { ...verification.data, content: used ? verification.data.content.split(used).join(KEY_PLACEHOLDER) : verification.data.content };
+        plan.secretFill.key = null;
+      }
       const fieldCheck = plan.method !== "DELETE" && verification?.available && plan.precondition?.type !== "audio-upload" ? compareWrite(plan.body, verification.data, readBackRowPicker(plan)) : null;
       if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but the audio in slot ${plan.precondition.slot} is not the file that was sent (${verification.bytes} bytes read back). Do not report this as done.`), "write");

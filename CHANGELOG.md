@@ -40,6 +40,27 @@
 - **Restarts.** `plan_pbx_restart` asks: PBX application or whole server. It runs the command set in `VODIA_RESTART_APP_COMMAND` or `VODIA_REBOOT_SERVER_COMMAND` and reports how long the PBX was down.
 - One bulk delete can now hold up to 400 accounts (was 100).
 
+## December 21, 2026 — Microsoft Copilot (test branch)
+
+- Copilot is now one of the AI apps on the setup page, next to Claude, ChatGPT, Codex and Grok, with steps for adding Vodia MCP as a Model Context Protocol tool in Copilot Studio. Sign-ins from Copilot Studio (Power Platform's consent service) and from Microsoft 365 agents (Teams) are accepted.
+- Cards show in Microsoft Copilot and Copilot Studio's test chat. In Teams the tools work but cards don't show.
+## December 21, 2026 — Phone diagnosis (test branch)
+
+- New `diagnose_phone_problem` with a card: "Where is the problem?" For one-way audio, bad audio, dropped calls or a phone losing registration, it reads the extension's registration, its registration history, its recent calls with their RTCP-XR quality, and a packet capture when one exists. It then points at the phone, the customer's network, the internet, the Vodia PBX or the carrier, with each finding's proof line and the fix.
+- It recognizes: a phone behind NAT and SIP ALG on UDP 5060; registration drops, how long they lasted, public IP changes and drops at the same time every day (a scheduled restart); calls that end at about 32 seconds (lost ACK); bad audio on the phone side only versus the trunk side only; a private audio address in the SDP (one-way audio); a 200 OK never acknowledged; who sent the BYE and why.
+- When the evidence is thin, the card says what would settle it, and "Capture the next call" turns on packet capture for the extension through the normal approval.
+
+## December 21, 2026 — Voice agent builder (test branch)
+
+- New builder card for AI voice agents (`show_voice_agent_builder`). It opens with Vodia's own voice agent templates in the same groups as the PBX, then a starting point by kind of business (hotel, restaurant, medical or dental office, auto repair, law office, salon, general office). You edit the greeting, instructions, voice and model, pick transfer destinations from the tenant's real extensions, and set a fallback, details to collect and an optional webhook. Create agent makes the voice agent account if it is new, then its script, each through the normal approval.
+- `plan_voice_agent` writes the agent's ivrnode.js from Vodia's AI Assistant template (OpenAI Realtime over SIP). The settings sit in one block at the top of the script, so `get_voice_agent` and the card can open an agent again and edit it. Older scripts made from Vodia's template are read as well as possible.
+- AI keys never pass through the chat. Save the OpenAI key on the setup page under AI voice agents, or reuse the key already in another voice agent's script. The key goes into the script only when the approved change is sent to the PBX, and the approval page, the result and later reads show it hidden.
+- The approval page shows a voice agent change as the choices made (greeting, instructions, transfers, fallback, key source) instead of the raw script.
+- Only the AI Voice Agent template on OpenAI can be built so far. Gemini, Grok and the routing and verification templates are listed as coming next.
+## December 21, 2026 — OpenAI trunk (test branch)
+
+- OpenAI is now a third ready-made trunk, next to Microsoft Teams and Amazon Chime. `plan_create_predefined_trunk` with provider OpenAI asks only for the OpenAI project ID and builds the same gateway trunk to sip.api.openai.com over TLS that a working OpenAI trunk uses. It has no password: OpenAI reaches the PBX with a webhook to https://<tenant>/openai.
+
 ## December 21, 2026 — License (test branch)
 
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.

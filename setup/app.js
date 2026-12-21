@@ -153,7 +153,7 @@ function section(badge, kind, name, text, right, ...body) {
     h("div", { className: "text" }, h("h2", {}, name), h("p", { className: "muted" }, text)), right), ...body);
 }
 // How to connect each AI app. Everyone uses the same address; the account they approve with decides what they can do.
-const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"]];
+const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"], ["copilot", "Copilot"]];
 const appNames = (who) => APPS.filter(([id]) => who.apps.includes(id)).map(([, name]) => name).join(", ") || "an AI app";
 function appSteps(id, who) {
   const say = (text) => h("p", { className: "muted" }, text), address = () => copyBox(who.connectorUrl, "Connector address", "Copy address");
@@ -166,8 +166,10 @@ function appSteps(id, who) {
       ["Sign in", h("div", { className: "stack" }, say("If your browser didn\u2019t open by itself, run this in the same window. In the Codex app, you can click Authenticate under Settings, MCP servers instead."), copyBox("codex mcp login vodia", "Command that signs in", "Copy"))], approve("Approve in the browser window, then restart Codex.")],
     grok: [["Copy this address", address()], ["Add it in Grok", say("Open grok.com/connectors. Click New Connector, then Custom, and paste the address. This may need a paid Grok plan.")],
       approve("Click Connect, then approve.")],
+    copilot: [["Copy this address", address()], ["Add it in Copilot Studio", say("Open copilotstudio.microsoft.com and open or create an agent. Go to Tools, click Add a tool, then New tool, then Model Context Protocol. Name it Vodia, paste the address as the Server URL, and choose OAuth 2.0 with dynamic discovery.")],
+      ["Connect", say(`Click Create, then create a new connection and sign in as ${who.email}. Publish the agent to use it in Microsoft 365 Copilot or Teams.`)]],
   }[id];
-  const help = { chatgpt: "On a company ChatGPT account, only an owner or admin may be able to add it. Some personal plans may only look things up.", grok: "On a Grok Business or Enterprise account, a team admin has to add it first." }[id];
+  const help = { copilot: "You need Copilot Studio in your Microsoft 365 tenant, and an admin may have to allow custom connectors. Cards show in Microsoft Copilot and in Copilot Studio's test chat, not in Teams; the tools work everywhere.", chatgpt: "On a company ChatGPT account, only an owner or admin may be able to add it. Some personal plans may only look things up.", grok: "On a Grok Business or Enterprise account, a team admin has to add it first." }[id];
   return h("div", { className: "stack" }, h("ol", { className: "steps" }, steps.map(([name, body], index) => h("li", {}, h("div", { className: "badge", "aria-hidden": "true" }, String(index + 1)), h("div", {}, h("h2", {}, name), body)))), help && note("note", h("b", {}, "Can\u2019t add it? "), help));
 }
 function appPicker(who) {
@@ -445,6 +447,7 @@ function setupPage(state, link) {
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
+    ...(state.admin ? [["voice", "AI voice agents", () => [aiKeysCard()]]] : []),
     ["phone", "Phone app", () => [phoneCard()]],
     ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
     ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
@@ -495,6 +498,22 @@ function notificationsBox() {
   }
   paint().catch((error) => spot.replaceChildren(note("bad", error.message || "Could not set up notifications.")));
   return box;
+}
+// AI provider keys for voice agents: typed once here, kept on this server, never shown again or sent to the AI app.
+function aiKeysCard() {
+  const spot = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Loading\u2026"));
+  const paint = (keys) => {
+    spot.replaceChildren(...Object.entries(keys).map(([id, info]) => {
+      const box = h("div", { className: "stack" });
+      const key = field(`${info.label} API key`, { type: "password", autocomplete: "off", spellcheck: false, placeholder: info.saved ? `Saved, ends in ${info.endsWith}. Type a new one to replace it.` : info.hint }, info.saved ? `Saved by ${info.changedBy} on ${new Date(info.changedAt).toLocaleString()}.` : "Not saved yet.");
+      const remove = info.saved ? h("button", { type: "button" }, "Remove") : null;
+      remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paint((await api("/ai-keys/remove", { provider: id })).keys)));
+      return h("div", { className: "card" }, form([key.box], info.saved ? "Replace key" : "Save key", "Saving\u2026", async () => { const saved = await api("/ai-keys", { provider: id, key: key.input.value }); key.input.value = ""; paint(saved.keys); }, remove), box);
+    }));
+  };
+  api("/ai-keys").then((data) => paint(data.keys)).catch((error) => spot.replaceChildren(note("bad", error.message)));
+  return section("\u{1F399}", "", "AI voice agents", "The AI provider keys your voice agents use. A key is put into an agent's script only when an approved change is sent to the PBX. It is never shown to your AI app, and you can't read it back here.", null,
+    note("note", "Build an agent by asking your AI app, for example: \u201cCreate a voice agent for the hotel front desk on grandmaple.\u201d A builder card opens where you fill it in together."), spot);
 }
 // The setup page as an app on a phone: scan the code, then add it to the home screen.
 function phoneCard() {
@@ -634,6 +653,7 @@ const ICONS = {
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
   signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
   captures: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
+  voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
 };
 const icon = (name) => { const box = h("span", { className: "side-icon", "aria-hidden": "true" }); box.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`; return box; };
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.

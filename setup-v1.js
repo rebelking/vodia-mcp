@@ -17,6 +17,7 @@ import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import QRCode from "qrcode";
 import { createPush } from "./push-v1.js";
+import { setAiKeyStore, aiKeyStatus, saveAiKey, removeAiKey } from "./ai-keys-v1.js";
 import { redactSensitive } from "./redact.js";
 import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
@@ -73,6 +74,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Alert emails ride on the same audit lines the approval desk already writes.
   const mail = createEmailAlerts({ db, dbPath: auth.config.dbPath, audit, publicBase: base, whoIs });
   const push = createPush({ db, publicBase: base, audit });
+  setAiKeyStore(db);
   const adminIds = () => auth.listUsers().filter((user) => user.role === "admin" && user.status === "active").map((user) => user.id);
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
   // The watch list says which phones raise an alert and how long they may be gone first.
@@ -690,6 +692,21 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   route("post", "/push/unsubscribe", "admin", (req, _res, who) => { push.unsubscribe(who.user.id, req.body?.endpoint); return { ok: true, devices: push.count(who.user.id) }; });
   route("post", "/push/test", "admin", async (req, _res, who) => { limit(req, "push-test", 10); return { sent: await push.test(who.user.id) }; });
+  // AI provider keys for voice agents. Typed here, never shown again, and never sent to the AI app.
+  route("get", "/ai-keys", "admin", () => ({ keys: aiKeyStatus() }));
+  route("post", "/ai-keys", "admin", (req, _res, who) => {
+    limit(req, "ai-keys", 20);
+    const provider = String(req.body?.provider || "");
+    try { saveAiKey(provider, req.body?.key, who.user.email); } catch (error) { throw new Problem(error.status || 422, error.message); }
+    log("setup_ai_key_saved", who, { provider });
+    return { keys: aiKeyStatus() };
+  });
+  route("post", "/ai-keys/remove", "admin", (req, _res, who) => {
+    const provider = String(req.body?.provider || "");
+    try { removeAiKey(provider); } catch (error) { throw new Problem(error.status || 422, error.message); }
+    log("setup_ai_key_removed", who, { provider });
+    return { keys: aiKeyStatus() };
+  });
   // A QR code for the phone app: it only holds this server's setup page address.
   let appQr = null;
   route("get", "/app-qr", "signed-in", async () => {
