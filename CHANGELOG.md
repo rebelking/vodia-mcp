@@ -1,3 +1,8 @@
+## December 21, 2026 — Microsoft Copilot (test branch)
+
+- Copilot is now one of the AI apps on the setup page, next to Claude, ChatGPT, Codex and Grok, with steps for adding Vodia MCP as a Model Context Protocol tool in Copilot Studio. Sign-ins from Copilot Studio (Power Platform's consent service) and from Microsoft 365 agents (Teams) are accepted.
+- Cards show in Microsoft Copilot and Copilot Studio's test chat. In Teams the tools work but cards don't show.
+
 ## December 21, 2026 — License (test branch)
 
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.

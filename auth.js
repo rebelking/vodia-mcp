@@ -79,6 +79,8 @@ const AI_APPS = [
   ["claude", "Claude", /^https:\/\/claude\.(?:ai|com)\/api\/mcp\/auth_callback$/],
   ["chatgpt", "ChatGPT", /^https:\/\/chatgpt\.com\/(?:connector_platform_oauth_redirect|connector\/oauth\/[A-Za-z0-9_-]{1,128})$/],
   ["grok", "Grok", /^https:\/\/grok\.com\/connectors(?:[-\/][A-Za-z0-9_-]+)*\/?$/],
+  // Microsoft Copilot Studio signs in through Power Platform's consent service; Microsoft 365 agents through Teams.
+  ["copilot", "Microsoft Copilot", /^https:\/\/(?:global(?:-test)?\.consent\.azure-apim\.net\/redirect(?:\/[A-Za-z0-9._-]{1,128})?|teams\.microsoft\.com\/api\/platform\/v1\.0\/oAuthRedirect)$/],
 ];
 const LOOPBACK_CALLBACK = /^\/callback(?:\/[A-Za-z0-9_-]{1,128})?$/;
 export function aiApp(uri) {
