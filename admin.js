@@ -453,9 +453,13 @@ async function rawBinaryRequest(operation, { pathParams = {}, queryParams = {}, 
 // A service flag returns its live clock in "time" ("2026 12 20 14:57:15 1"), which would
 // make every service flag change look like someone else changed it after the plan.
 const LIVE_CLOCK = /^\d{4} \d{1,2} \d{1,2} \d{1,2}:\d{2}:\d{2}( \d+)?$/;
+// Live status the PBX changes on its own (a trunk retrying its registration every minute, the address it
+// reached, a running clock). It is not a setting, so it must not cancel a plan when it moves.
+const LIVE_STATUS_FIELDS = new Set(["status", "minor", "staadr", "status1", "status2", "status3"]);
 export function settledState(data) {
-  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
-  return Object.fromEntries(Object.entries(data).filter(([name, value]) => !(name === "time" && typeof value === "string" && LIVE_CLOCK.test(value))));
+  if (Array.isArray(data)) return data.map((row) => settledState(row));
+  if (!data || typeof data !== "object") return data;
+  return Object.fromEntries(Object.entries(data).filter(([name, value]) => !LIVE_STATUS_FIELDS.has(name) && !(name === "time" && typeof value === "string" && LIVE_CLOCK.test(value))));
 }
 
 async function preimageFor(operation, pathParams, queryParams, callOperation) {
@@ -718,13 +722,21 @@ export function comparable(value) {
   if (time) return `${Number(time[1])}:${time[2]}${time[3] && time[3] !== "00" ? `:${time[3]}` : ""}`;
   return text === "false" ? "" : text;
 }
-function compareWrite(sent, readBack) {
-  const row = Array.isArray(readBack) ? readBack[0] : readBack;
+// When the read-back is a list (all trunks of a tenant), compare against the row that was changed, not the first one.
+export function readBackRowPicker(plan) {
+  const id = plan.queryParams?.trunk ?? plan.queryParams?.id;
+  return id === undefined || id === null ? null : (row) => String(row?.id) === String(id);
+}
+// Fields the PBX reads back under another name (a trunk is switched off with "dis" but listed as "disabled").
+const READ_BACK_NAMES = { dis: "disabled" };
+export function compareWrite(sent, readBack, pick = null) {
+  const row = Array.isArray(readBack) ? (pick ? readBack.find(pick) : null) || readBack[0] : readBack;
   if (!sent || typeof sent !== "object" || Array.isArray(sent) || !row || typeof row !== "object") return null;
   const applied = [], notApplied = [], cannotCheck = [];
   for (const [field, value] of Object.entries(sent)) {
-    if (!Object.hasOwn(row, field)) { cannotCheck.push({ field, why: "not in the read-back" }); continue; }
-    const now = row[field];
+    const shownAs = Object.hasOwn(row, field) ? field : READ_BACK_NAMES[field] && Object.hasOwn(row, READ_BACK_NAMES[field]) ? READ_BACK_NAMES[field] : null;
+    if (!shownAs) { cannotCheck.push({ field, why: "not in the read-back" }); continue; }
+    const now = row[shownAs];
     if (typeof now === "string" && /\[REDACTED/.test(now)) { cannotCheck.push({ field, why: "hidden value" }); continue; }
     if (comparable(value) === comparable(now)) { applied.push(field); continue; }
     notApplied.push(SECRET_FIELD.test(field) ? { field } : { field, sent: value, now });
@@ -3100,7 +3112,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : plan.precondition?.type === "audio-upload"
           ? await verifyAudioUpload(plan.pathParams, plan.precondition)
         : await preimageFor(operation, plan.pathParams, plan.queryParams, callOperation);
-      const fieldCheck = plan.method !== "DELETE" && verification?.available && plan.precondition?.type !== "audio-upload" ? compareWrite(plan.body, verification.data) : null;
+      const fieldCheck = plan.method !== "DELETE" && verification?.available && plan.precondition?.type !== "audio-upload" ? compareWrite(plan.body, verification.data, readBackRowPicker(plan)) : null;
       if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but the audio in slot ${plan.precondition.slot} is not the file that was sent (${verification.bytes} bytes read back). Do not report this as done.`), "write");
       }

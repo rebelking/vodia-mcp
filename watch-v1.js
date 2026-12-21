@@ -1,4 +1,4 @@
-// PBX trouble watch. Every few minutes the server reads the PBX on its own and looks for trouble an
+// PBX trouble watch. Every minute the server reads the PBX on its own and looks for trouble an
 // administrator wants to hear about before a customer calls: a trunk that stops registering or answering,
 // and phones that lose their registration. It only reads. When something goes wrong (or comes back) it
 // raises an event, which becomes an alert email, a card in the AI app and a note on the next tool answer.
@@ -15,7 +15,7 @@
 
 import { rateCall } from "./quality-v1.js";
 
-const DEFAULT_EVERY_MS = 5 * 60 * 1000;
+const DEFAULT_EVERY_MS = 60 * 1000; // a problem shows on two looks in a row, so it is reported within about 2 minutes
 const QUALITY_WINDOW_MS = 60 * 60 * 1000; // bad calls are counted over the last hour
 const QUALITY_MIN_CALLS = 2; // this many bad calls on one extension or trunk in that hour is a problem
 const QUALITY_MAX_FETCH = 25; // call records read per tenant per check

@@ -1,3 +1,9 @@
+## December 21, 2026 — Trunk fixes (test branch)
+
+- A change to a trunk that is failing no longer cancels itself. The PBX retries a failing trunk every minute, and its status ("retry in 60 seconds", the address it reached) was counted as a setting, so the approval link stopped working after about a minute. Live status is now ignored; a real setting change still cancels the plan.
+- Turning a trunk on or off now shows as checked on the receipt. The PBX lists that switch as "disabled", not "dis", and the check also looked at the first trunk in the list instead of the one that was changed.
+- The trouble watch now looks every minute instead of every 5, so a trunk or phone that goes down is reported within about 2 minutes (it still has to show on two looks in a row). `VODIA_WATCH_EVERY_MS` still changes it.
+
 ## 1.2.0 — December 20, 2026
 
 Everything below, down to the 1.1.0 follow-up, is in this release. The main additions since 1.1.0:
