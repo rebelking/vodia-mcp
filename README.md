@@ -84,6 +84,31 @@ This check is on your server, not in the AI app. If a message, a caller name or 
 
 This protects changes. An AI app can still *read* everything its user can see.
 
+## Let AI work freely
+
+One button on the **Changes and approvals** page lets AI apps do everything for 15 minutes, 1, 4 or 8 hours: everyday and sensitive changes, deletes, tenant deletes, tenants and DNS, software updates and restarts. No approval links and no cards. Each change ends with a one-line receipt in the chat and is in **History**. Only AWS changes still ask. It turns itself off when the time is up, when you click **Turn off now**, or when the server restarts. Deletes and system-wide changes are only covered when `VODIA_ADMIN_PROFILE="full"`.
+
+## Snapshots
+
+Before every account delete the server saves a snapshot of those accounts' settings, passwords included, encrypted on this server. Asking to restore a snapshot (`plan_snapshot_action`) creates the accounts again with the same settings, so phones re-register on their own. You can also ask for a snapshot of some accounts, a tenant or the whole PBX at any time. Voicemail, recordings and call history are not in a snapshot. The PBX's own system snapshots are listed too, and can be restored or deleted.
+
+| Setting in `/etc/vodia-mcp.env` | What it does |
+| --- | --- |
+| `VODIA_SNAPSHOT_DAYS` | Days a snapshot is kept. Default 7 |
+| `VODIA_SNAPSHOT_DIR` | Where snapshots are kept. Default `/var/lib/vodia-mcp/snapshots` |
+| `VODIA_SNAPSHOT_BEFORE_DELETE` | `off` stops the snapshot before deletes. Default on |
+
+## Software updates and restarts
+
+AI apps can show the running PBX version and the newer ones on portal.vodia.com (`get_software_status`), and install one (`plan_software_update`); a snapshot of every tenant is saved first and the answer says when the PBX is back. A restart asks whether to restart the PBX application or reboot the whole server. The PBX's API has no restart, so this server runs a command you set:
+
+```bash
+VODIA_RESTART_APP_COMMAND="ssh root@pbx.example.com systemctl restart vodia"
+VODIA_REBOOT_SERVER_COMMAND="ssh root@pbx.example.com reboot"
+```
+
+Without them, restarts are not offered.
+
 ## Other limits
 
 Deleting things, and system-wide changes such as licenses, certificates and administrators, are **off**. To allow them, set `VODIA_ENABLE_DESTRUCTIVE` or `VODIA_ENABLE_CRITICAL_WRITES` to `"true"` in `/etc/vodia-mcp.env`, then run `sudo systemctl restart vodia-mcp`.

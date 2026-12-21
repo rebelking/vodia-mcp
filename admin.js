@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +11,7 @@ import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
+import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
   approveLearnedOperation,
   disableLearnedOperation,
@@ -1033,7 +1035,7 @@ async function verifyAccountsCreated(callOperation, domain, accounts) {
   };
 }
 
-const BULK_DELETE_LIMIT = 100;
+const BULK_DELETE_LIMIT = 400;
 function accountLabel(data) {
   const row = Array.isArray(data) ? data[0] : data;
   const name = [row?.first_name, row?.display_name].map((v) => String(v ?? "").trim()).filter(Boolean).join(" ") || String(row?.name ?? row?.display ?? "").trim();
@@ -2876,7 +2878,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   server.registerTool("plan_delete_accounts", {
     title: "Plan deletion of several accounts",
     description: `Plan permanent deletion of up to ${BULK_DELETE_LIMIT} accounts in one tenant, given as a list or range such as "2046-2100" or "7101,7102". Every account is read first; a number that does not exist stops the plan, unless skip_missing is true, which leaves missing numbers out and says which. Requires the destructive policy switch. A person approves the whole list once, then apply_delete_accounts deletes them.`,
-    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(2000).optional().describe("A list or range of numbers, split on commas and dashes"), exact_accounts: z.array(z.string().min(1).max(128)).max(100).optional().describe("Account names exactly as they are, never split or expanded. Use this for names that contain commas or dashes"), reason: z.string().min(3).max(500), skip_missing: z.boolean().optional().describe("true: leave out account numbers that do not exist instead of stopping. The answer lists the ones left out") },
+    inputSchema: { domain: z.string().min(1), accounts: z.string().min(1).max(4000).optional().describe("A list or range of numbers, split on commas and dashes"), exact_accounts: z.array(z.string().min(1).max(128)).max(400).optional().describe("Account names exactly as they are, never split or expanded. Use this for names that contain commas or dashes"), reason: z.string().min(3).max(500), skip_missing: z.boolean().optional().describe("true: leave out account numbers that do not exist instead of stopping. The answer lists the ones left out") },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
   }, async ({ domain, accounts, exact_accounts, reason, skip_missing }) => {
@@ -2954,6 +2956,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const policy = operationPolicy(operation);
       if (!policy.allowed) throw new Error(`Deleting accounts is blocked by administrator policy: ${policy.reason}`);
       plan.used = true;
+      // A snapshot first, so the delete can be undone. If it cannot be saved, nothing is deleted.
+      let snapshot = null;
+      if (snapshotsBeforeDelete()) {
+        try { snapshot = await takeSnapshot({ callOperation, tenants: [plan.domain], accountsOf: { [plan.domain]: plan.accounts.map((item) => item.account) }, trigger: "before delete", reason: plan.reason, by: actor }); }
+        catch (error) { plan.used = false; throw new Error(`The snapshot before the delete did not work, so nothing was deleted: ${String(error?.message || error).slice(0, 200)}`); }
+        audit("snapshot_taken", { actor, snapshot: snapshot.id, count: snapshot.count, trigger: "before delete", change_id: plan.changeId });
+      }
       const results = [];
       let failedAt = null;
       for (const item of plan.accounts) {
@@ -2981,10 +2990,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const deleted = results.filter((row) => row.deleted).length;
       const notAttempted = plan.accounts.length - results.length;
       audit("accounts_deleted", { actor, change_id: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted });
-      const deleteDone = success({ changeId: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted, results },
+      const deleteDone = success({ changeId: plan.changeId, domain: plan.domain, total: plan.accounts.length, deleted, failedAt, notAttempted, results, ...(snapshot ? { snapshot: { id: snapshot.id, keptUntil: snapshot.keptUntil, undo: `plan_snapshot_action with action restore and snapshot_id ${snapshot.id}` } } : {}) },
         { changesMade: deleted > 0, partial: deleted !== plan.accounts.length },
         failedAt ? `Stopped at ${failedAt}. ${deleted} of ${plan.accounts.length} accounts were deleted; the rest were not touched.` : `${deleted} of ${plan.accounts.length} accounts deleted.`);
-      return withReceipt(deleteDone, deleteReceipt({ plan, results, notAttempted }));
+      return withReceipt(deleteDone, { ...deleteReceipt({ plan, results, notAttempted }), ...(snapshot ? { snapshot: { id: snapshot.id } } : {}) });
     } catch (error) { return failure(error, "apply account deletion"); }
   });
 
@@ -3060,6 +3069,12 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       // A switch may have been turned off since the plan was made.
       const policyNow = operationPolicy(operation, { safeWrapper: plan.safeWrapper, riskOverride: plan.riskOverride });
       if (!policyNow.allowed) throw new Error(`Nothing was changed. ${policyNow.reason}`);
+      let snapshot = null;
+      if (plan.operationId === "delete_rest_domain_domain_addacc_ext" && snapshotsBeforeDelete()) {
+        try { snapshot = await takeSnapshot({ callOperation, tenants: [plan.pathParams.domain], accountsOf: { [plan.pathParams.domain]: [String(plan.pathParams.ext)] }, trigger: "before delete", reason: plan.reason, by: actor }); }
+        catch (error) { throw new Error(`The snapshot before the delete did not work, so nothing was deleted: ${String(error?.message || error).slice(0, 200)}`); }
+        audit("snapshot_taken", { actor, snapshot: snapshot.id, count: snapshot.count, trigger: "before delete", change_id });
+      }
       const result = await rawRequest(operation, plan);
       if (plan.autoRestoreSeconds && plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object") {
         const source = Array.isArray(plan.preimage.data) ? plan.preimage.data[0] : plan.preimage.data;
@@ -3137,7 +3152,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         return failure(new Error(`The PBX answered HTTP ${result.status}, but account ${plan.pathParams.ext} is still there. Do not report this as deleted.`), "write");
       }
       const done = success(data, { requestHash: plan.requestHash }, `${approvalInfo()?.asked === false ? "Vodia change applied without asking (the setup page lets this kind of change run without a link)." : "Approved Vodia change applied."}${fieldCheck ? fieldCheckMessage(fieldCheck) : appliedCheckNote(plan, verification)}`);
-      return withReceipt(done, singleChangeReceipt({ plan, change_id, verification, fieldCheck, operation }));
+      if (snapshot) { done.structuredContent.data = { ...(done.structuredContent.data || {}), snapshot: { id: snapshot.id, keptUntil: snapshot.keptUntil, undo: `plan_snapshot_action with action restore and snapshot_id ${snapshot.id}` } }; }
+      return withReceipt(done, { ...singleChangeReceipt({ plan, change_id, verification, fieldCheck, operation }), ...(snapshot ? { snapshot: { id: snapshot.id } } : {}) });
     } catch (error) { return failure(error, "write"); }
   });
 
@@ -3217,6 +3233,297 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const safeMessages = messages.map((message) => include_raw_messages ? message : { timestamp: message.timestamp, startLine: message.startLine, callId: message.callId, cseq: message.cseq, reason: message.reason, userAgent: message.userAgent });
       return success(redactSensitive({ summary: summarizeSipDialog(messages), messages: safeMessages }), { domain, callId: call_id, pcapBytes: buffer.length, redactionApplied: true }, `Retrieved and parsed ${messages.length} SIP messages.`);
     } catch (error) { return failure(error); }
+  });
+  // ---------- Snapshots, software updates and restarts ----------
+  registerMaintenanceTools(server, { audit, success, failure, callOperation, actor, outputSchema });
+
+}
+
+// Plans for snapshot restores and deletes, software updates and restarts. Each has its own apply tool.
+const maintenancePlans = keepPlans(new Map(), (plan) => ({
+  title: plan.title,
+  where: plan.where,
+  about: plan.about,
+  rows: plan.rows,
+  reason: plan.reason,
+  path: plan.path,
+  risk: plan.risk,
+  needs: plan.needs,
+}));
+const MAINTENANCE_TTL_MS = 15 * 60 * 1000;
+const PORTAL = "https://portal.vodia.com/downloads/pbx";
+const versionOf = (status) => String(status?.version ?? status?.pbx_version ?? status?.sw_version ?? status?.build ?? "").trim();
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+// Runs a command an administrator put in the env file. Never anything an AI app sent.
+function runConfigured(command) {
+  return new Promise((done, fail) => {
+    execFile("/bin/sh", ["-c", command], { timeout: 60_000 }, (error, stdout, stderr) => error ? fail(new Error(`${error.message}${stderr ? `: ${String(stderr).slice(0, 300)}` : ""}`)) : done(String(stdout || "").slice(0, 500)));
+  });
+}
+async function pbxStatus(callOperation) { return (await callOperation("get_rest_system_status", {})).data || {}; }
+// Waits for the PBX to go away and come back. Returns how long it was down, and the version it came back with.
+async function waitForPbx(callOperation, { goneFirst = true, maxSeconds = 300 } = {}) {
+  const start = Date.now(); let wentDown = !goneFirst, downAt = null;
+  while (Date.now() - start < maxSeconds * 1000) {
+    let status = null;
+    try { status = await pbxStatus(callOperation); } catch {}
+    if (!status && !wentDown) { wentDown = true; downAt = Date.now(); }
+    if (status && wentDown) return { back: true, downSeconds: downAt ? Math.round((Date.now() - downAt) / 1000) : null, version: versionOf(status), status };
+    if (status && !wentDown && Date.now() - start > 45_000) return { back: true, downSeconds: 0, version: versionOf(status), status, neverWentDown: true };
+    await sleep(3000);
+  }
+  return { back: false };
+}
+async function phoneAndTrunkCounts(callOperation) {
+  try {
+    const status = await pbxStatus(callOperation);
+    const pick = (...names) => { for (const name of names) if (status[name] !== undefined) return status[name]; return null; };
+    return { registrations: pick("registrations", "regs", "registered"), trunks: pick("trunks", "trunks_up"), calls: pick("calls", "active_calls") };
+  } catch { return null; }
+}
+// Which versions are on portal.vodia.com, newest first, by checking the version files that would follow the running one.
+async function availableVersions(running) {
+  const match = /^(\d+)\.(\d+)/.exec(running || "");
+  if (!match) return [];
+  const major = Number(match[1]), minor = Number(match[2]), tries = [];
+  for (let m = minor + 1; m <= minor + 6; m++) tries.push(`${major}.${m}`);
+  for (let m = 0; m <= 3; m++) tries.push(`${major + 1}.${m}`);
+  const found = [];
+  await Promise.all(tries.flatMap((v) => [v, `${v}.beta`]).map(async (v) => {
+    try { const res = await fetch(`${PORTAL}/version-${v}.xml`, { method: "GET", signal: AbortSignal.timeout(8000) }); if (res.ok && /<\w/.test((await res.text()).slice(0, 400))) found.push(v); } catch {}
+  }));
+  return found.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+}
+
+export function registerMaintenanceTools(server, { audit, success, failure, callOperation, actor, outputSchema }) {
+  const savePlan = (plan) => {
+    const off = (plan.needs || []).filter((name) => PERMISSIONS[name] && !permissionOn(name));
+    if (off.length) throw new Error(`Nothing was planned. The ${off.map((name) => `"${PERMISSIONS[name].title}"`).join(" and ")} switch is off. A person turns it on, or turns on "Let AI work freely", on the setup page.`);
+    for (const [id, old] of maintenancePlans) if (old.expiresAt.getTime() <= Date.now()) maintenancePlans.delete(id);
+    plan.changeId = `${plan.kind}-${randomUUID()}`; plan.actor = String(actor || "unknown"); plan.expiresAt = new Date(Date.now() + MAINTENANCE_TTL_MS); plan.used = false;
+    maintenancePlans.set(plan.changeId, plan);
+    planAudit(plan.changeId, { actor, tool: plan.tool, risk: plan.risk, needs: plan.needs, reason: plan.reason, expires_at: plan.expiresAt.toISOString() });
+    return plan;
+  };
+  const planOut = (plan, text) => success({ changeId: plan.changeId, title: plan.title, where: plan.where, about: plan.about, rows: plan.rows, requiredConfirmation: plan.requiredConfirmation, expiresAt: plan.expiresAt.toISOString(), applyWith: "apply_maintenance_change" }, { approvalRequired: true, changesMade: false }, text);
+  const tenantsAll = async () => {
+    const list = (await callOperation("get_rest_system_domains", {})).data;
+    return (Array.isArray(list) ? list : []).map((row) => String(row?.domain || row?.name || row || "")).filter(Boolean).filter(tenantAllowed);
+  };
+
+  server.registerTool("take_snapshot", {
+    title: "Take a snapshot",
+    description: "Save a copy of accounts' settings on the MCP server (encrypted) so they can be put back later with plan_snapshot_action. Scope: some accounts in a tenant, a whole tenant, or the whole PBX (every tenant). Changes nothing on the PBX. A snapshot is also taken on its own before every account delete. Voicemail, recordings and call history are not in it.",
+    inputSchema: { scope: z.enum(["accounts", "tenant", "pbx"]), domain: z.string().optional(), accounts: z.string().max(2000).optional().describe("For scope accounts: a list or range such as 7101-7110"), reason: z.string().max(300).optional() },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ scope, domain, accounts, reason }) => {
+    audit("take_snapshot", { actor, scope, domain, accounts });
+    try {
+      let tenants, accountsOf = null;
+      if (scope === "pbx") tenants = await tenantsAll();
+      else {
+        if (!domain) throw new Error("Say which tenant.");
+        tenants = [enforceTenant({ domain })];
+        if (scope === "accounts") {
+          const wanted = [...new Set(requestedAccounts(accounts || ""))];
+          if (!wanted.length) throw new Error("Say which accounts, for example 7101-7110.");
+          accountsOf = { [tenants[0]]: wanted };
+        }
+      }
+      const meta = await takeSnapshot({ callOperation, tenants, accountsOf, trigger: "taken by hand", reason: reason || "", by: actor });
+      audit("snapshot_taken", { actor, snapshot: meta.id, count: meta.count, tenants: meta.tenants.map((t) => t.tenant) });
+      return success(meta, { changesPbx: false }, `Snapshot ${meta.id} saved: ${meta.count} account${meta.count === 1 ? "" : "s"} on ${meta.tenants.map((t) => t.tenant).join(", ")}. Kept until ${meta.keptUntil.slice(0, 10)}.`);
+    } catch (error) { return failure(error, "take snapshot"); }
+  });
+
+  server.registerTool("list_snapshots", {
+    title: "List snapshots",
+    description: "List snapshots: the ones this MCP server keeps (taken by hand or before deletes, with date, tenants, account count, size and what triggered them) and the PBX's own system snapshots.",
+    inputSchema: {},
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async () => {
+    try {
+      const mcp = listSnapshots().map((row) => ({ ...row, tenants: row.tenants.map((t) => ({ tenant: t.tenant, count: t.count, accounts: t.accounts.slice(0, 50) })) }));
+      let pbx = [];
+      try { pbx = ((await callOperation("get_rest_system_snapshot_2", {})).data || []).map((row) => ({ id: row.name, at: row.time ? new Date(row.time * 1000).toISOString() : null, state: row.state })); } catch {}
+      return success({ mcpSnapshots: mcp, pbxSnapshots: pbx, keepDays: keepDays(), spaceBytes: snapshotSpace() }, {}, `${mcp.length} MCP snapshot${mcp.length === 1 ? "" : "s"} and ${pbx.length} PBX system snapshot${pbx.length === 1 ? "" : "s"}.`);
+    } catch (error) { return failure(error, "list snapshots"); }
+  });
+
+  server.registerTool("plan_snapshot_action", {
+    title: "Plan a snapshot restore or delete",
+    description: "Plan putting a snapshot back (restore) or removing it (delete). For an MCP snapshot (id snap-...), restore creates any account that is gone and writes back its saved settings, passwords included, so phones re-register on their own; give account to restore just one. For a PBX system snapshot (id from list_snapshots pbxSnapshots), restore puts the whole PBX back to that snapshot. Apply with apply_maintenance_change.",
+    inputSchema: { action: z.enum(["restore", "delete"]), snapshot_id: z.string().min(1).max(120), account: z.string().max(128).optional(), domain: z.string().optional(), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
+  }, async ({ action, snapshot_id, account, domain, reason }) => {
+    audit("plan_snapshot_action", { actor, action, snapshot_id, account, domain, reason });
+    try {
+      const id = String(snapshot_id).trim();
+      if (validId(id)) {
+        const meta = snapshotMeta(id);
+        if (!meta) throw new Error(`Snapshot ${id} was not found.`);
+        if (action === "delete") {
+          const plan = savePlan({ kind: "snapshot", tool: "plan_snapshot_action", action, mcp: true, snapshotId: id, title: `Delete snapshot ${id}`, where: "This MCP server", about: "Removes the saved copy. The PBX is not touched.", rows: [{ name: "Snapshot", before: `${meta.count} accounts, ${meta.at}`, after: "deleted" }], reason, risk: "destructive", needs: ["deletes"], requiredConfirmation: `DELETE SNAPSHOT ${id}` });
+          return planOut(plan, "Snapshot delete planned.");
+        }
+        let parts = meta.tenants;
+        if (domain) parts = parts.filter((t) => t.tenant === String(domain).toLowerCase());
+        if (account) parts = parts.map((t) => ({ ...t, accounts: t.accounts.filter((a) => a === String(account)) })).filter((t) => t.accounts.length);
+        if (!parts.length) throw new Error(account ? `Account ${account} is not in snapshot ${id}.` : "Nothing in that snapshot matches.");
+        parts.forEach((t) => enforceTenant({ domain: t.tenant }));
+        const rows = parts.flatMap((t) => t.accounts.map((a) => ({ name: `${a} on ${t.tenant}`, after: "restored from snapshot" })));
+        const plan = savePlan({ kind: "snapshot", tool: "plan_snapshot_action", action, mcp: true, snapshotId: id, only: parts.map((t) => ({ tenant: t.tenant, accounts: t.accounts })), title: `Restore ${rows.length} account${rows.length === 1 ? "" : "s"} from snapshot ${id}`, where: parts.map((t) => t.tenant).join(", "), about: `Puts back the settings saved ${meta.at}. Accounts that are gone are created again. Settings changed since then are overwritten.`, rows, reason, risk: "elevated", needs: ["sensitive"], requiredConfirmation: `RESTORE SNAPSHOT ${id}` });
+        return planOut(plan, "Snapshot restore planned.");
+      }
+      // A PBX system snapshot.
+      const list = (await callOperation("get_rest_system_snapshot_2", {})).data || [];
+      const found = list.find((row) => row.name === id);
+      if (!found) throw new Error(`There is no snapshot called ${id}. Use list_snapshots.`);
+      const when = found.time ? new Date(found.time * 1000).toISOString() : "an unknown time";
+      const plan = action === "delete"
+        ? savePlan({ kind: "snapshot", tool: "plan_snapshot_action", action, mcp: false, snapshotId: id, title: `Delete PBX snapshot ${id}`, where: "The whole PBX", about: "Permanently removes this system snapshot from the PBX.", rows: [{ name: "PBX snapshot", before: when, after: "deleted" }], reason, risk: "destructive", needs: ["bigdeletes"], requiredConfirmation: `DELETE PBX SNAPSHOT ${id}` })
+        : savePlan({ kind: "snapshot", tool: "plan_snapshot_action", action, mcp: false, snapshotId: id, title: `Restore the whole PBX from snapshot ${id}`, where: "The whole PBX", about: `Puts the PBX back to how it was at ${when}. Every change made since then is lost. Calls may drop.`, rows: [{ name: "PBX snapshot", before: "now", after: when }], reason, risk: "critical", needs: ["system"], requiredConfirmation: `RESTORE PBX SNAPSHOT ${id}` });
+      return planOut(plan, `PBX snapshot ${action} planned.`);
+    } catch (error) { return failure(error, "plan snapshot action"); }
+  });
+
+  server.registerTool("get_software_status", {
+    title: "Software version and updates",
+    description: "Show the PBX version that is running, newer versions found on portal.vodia.com, and the progress of any software update. Changes nothing.",
+    inputSchema: {},
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  }, async () => {
+    try {
+      const status = await pbxStatus(callOperation);
+      const running = versionOf(status);
+      let update = null; try { update = (await callOperation("get_rest_system_swupdate", {})).data; } catch {}
+      const newer = await availableVersions(running);
+      const notes = newer.length ? `${PORTAL.replace("/downloads/pbx", "")} has the release notes for ${newer.join(", ")}.` : null;
+      return success({ running, build: status.build_date || status.build || null, newer, updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer on portal.vodia.com: ${newer.join(", ")}.` : " Nothing newer found on portal.vodia.com."}`);
+    } catch (error) { return failure(error, "software status"); }
+  });
+
+  server.registerTool("plan_software_update", {
+    title: "Plan a PBX software update",
+    description: "Plan installing a PBX version from portal.vodia.com, such as 70.5 or 70.5.beta (get_software_status lists what is there). A snapshot of every tenant's accounts is taken first. Apply with apply_maintenance_change; it waits for the PBX to come back and reports the new version and how long it was down.",
+    inputSchema: { version: z.string().regex(/^\d+\.\d+(?:\.\d+)?(?:\.beta)?$/), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: true },
+  }, async ({ version, reason }) => {
+    audit("plan_software_update", { actor, version, reason });
+    try {
+      const url = `${PORTAL}/version-${version}.xml`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`portal.vodia.com has no version ${version} (HTTP ${res.status}).`);
+      const running = versionOf(await pbxStatus(callOperation));
+      const plan = savePlan({ kind: "swupdate", tool: "plan_software_update", url, version, running, title: `Update the PBX from ${running || "?"} to ${version}`, where: "The whole PBX", about: "A snapshot of every tenant's accounts is saved first. The PBX restarts during the update; calls drop.", rows: [{ name: "Version", before: running || "unknown", after: version }], reason, path: "/rest/system/swupdate", risk: "critical", needs: ["system"], requiredConfirmation: `UPDATE PBX TO ${version}` });
+      return planOut(plan, "Software update planned.");
+    } catch (error) { return failure(error, "plan software update"); }
+  });
+
+  server.registerTool("plan_pbx_restart", {
+    title: "Plan a PBX restart or server reboot",
+    description: "Plan restarting the PBX application only, or rebooting the whole server. ALWAYS ask the person which one first, unless they already said. Apply with apply_maintenance_change; it waits until the PBX is back and reports how long it was down and how many phones and trunks came back.",
+    inputSchema: { mode: z.enum(["application", "server"]).describe("application: restart the PBX program only. server: reboot the whole machine"), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
+  }, async ({ mode, reason }) => {
+    audit("plan_pbx_restart", { actor, mode, reason });
+    try {
+      const command = mode === "application" ? process.env.VODIA_RESTART_APP_COMMAND : process.env.VODIA_REBOOT_SERVER_COMMAND;
+      if (!command) throw new Error(`This MCP server is not set up to ${mode === "application" ? "restart the PBX application" : "reboot the PBX server"}. An administrator sets ${mode === "application" ? "VODIA_RESTART_APP_COMMAND" : "VODIA_REBOOT_SERVER_COMMAND"} in the env file, for example ssh pbx 'systemctl restart vodia'. Nothing was planned.`);
+      const plan = savePlan({ kind: "restart", tool: "plan_pbx_restart", mode, title: mode === "application" ? "Restart the PBX application" : "Reboot the whole PBX server", where: "The whole PBX", about: "Calls in progress drop. Phones register again on their own.", rows: [{ name: "Restart", after: mode === "application" ? "PBX application only" : "whole server" }], reason, risk: "critical", needs: ["system"], requiredConfirmation: mode === "application" ? "RESTART PBX APPLICATION" : "REBOOT PBX SERVER" });
+      return planOut(plan, "Restart planned.");
+    } catch (error) { return failure(error, "plan restart"); }
+  });
+
+  server.registerTool("apply_maintenance_change", {
+    _meta: receiptMeta,
+    title: "Apply a snapshot, software update or restart plan",
+    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update or plan_pbx_restart, with its exact confirmation.",
+    inputSchema: { change_id: z.string().min(1).max(200), confirmation: z.string().min(1).max(512) },
+    outputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  }, async ({ change_id, confirmation }) => {
+    audit("apply_maintenance_change", { actor, change_id, confirmation: "[REDACTED_CONFIRMATION]" });
+    try {
+      const plan = maintenancePlans.get(String(change_id || "").trim());
+      if (!plan || plan.used) throw new Error("Plan was not found, expired, or was already used.");
+      if (Date.now() > plan.expiresAt.getTime()) { maintenancePlans.delete(plan.changeId); throw new Error("Plan expired. Plan it again."); }
+      if (String(actor || "unknown") !== plan.actor) throw new Error("Plan belongs to a different administrator identity.");
+      if (String(confirmation || "") !== plan.requiredConfirmation) throw new Error(`This plan requires confirmation exactly ${plan.requiredConfirmation}.`);
+      requireApproved();
+      plan.used = true; maintenancePlans.delete(plan.changeId);
+      const rows = []; let text = "", snapshot = null;
+
+      if (plan.kind === "snapshot" && plan.mcp && plan.action === "delete") {
+        const gone = removeSnapshot(plan.snapshotId);
+        rows.push({ label: `Snapshot ${plan.snapshotId}`, before: "kept", after: gone ? "deleted" : "already gone", status: "ok" });
+        text = gone ? `Snapshot ${plan.snapshotId} deleted.` : `Snapshot ${plan.snapshotId} was already gone.`;
+      } else if (plan.kind === "snapshot" && plan.mcp) {
+        const saved = readSnapshot(plan.snapshotId);
+        for (const part of plan.only) {
+          const tenantSaved = saved.tenants.find((t) => t.tenant === part.tenant);
+          for (const number of part.accounts) {
+            const item = tenantSaved?.accounts.find((a) => a.account === number);
+            if (!item) { rows.push({ label: `${number} on ${part.tenant}`, status: "bad", note: "Not in the snapshot." }); continue; }
+            let exists = true;
+            try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: part.tenant, ext: number } }); }
+            catch (error) { if (/HTTP 404/.test(String(error?.message || error))) exists = false; else { rows.push({ label: `${number} on ${part.tenant}`, status: "bad", note: `Could not read it: ${String(error?.message || error).slice(0, 160)}` }); continue; } }
+            try {
+              if (!exists) {
+                const body = item.type === "extensions" ? { type: "extensions", account_ext: number } : { type: item.type, account: number };
+                await rawRequest(operationsById.get("post_rest_domain_domain_addacc"), { pathParams: { domain: part.tenant }, body });
+              }
+              await rawRequest(operationsById.get("post_rest_domain_domain_user_settings_ext"), { pathParams: { domain: part.tenant, ext: number }, body: restorable(item.settings) });
+              rows.push({ label: `${number} on ${part.tenant}`, before: exists ? "existed" : "gone", after: exists ? "settings put back" : "created again with its settings", status: "ok" });
+            } catch (error) { rows.push({ label: `${number} on ${part.tenant}`, status: "bad", note: String(error?.message || error).slice(0, 200) }); }
+          }
+        }
+        const ok = rows.filter((r) => r.status === "ok").length;
+        text = `Restored ${ok} of ${rows.length} account${rows.length === 1 ? "" : "s"} from snapshot ${plan.snapshotId}. Voicemail, recordings and call history were not in the snapshot.`;
+      } else if (plan.kind === "snapshot") {
+        const operation = operationsById.get(plan.action === "delete" ? "delete_rest_system_snapshot" : "get_rest_system_snapshot_2");
+        const { url } = buildUrl(operation, {}, { id: plan.snapshotId });
+        const res = await fetch(url, { method: operation.method, headers: { Accept: "application/json", Authorization: authorization(), "User-Agent": `vodia-mcp-admin/${CONNECTOR_VERSION}` }, signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) throw new Error(`The PBX answered HTTP ${res.status} to the snapshot ${plan.action}.`);
+        rows.push({ label: `PBX snapshot ${plan.snapshotId}`, after: plan.action === "delete" ? "deleted" : "restore started", status: plan.action === "delete" ? "ok" : "unchecked" });
+        text = plan.action === "delete" ? `PBX snapshot ${plan.snapshotId} deleted.` : `The PBX is restoring snapshot ${plan.snapshotId}. It may restart.`;
+      } else if (plan.kind === "swupdate") {
+        try { snapshot = await takeSnapshot({ callOperation, tenants: await tenantsAll(), trigger: `before update to ${plan.version}`, reason: plan.reason, by: actor }); }
+        catch (error) { throw new Error(`The snapshot before the update did not work, so the update was not started: ${error.message}`); }
+        await rawRequest(operationsById.get("post_rest_system_swupdate"), { body: { url: plan.url } });
+        // Follow the PBX's own progress, then wait for it to come back.
+        const start = Date.now(); let progress = null;
+        while (Date.now() - start < 600_000) {
+          try { progress = (await callOperation("get_rest_system_swupdate", {})).data; } catch { break; }
+          if (progress?.finished) break;
+          await sleep(4000);
+        }
+        if (progress?.finished && !progress.success) throw new Error(`The PBX says the update to ${plan.version} did not succeed. Snapshot ${snapshot.id} was saved first.`);
+        const back = await waitForPbx(callOperation, { goneFirst: false, maxSeconds: 300 });
+        const counts = await phoneAndTrunkCounts(callOperation);
+        rows.push({ label: "Version", before: plan.running || "unknown", after: back.version || "unknown", status: back.back && back.version && back.version.startsWith(plan.version.replace(/\.beta$/, "")) ? "ok" : "unchecked" });
+        if (counts) rows.push({ label: "After the update", after: `registrations ${counts.registrations ?? "?"}, trunks ${counts.trunks ?? "?"}`, status: "unchecked" });
+        text = back.back ? `Updated the PBX from ${plan.running || "?"} to ${back.version || plan.version}.${counts?.registrations != null ? ` ${counts.registrations} registrations back.` : ""}` : "The update was sent, but the PBX had not answered again after 5 minutes. Check it.";
+      } else if (plan.kind === "restart") {
+        const command = plan.mode === "application" ? process.env.VODIA_RESTART_APP_COMMAND : process.env.VODIA_REBOOT_SERVER_COMMAND;
+        if (!command) throw new Error("The restart command was removed from the env file. Nothing was done.");
+        await runConfigured(command);
+        const back = await waitForPbx(callOperation, { goneFirst: true, maxSeconds: plan.mode === "server" ? 600 : 300 });
+        const counts = await phoneAndTrunkCounts(callOperation);
+        rows.push({ label: plan.mode === "application" ? "PBX application" : "PBX server", before: "running", after: back.back ? "back up" : "not back yet", status: back.back ? "ok" : "bad", note: back.downSeconds != null ? `Down ${back.downSeconds} s.` : undefined });
+        if (counts) rows.push({ label: "After the restart", after: `registrations ${counts.registrations ?? "?"}, trunks ${counts.trunks ?? "?"}`, status: "unchecked" });
+        text = back.back ? `${plan.mode === "application" ? "Restarted the PBX application" : "Rebooted the PBX server"}.${back.downSeconds != null ? ` Down ${back.downSeconds} s.` : ""}${counts?.registrations != null ? ` ${counts.registrations} registrations back.` : ""}` : "The restart was sent, but the PBX had not answered again in time. Check the server.";
+      }
+      audit("maintenance_change_applied", { actor, change_id: plan.changeId, kind: plan.kind, action: plan.action || plan.mode || plan.version });
+      const done = success({ changeId: plan.changeId, kind: plan.kind, rows, ...(snapshot ? { snapshot: { id: snapshot.id, count: snapshot.count } } : {}) }, { changesMade: true }, text);
+      return withReceipt(done, { title: plan.title, tenant: plan.where, changeId: plan.changeId, reason: plan.reason, rows, ...(snapshot ? { snapshot: { id: snapshot.id } } : {}) });
+    } catch (error) { return failure(error, "apply maintenance change"); }
   });
 }
 
