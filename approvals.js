@@ -231,9 +231,38 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     }
     return { on: true, until };
   }
+  // Free mode: one timer, every kind of PBX change runs with no approval link and no card.
+  // Stored as 'free' = {until, by, turnedOn:[switches it turned on]}. Ends on its timer, on Stop,
+  // or when the server starts again, and then turns off exactly the switches it turned on.
+  function freeRow() { const row = db.prepare("SELECT value FROM mcp_settings WHERE name='free'").get(); if (!row) return null; try { return JSON.parse(row.value); } catch { return null; } }
+  function endFree(by, why) {
+    const row = freeRow(); if (!row) return false;
+    db.prepare("DELETE FROM mcp_settings WHERE name='free'").run();
+    for (const name of Object.keys(PERMISSIONS)) {
+      const state = permission(name);
+      if (row.turnedOn?.includes(name) && state.on) db.prepare("UPDATE mcp_settings SET value=?,changed_at=?,changed_by=? WHERE name=?").run(JSON.stringify({ on: false, until: null }), Date.now(), by, `perm:${name}`);
+      else if (state.on && state.noAsk) db.prepare("UPDATE mcp_settings SET value=? WHERE name=?").run(JSON.stringify({ on: true, until: state.until }), `perm:${name}`);
+    }
+    db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes','yes',?,?) ON CONFLICT(name) DO UPDATE SET value='yes',changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(Date.now(), by);
+    audit("free_mode_ended", { actor: by, why });
+    return true;
+  }
+  function freeMode() {
+    const row = freeRow();
+    if (!row) return { on: false, until: null };
+    if (row.until && row.until <= Date.now()) { endFree("timer", "timer ran out"); return { on: false, until: null }; }
+    return { on: true, until: row.until || null, by: row.by || null, covers: row.covers || [] };
+  }
+  // A restart always ends free mode, so it never comes back on by surprise.
+  endFree("server", "server started");
   // Whether a person must approve this change on the page. Plans that say what they need
-  // (account and PBX changes) can skip it; anything else (tenants, AWS, DNS) always asks.
-  function mustAsk(needs) {
+  // (account and PBX changes) can skip it; anything else (tenants, AWS, DNS) always asks,
+  // except in free mode, where only AWS (money) still asks.
+  function mustAsk(needs, tool = "") {
+    if (freeMode().on && !/^(?:aws_|msp_)/.test(tool)) {
+      if (!Array.isArray(needs) || !needs.length) return false;
+      return needs.some((name) => PERMISSIONS[name] && !permission(name).on);
+    }
     if (!Array.isArray(needs)) return true;
     if (!needs.length) return !noAsk("changes");
     return needs.some((name) => !PERMISSIONS[name] || !permission(name).on || !noAsk(name));
@@ -262,6 +291,26 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     permissions: () => Object.fromEntries(Object.keys(PERMISSIONS).map((name) => [name, permission(name)])),
     noAsk,
     mustAsk,
+    freeMode,
+    // Turns free mode on for every switch the server profile allows. Returns what it covers and what it could not.
+    startFree(minutes, by, allowed = () => true) {
+      endFree(by, "started again");
+      const until = Date.now() + Math.round(minutes) * 60_000, turnedOn = [], covers = [], skipped = [];
+      if (!changesOn()) db.prepare("UPDATE mcp_settings SET value='on',changed_at=?,changed_by=? WHERE name='changes'").run(Date.now(), by);
+      for (const name of Object.keys(PERMISSIONS)) {
+        if (!allowed(name)) { skipped.push(name); continue; }
+        const state = permission(name);
+        if (!state.on) turnedOn.push(name);
+        db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES (?,?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by")
+          .run(`perm:${name}`, JSON.stringify({ on: true, until: state.on ? state.until : until, noAsk: true, noAskUntil: until }), Date.now(), by);
+        covers.push(name);
+      }
+      db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('ask:changes',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(`no@${until}`, Date.now(), by);
+      db.prepare("INSERT INTO mcp_settings (name,value,changed_at,changed_by) VALUES ('free',?,?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value,changed_at=excluded.changed_at,changed_by=excluded.changed_by").run(JSON.stringify({ until, by, turnedOn, covers }), Date.now(), by);
+      audit("free_mode_started", { actor: by, until: new Date(until).toISOString(), covers, skipped });
+      return { until, covers, skipped };
+    },
+    stopFree: (by) => endFree(by, "stopped"),
     // Changes whenever any setting changes, a timer running out included. Same value on the setup page.
     revision() { Object.keys(PERMISSIONS).forEach(permission); return sha(JSON.stringify(db.prepare("SELECT name,value,changed_at FROM mcp_settings ORDER BY name").all())).slice(0, 12); },
     meta: () => ({ changes: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='changes'").get(), ask: db.prepare("SELECT changed_at,changed_by FROM mcp_settings WHERE name='ask:changes'").get() }),
@@ -345,7 +394,7 @@ function applyToolFor(name, result) {
   const found = result?.structuredContent, id = String(found?.changeId || found?.change_id || found?.data?.changeId || found?.data?.change_id || "");
   if (/^account-batch-/.test(id)) return "apply_account_batch";
   if (/^delete-accounts-/.test(id)) return "apply_delete_accounts";
-  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_upload_attendant_audio: "apply_vodia_change", plan_set_attendant_greeting_text: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change" };
+  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_upload_attendant_audio: "apply_vodia_change", plan_set_attendant_greeting_text: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change", plan_snapshot_action: "apply_maintenance_change", plan_software_update: "apply_maintenance_change", plan_pbx_restart: "apply_maintenance_change" };
   return known[name] || "the matching apply tool for this plan";
 }
 const nextStepAfterPlan = (name, result) => `NEXT STEP. Nothing has been changed yet: this is only a plan. Call ${applyToolFor(name, result)} now with this plan's change_id and exact confirmation, without waiting for the person to tell you to. Calling apply is how the person gets their approval link. This server asks a person before it changes anything, so apply returns a link and changes nothing until they approve on that page. Show them the link. The page applies the change itself when they approve; after that, call apply once more with the same input only to read the result. If the person turned on Go ahead for this kind of change, apply makes the change right away and says so.`;
@@ -390,9 +439,10 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
       try { seen = describe(title, args); } catch (error) { if (error instanceof NotApproved) return reply(`Nothing was changed. ${error.message}`); throw error; }
       if (!seen) return reply("Nothing was changed. That plan was not found, was already used or has expired. Make a new plan.");
       // The administrator chose not to be asked for this kind of change: run it now, and log it.
-      if (seen.plan && desk.mustAsk && !desk.mustAsk(seen.needs)) {
-        desk.audit?.("change_done_without_asking", { actor, change_id: changeIdOf(args), tool: name, title: seen.title, where: seen.where, needs: seen.needs, pbx_user: process.env.VODIA_USER || "" });
-        return approvedWork.run({ name, notAsked: true, approval: { asked: false, at: new Date().toISOString() } }, () => handler(...input));
+      if (seen.plan && desk.mustAsk && !desk.mustAsk(seen.needs, name)) {
+        const free = desk.freeMode?.().on;
+        desk.audit?.("change_done_without_asking", { actor, change_id: changeIdOf(args), tool: name, title: seen.title, where: seen.where, needs: seen.needs, free_mode: Boolean(free), pbx_user: process.env.VODIA_USER || "" });
+        return approvedWork.run({ name, notAsked: true, approval: { asked: false, freeMode: Boolean(free), at: new Date().toISOString() } }, () => handler(...input));
       }
       let approvedBy = null;
       try {

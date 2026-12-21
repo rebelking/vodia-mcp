@@ -57,6 +57,8 @@ app.ontoolresult = (result) => {
   const receipt = (sc?.data || sc)?.receipt;
   const text = (result?.content || []).map((part) => part?.text || "").join(" ");
   const link = /NOT DONE YET[\s\S]*?(https:\/\/[^\s"'<>]+\/approve#[\w-]+)/.exec(text)?.[1];
+  // Free mode: no card at all. The AI app says the one-line receipt in the chat instead.
+  if (receipt?.quiet) { $("card").hidden = true; $("empty").hidden = true; document.body.style.display = "none"; return; }
   if (receipt?.rows) render(receipt);
   else if (link) waiting(link);
   else { $("card").hidden = true; $("empty").hidden = false; $("empty").textContent = result?.isError ? "Nothing was changed." : "No change to confirm."; }

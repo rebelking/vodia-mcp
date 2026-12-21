@@ -219,6 +219,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     permissions: permissionList(),
     noAskChanges: desk.noAsk("changes"),
     noAskChangesUntil: desk.goAheadUntil("changes"),
+    freeMode: desk.freeMode(),
     server: approvalSnapshot(),
     waiting: desk.waiting().length,
     people: auth.listUsers().map((user) => ({ id: user.id, email: user.email, role: user.role, status: user.status, you: user.id === who.user.id, secondFactor: auth.secondFactor.enrolled(user.id) })),
@@ -345,27 +346,25 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     log(on ? "setup_go_ahead_on" : "setup_go_ahead_off", who, { minutes });
     return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), server: approvalSnapshot() };
   });
-  // One button for "let the AI do its work": changes on, sensitive settings on, and no approval links,
-  // all for the same time. Dangerous switches (deletes, system-wide) are never touched. Stopping is instant.
-  const FREE_TIMERS = [60, 240, 1440];
+  // One button for "let the AI do its work": every kind of PBX change (everyday, sensitive, deletes,
+  // tenant deletes, system-wide, software updates, tenants and DNS) runs with no approval link and no
+  // card, for the time picked. Ends on its timer, on Stop, or when the server restarts. AWS still asks.
+  const FREE_TIMERS = [15, 60, 240, 480];
   route("post", "/work-freely", "admin", (req, _res, who) => {
     const on = req.body?.on === true, by = `user:${who.user.id}`;
+    let covered = null;
     if (on) {
       const minutes = Number(req.body?.minutes);
-      if (!FREE_TIMERS.includes(minutes)) throw new Problem(422, "Choose 1 hour, 4 hours or 1 day.");
+      if (!FREE_TIMERS.includes(minutes)) throw new Problem(422, "Choose 15 minutes, 1 hour, 4 hours or 8 hours.");
       if (!profileAllows("sensitive")) throw new Problem(409, `The server settings do not allow sensitive changes. Set VODIA_ADMIN_PROFILE=${PERMISSIONS.sensitive.profile} on the server first.`);
       extra.prove(req, who, `work-freely:${minutes}`);
-      if (!desk.changesOn()) desk.setChanges(true, by);
-      desk.setPermission("sensitive", true, minutes, by);
-      desk.setNoAsk("changes", true, by, minutes);
-      desk.setNoAsk("sensitive", true, by, minutes);
-      log("setup_work_freely_on", who, { minutes });
+      covered = desk.startFree(minutes, by, profileAllows);
+      log("setup_work_freely_on", who, { minutes, covers: covered.covers, skipped: covered.skipped });
     } else {
-      desk.setNoAsk("changes", false, by);
-      if (desk.permission("sensitive").on) desk.setNoAsk("sensitive", false, by);
+      desk.stopFree(by);
       log("setup_work_freely_off", who, {});
     }
-    return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), server: approvalSnapshot() };
+    return { ok: true, permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), freeMode: desk.freeMode(), skipped: covered?.skipped || [], server: approvalSnapshot() };
   });
   route("post", "/permissions", "admin", (req, _res, who) => {
     const name = String(req.body?.name || ""), on = req.body?.on === true;

@@ -1,3 +1,11 @@
+## December 21, 2026 — Let AI work freely, snapshots, software updates (test branch)
+
+- **Let AI work freely** now covers everything: deletes, tenant deletes, tenants and DNS, system-wide changes, software updates and restarts, on top of everyday and sensitive changes. No approval links and no cards while it is on; each change ends with one receipt line in the chat. Timers: 15 minutes, 1, 4 or 8 hours. It ends on its timer, on **Turn off now**, or when the server restarts, and turns back off the switches it turned on. AWS changes still ask.
+- **Snapshots.** Before every account delete the server saves the accounts' settings (passwords included, encrypted) and the receipt names the snapshot. New tools: `take_snapshot` (some accounts, a tenant or the whole PBX), `list_snapshots` (also the PBX's own system snapshots), `plan_snapshot_action` (restore all or one account, or delete) and `apply_maintenance_change`. Kept 7 days (`VODIA_SNAPSHOT_DAYS`).
+- **Software.** `get_software_status` shows the running version and newer ones on portal.vodia.com. `plan_software_update` installs one after a snapshot and waits until the PBX is back.
+- **Restarts.** `plan_pbx_restart` asks: PBX application or whole server. It runs the command set in `VODIA_RESTART_APP_COMMAND` or `VODIA_REBOOT_SERVER_COMMAND` and reports how long the PBX was down.
+- One bulk delete can now hold up to 400 accounts (was 100).
+
 ## December 21, 2026 — License (test branch)
 
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.

@@ -515,19 +515,20 @@ test("Sensitive settings turned on while Go ahead is on do not ask again", async
   await flip("sensitive", false);
 });
 
-test("Let AI work freely turns on changes and sensitive settings with no links, and stop asks again", async () => {
+test("Let AI work freely covers every switch with no links, and stop asks again", async () => {
   await flip("sensitive", false); await web("/go-ahead", { on: false });
   assert.equal((await web("/work-freely", { on: true, minutes: 60 })).status, 428, "needs proof");
-  assert.equal((await web("/work-freely", { on: true, minutes: 15, proof: proof(PASSWORD) })).status, 422);
+  assert.equal((await web("/work-freely", { on: true, minutes: 7, proof: proof(PASSWORD) })).status, 422);
   const on = await web("/work-freely", { on: true, minutes: 60, proof: proof(PASSWORD) });
-  assert.equal(on.ok, true); assert.equal(on.noAskChanges, true);
+  assert.equal(on.ok, true); assert.equal(on.noAskChanges, true); assert.equal(on.freeMode.on, true);
   const sensitive = await state("sensitive");
   assert.equal(sensitive.on, true); assert.equal(sensitive.noAsk, true); assert.ok(sensitive.until > Date.now() + 59 * 60_000);
-  for (const name of ["deletes", "bigdeletes", "system"]) assert.equal((await state(name)).noAsk, false, `${name} is never covered`);
+  for (const name of ["deletes", "bigdeletes", "system"]) { const one = await state(name); assert.equal(one.on, true, `${name} is on`); assert.equal(one.noAsk, true, `${name} runs without a link`); }
   const done = await everyday(7430);
   assert.match(done.text, /applied without asking/);
   const off = await web("/work-freely", { on: false });
-  assert.equal(off.ok, true); assert.equal(off.noAskChanges, false);
+  assert.equal(off.ok, true); assert.equal(off.noAskChanges, false); assert.equal(off.freeMode.on, false);
   assert.equal((await state("sensitive")).noAsk, false);
+  assert.equal((await state("bigdeletes")).on, false, "switches free mode turned on go off again");
   assert.match((await everyday(7431)).text, /NOT DONE YET/);
 });

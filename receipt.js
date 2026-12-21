@@ -22,8 +22,19 @@ export function summarize(rows) {
   return { outcome, headline, counts: { ok, bad, unchecked, skipped } };
 }
 
+// Free mode: one line, no card. "Deleted 3 accounts (7101, 7102, 7103) on acme.example.com. Snapshot saved. Undo in History."
+export function oneLine(receipt) {
+  const ok = receipt.rows.filter((row) => row.status === "ok" || row.status === "unchecked"), bad = receipt.rows.filter((row) => row.status === "bad");
+  const names = ok.map((row) => String(row.label).replace(/^Account /, ""));
+  const what = receipt.title === "Deleted accounts" ? `Deleted ${ok.length} account${ok.length === 1 ? "" : "s"}${names.length && names.length <= 12 ? ` (${names.join(", ")})` : ""}` : `${receipt.title}: ${receipt.headline}`;
+  const parts = [`${what}${receipt.tenant ? ` on ${receipt.tenant}` : ""}.`];
+  if (bad.length) parts.push(`${bad.length} did not go through: ${bad.map((row) => row.label).join(", ")}.`);
+  if (receipt.snapshot?.id) parts.push(`Snapshot ${receipt.snapshot.id} saved. Undo with restore_snapshot or in History.`);
+  return parts.join(" ");
+}
 // One line per row, for AI apps that do not draw the card.
 export function receiptLines(receipt) {
+  if (receipt.quiet) return `RECEIPT (free mode, no card; end your reply with this line, as written): ${oneLine(receipt)}`;
   const mark = { ok: "OK", bad: "NOT KEPT", unchecked: "not checked", skipped: "skipped" };
   const lines = [`CONFIRMATION FOR THE ADMINISTRATOR (tell them this, in these words): ${receipt.headline}`, `${receipt.title} on ${receipt.tenant || "the system"}.`];
   for (const row of receipt.rows) {
@@ -40,7 +51,8 @@ export function receiptLines(receipt) {
 export function withReceipt(result, parts) {
   if (!result || result.isError || !result.structuredContent) return result;
   const rows = parts.rows || [];
-  const receipt = { title: parts.title, tenant: parts.tenant || null, changeId: parts.changeId || null, reason: parts.reason || null, at: new Date().toISOString(), approval: approvalInfo(), rows, ...summarize(rows) };
+  const approval = approvalInfo();
+  const receipt = { title: parts.title, tenant: parts.tenant || null, changeId: parts.changeId || null, reason: parts.reason || null, at: new Date().toISOString(), approval, rows, ...summarize(rows), ...(parts.snapshot ? { snapshot: parts.snapshot } : {}), ...(approval?.freeMode ? { quiet: true } : {}) };
   const data = result.structuredContent.data = { ...(result.structuredContent.data || {}), receipt };
   result.content = [
     { type: "text", text: `${result.content?.[0]?.text || ""}\n\n${receiptLines(receipt)}`.trim() },

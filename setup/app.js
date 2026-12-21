@@ -663,16 +663,17 @@ function connectionsCard() {
 // The one button most people need: let AI apps work without approval links for a while.
 function workFreely(state, refresh) {
   const spot = h("div", { className: "stack" }), id = "w" + ++ids;
-  const sensitive = (state.permissions || []).find((one) => one.name === "sensitive");
-  const free = state.changes && state.noAskChanges && sensitive?.on && sensitive?.noAsk;
-  const timer = h("select", { id }, [[60, "1 hour"], [240, "4 hours"], [1440, "1 day"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const go = h("button", { type: "button", className: "main" }, "Let AI work freely"), stop = h("button", { type: "button" }, "Stop, ask me again");
+  const free = state.freeMode?.on;
+  const timer = h("select", { id }, [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"], [480, "8 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
+  const go = h("button", { type: "button", className: "main" }, "Let AI work freely"), stop = h("button", { type: "button" }, "Turn off now");
   go.addEventListener("click", () => run(go, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: true, minutes: Number(timer.value) }); await refresh(); }));
   stop.addEventListener("click", () => run(stop, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: false }); await refresh(); }));
-  const until = state.noAskChangesUntil ? ` until ${whenText(state.noAskChangesUntil)}` : "";
-  return section(free ? "\u2713" : "\u25B6", free ? "ok" : "", free ? `AI is working freely${until}` : "Let AI work freely",
-    free ? "Everyday and sensitive changes run right away, with no approval links. Each one is logged and you get a receipt. Deletes and system-wide changes still need their own switches."
-      : "One button: turns changes on, allows sensitive settings, and stops the approval links, all for the time you pick. Deletes and system-wide changes stay off.",
+  const until = state.freeMode?.until ? ` until ${whenText(state.freeMode.until)}` : "";
+  const names = { sensitive: "sensitive settings", deletes: "deletes", bigdeletes: "tenant deletes", system: "system and software updates" };
+  const missing = Object.keys(names).filter((name) => free && !(state.freeMode.covers || []).includes(name)).map((name) => names[name]);
+  return section(free ? "!" : "\u25B6", free ? "now" : "", free ? `AI is working freely${until}` : "Let AI work freely",
+    free ? "Every change runs right away: no approval links and no cards, deletes and software updates included. A snapshot is taken before each delete, and everything is in History." + (missing.length ? ` Not covered by this server's settings: ${missing.join(", ")}.` : "") + " Only AWS changes still ask."
+      : "One button for everything: everyday and sensitive changes, deletes, tenants, DNS, software updates and reboots run with no approval links and no cards for the time you pick. It turns itself off when the time is up or the server restarts.",
     free ? stop : h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, go), spot);
 }
 function changesCard(state, refresh) {
