@@ -533,7 +533,22 @@ function updatesCard() {
   let timer, waiting = null, showAll = false, tabSpinning = false, fresh = false;
   // While an install runs, the tab icon keeps turning and a big ring turns on the page.
   const spinTab = (on) => { if (on === tabSpinning) return; tabSpinning = on; on ? window.VodiaSpin?.start() : window.VodiaSpin?.stop(); };
-  const installing = (text) => h("div", { className: "msg note installing" }, h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin big", "aria-hidden": "true" }), h("span", {}, text));
+  // The ring keeps turning and, beside it, a bar shows which installer step is running.
+  let lastProgress = null;
+  const bar = (progress) => {
+    if (!progress) return null;
+    const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
+    const words = progress.step ? `Step ${progress.step} of ${progress.total}: ${progress.label}` : progress.label;
+    return h("div", { className: "update-progress" },
+      h("div", { className: "update-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(percent), "aria-label": "Update progress" },
+        h("div", { className: "update-fill", style: `width:${percent}%` })),
+      h("div", { className: "muted update-step" }, `${words} \u00b7 ${percent}%`));
+  };
+  const installing = (text, progress = null) => {
+    if (progress) lastProgress = progress;
+    return h("div", { className: "msg note installing" }, h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin big", "aria-hidden": "true" }),
+      h("div", { className: "grow stack" }, h("span", {}, text), bar(progress)));
+  };
   const stop = () => clearTimeout(timer);
   const again = (ms) => { stop(); timer = setTimeout(load, ms); };
   async function load() {
@@ -542,7 +557,7 @@ function updatesCard() {
     try { data = await api(fresh ? "/updates?fresh=1" : "/updates"); fresh = false; }
     catch (error) {
       // While the new version starts, the server does not answer for a few seconds.
-      if (waiting) { spinTab(true); body.replaceChildren(installing(`Installing ${waiting}. The server is restarting\u2026`)); return again(3000); }
+      if (waiting) { spinTab(true); body.replaceChildren(installing(`Installing ${waiting}. The server is restarting\u2026`, { step: lastProgress?.total || 6, total: lastProgress?.total || 6, label: "Restarting with the new version", percent: Math.max(lastProgress?.percent || 0, 90) })); return again(3000); }
       return body.replaceChildren(note("bad", error.message));
     }
     const [running = "unknown", when = "", commit = ""] = (data.build || "").split(" ");
@@ -568,7 +583,7 @@ function updatesCard() {
     if (!data.helper) parts.push(note("note", h("b", {}, "One more step on the server. "), "Run the installer once from the command line. After that, updates work from this page."));
     if (data.last && data.last.state !== "running") parts.push(note(data.last.state === "done" ? "good" : "bad",
       `${data.last.message}. ${data.last.at ? new Date(data.last.at).toLocaleString() : ""}${data.last.by ? " \u00b7 " + data.last.by : ""}`));
-    if (busy) parts.push(installing(`Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`));
+    if (busy) parts.push(installing(`Installing ${data.pending?.ref || data.last?.ref}\u2026 This takes a minute or two. The page keeps checking.`, data.progress));
     if (data.log && (busy || data.last?.state === "failed")) parts.push(h("details", { open: data.last?.state === "failed" }, h("summary", {}, "What the installer is doing"), h("pre", { style: "white-space:pre-wrap;font-size:12px;max-height:280px;overflow:auto" }, data.log)));
     if (data.problem) parts.push(note("bad", data.problem));
     if (data.branches.length) {
@@ -590,7 +605,7 @@ function updatesCard() {
         const ref = pick.value;
         if (!confirm(`Install ${ref} on this server? It restarts for a few seconds. Accounts, settings and the PBX login are kept, and if the install fails the previous version keeps running.`)) return;
         await sure("/updates", { ref });
-        waiting = ref; spinTab(true); body.replaceChildren(installing(`Starting the install of ${ref}\u2026`)); again(1500);
+        waiting = ref; spinTab(true); body.replaceChildren(installing(`Starting the install of ${ref}\u2026`, { step: 0, total: 6, label: "Starting", percent: 3 })); again(1500);
       }));
       const back = running !== "main" && h("button", { type: "button", disabled: busy || !data.helper }, "Go back to main");
       if (back) back.addEventListener("click", () => { pick.value = "main"; go.click(); });
@@ -598,7 +613,7 @@ function updatesCard() {
     }
     body.replaceChildren(...parts);
     if (busy) { waiting = waiting || data.pending?.ref || data.last?.ref; spinTab(true); return again(3000); }
-    if (waiting && data.last?.state !== "running") { waiting = null; }
+    if (waiting && data.last?.state !== "running") { waiting = null; lastProgress = null; }
     spinTab(false);
     // Keep the answer current while the page is open.
     again(60000);

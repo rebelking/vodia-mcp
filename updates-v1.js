@@ -47,7 +47,9 @@ export function createUpdates({ dataDir, fetchImpl = fetch, helperPath = HELPER,
 
   function status() {
     const pending = readJson(requestFile), last = readJson(statusFile);
-    return { helper: existsSync(helperPath), pending: pending ? { ref: pending.ref, at: pending.at, by: pending.by } : null, last, log: last || pending ? logTail() : "" };
+    const log = last || pending ? logTail() : "";
+    const busy = Boolean(pending) || last?.state === "running";
+    return { helper: existsSync(helperPath), pending: pending ? { ref: pending.ref, at: pending.at, by: pending.by } : null, last, log, progress: busy ? updateProgress(log, { waiting: Boolean(pending) }) : null };
   }
 
   async function request(ref, by) {
@@ -65,4 +67,16 @@ export function createUpdates({ dataDir, fetchImpl = fetch, helperPath = HELPER,
   }
 
   return { branches, status, request, checkedAt };
+}
+
+// How far an install has got, for the progress bar on the Updates page. The installer prints
+// "[3/6] Get Vodia MCP" as it starts each step; the bar fills to the middle of the step it is in.
+export function updateProgress(log, { waiting = false } = {}) {
+  if (waiting) return { step: 0, total: 6, label: "Waiting for the server to start the install", percent: 3 };
+  const steps = [...String(log || "").matchAll(/^\[(\d+)\/(\d+)\] (.{1,80})$/gm)];
+  if (!steps.length) return { step: 0, total: 6, label: "Starting", percent: 5 };
+  const [, n, of, label] = steps.at(-1);
+  const step = Number(n), total = Math.max(Number(of), step, 1);
+  const percent = Math.min(95, Math.max(5, Math.round(((step - 0.5) / total) * 100)));
+  return { step, total, label: label.trim(), percent };
 }

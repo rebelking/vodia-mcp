@@ -1,3 +1,7 @@
+## December 21, 2026 — Update progress bar (test branch)
+
+- The Updates page shows a red progress bar beside the turning ring while an install runs: "Step 3 of 6: Get Vodia MCP · 42%". It follows the installer's own steps, then shows "Restarting with the new version" while the server comes back.
+
 ## 1.3.0 — December 21, 2026
 
 Everything below, down to 1.2.0, is in this release. The main additions since 1.2.0:

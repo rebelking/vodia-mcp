@@ -36,3 +36,22 @@ test("unknown, unsafe or helper-less requests are refused and leave nothing behi
   assert.equal(existsSync(join(dir, "update-request.json")), false);
   assert.equal(SAFE_REF.test("feature/new-thing"), true);
 });
+
+test("the progress bar follows the installer's step lines", async () => {
+  const { updateProgress } = await import("../updates-v1.js");
+  assert.equal(updateProgress("", { waiting: true }).step, 0);
+  assert.deepEqual(updateProgress(""), { step: 0, total: 6, label: "Starting", percent: 5 });
+  const log = "Vodia MCP update\n\n[1/6] Check the web address and ports\n  OK  fine\n\n[3/6] Get Vodia MCP\n  OK  got it";
+  assert.deepEqual(updateProgress(log), { step: 3, total: 6, label: "Get Vodia MCP", percent: 42 });
+  assert.equal(updateProgress("[6/6] Set up HTTPS").percent, 92);
+  assert.ok(updateProgress("[9/6] odd").percent <= 95, "never shows done before the install says so");
+});
+
+test("status carries progress only while an install runs", async () => {
+  const { dir, updates } = setup();
+  writeFileSync(join(dir, "update.log"), "[2/6] Install Node.js and Caddy\n");
+  writeFileSync(join(dir, "update-status.json"), JSON.stringify({ state: "running", ref: "main" }));
+  assert.equal(updates.status().progress.label, "Install Node.js and Caddy");
+  writeFileSync(join(dir, "update-status.json"), JSON.stringify({ state: "done", ref: "main", message: "Installed main" }));
+  assert.equal(updates.status().progress, null);
+});
