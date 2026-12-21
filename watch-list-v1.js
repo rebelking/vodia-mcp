@@ -6,6 +6,7 @@
 //   wait     extra minutes a phone may be gone before the alert (0 = the usual two looks, about 2 minutes)
 //   listed   phones that must stay up, each with its own wait if it needs one
 //   ignored  phones that never raise an alert, such as one that goes off every night
+//   sendTo   where alerts go: "phone" (the Vodia MCP phone app, the default), "email", or "both"
 //
 // The list belongs to the administrator: it is saved from the setup page (after a passkey or password), and
 // AI apps can only read it. A tenant of "*" means the same extension number on every tenant.
@@ -19,7 +20,8 @@ const EXTENSION = /^[A-Za-z0-9._+-]{1,32}$/;
 
 export class WatchListProblem extends Error { constructor(message) { super(message); this.status = 422; } }
 
-export const EMPTY = Object.freeze({ phones: "all", wait: 0, listed: [], ignored: [] });
+export const EMPTY = Object.freeze({ phones: "all", wait: 0, listed: [], ignored: [], sendTo: "phone" });
+export const SEND_TO = ["phone", "email", "both"];
 
 const minutes = (value, label) => {
   if (value === undefined || value === null || value === "") return undefined;
@@ -56,7 +58,9 @@ export function clean(input) {
   const both = listed.find((row) => ignored.some((other) => other.domain === row.domain && other.extension === row.extension));
   if (both) throw new WatchListProblem(`Extension ${both.extension} is on the list and on the never-alert list. Pick one.`);
   if (phones === "listed" && !listed.length) throw new WatchListProblem('"Only the phones on the list" needs at least one phone on the list.');
-  return { phones, wait: minutes(body.wait, "The wait") ?? 0, listed, ignored };
+  const sendTo = body.sendTo === undefined ? "phone" : body.sendTo;
+  if (!SEND_TO.includes(sendTo)) throw new WatchListProblem('Send alerts to the phone app, email, or both.');
+  return { phones, wait: minutes(body.wait, "The wait") ?? 0, listed, ignored, sendTo };
 }
 
 const matches = (row, domain, extension) => (row.domain === "*" || row.domain === String(domain).toLowerCase()) && row.extension === String(extension);
@@ -75,7 +79,8 @@ export function describe(policy) {
   const list = policy || EMPTY;
   const wait = list.wait ? `after ${list.wait} minute${list.wait === 1 ? "" : "s"}` : "after about 2 minutes";
   const who = list.phones === "listed" ? `Only the ${list.listed.length} phone${list.listed.length === 1 ? "" : "s"} on the list raise an alert, ${wait}.` : `Every phone that was registered and is gone raises an alert, ${wait}.`;
-  return list.ignored.length ? `${who} ${list.ignored.length} phone${list.ignored.length === 1 ? " is" : "s are"} never alerted.` : who;
+  const to = { phone: "Alerts go to the phone app.", email: "Alerts go by email.", both: "Alerts go to the phone app and by email." }[list.sendTo || "phone"];
+  return `${list.ignored.length ? `${who} ${list.ignored.length} phone${list.ignored.length === 1 ? " is" : "s are"} never alerted.` : who} ${to}`;
 }
 
 let current = null;
@@ -99,7 +104,7 @@ export function createWatchList({ file, audit = () => {} }) {
       renameSync(temp, file);
       const before = policy;
       policy = next;
-      audit("watch_list_saved", { actor, phones: next.phones, wait: next.wait, listed: next.listed.length, ignored: next.ignored.length, before: { phones: before.phones, wait: before.wait, listed: before.listed.length, ignored: before.ignored.length } });
+      audit("watch_list_saved", { actor, sendTo: next.sendTo, phones: next.phones, wait: next.wait, listed: next.listed.length, ignored: next.ignored.length, before: { phones: before.phones, wait: before.wait, listed: before.listed.length, ignored: before.ignored.length } });
       return api.view();
     },
   };

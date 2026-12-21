@@ -1,3 +1,10 @@
+## December 21, 2026 — Watch alerts on the phone app (test branch watch-list)
+
+- PBX watch alerts (a phone or trunk down, bad call quality, and the all-clear) now go to the Vodia MCP phone app as notifications. Email is off for them unless you choose it.
+- The Watch list page has a new "Send alerts to" choice: Phone app (the default), Email, or both. It shows whether any of your phones have notifications on.
+- The "back" notification replaces the "down" one on the phone, so cleared problems don't pile up. A tap opens the Watch list page.
+- If an alert has no phone to go to, it is written to the audit log.
+
 ## December 21, 2026 — Watch list (test branch watch-list)
 
 - New **Watch list** page on the setup page. Choose whether the PBX watch alerts for every phone or only the phones you list, how many minutes a phone may be gone before the alert, and which phones never alert (for example one that is switched off every night). Each listed phone can have its own wait. The default is unchanged: every phone, about 2 minutes.

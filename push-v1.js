@@ -1,5 +1,6 @@
 // Phone notifications for the Vodia MCP phone app (the setup page added to a home screen).
-// Only one thing is sent: "a change is waiting for your approval", with a tap that opens the approval page.
+// Two things are sent: "a change is waiting for your approval" (a tap opens the approval page), and PBX watch
+// alerts such as a phone or trunk going down and coming back (a tap opens the setup page).
 // The tap only opens the page; approving still needs the person to be signed in there.
 import webpush from "web-push";
 
@@ -60,8 +61,20 @@ export function createPush({ db, publicBase, audit = () => {}, sender = webpush 
     sendTo(rows, { title: "Waiting for your approval", body: `${plain(details.title, 100) || "A Vodia change"}${where}. Tap to approve or say no.`, url: `${publicBase}/approve#${details.request_id}`, tag: details.request_id })
       .catch(() => {});
   }
+  // A PBX watch alert (a phone or trunk down, or back) for every administrator's phone. The same tag is used for
+  // "down" and "back", so the "back" notification replaces the "down" one on the phone. Returns how many got it.
+  function alert(event, adminIds) {
+    const ids = [...adminIds];
+    if (!ids.length || !event || (event.type !== "trouble" && event.type !== "recovered")) return Promise.resolve(0);
+    const rows = db.prepare(`SELECT * FROM push_subscriptions WHERE user_id IN (${ids.map(() => "?").join(",")})`).all(...ids);
+    if (!rows.length) return Promise.resolve(0);
+    const where = event.domain ? ` on ${plain(event.domain, 80)}` : "";
+    const title = event.type === "trouble" ? plain(event.title, 80) || "PBX trouble" : plain(event.title, 80) || "Back to normal";
+    const body = event.type === "trouble" ? `${plain(event.detail, 120) || "The watch noticed this."}${where}` : `Cleared${where}.`;
+    return sendTo(rows, { title, body, url: `${publicBase}/setup#watch`, tag: `watch:${plain(event.id, 120)}` }).catch(() => 0);
+  }
   const test = (userId) => sendTo(db.prepare("SELECT * FROM push_subscriptions WHERE user_id=?").all(userId),
     { title: "Vodia MCP", body: "Notifications are on. You'll get one here when a change is waiting for you.", url: `${publicBase}/setup#phone`, tag: "test" });
 
-  return { publicKey: keys.publicKey, subscribe, unsubscribe, count, notify, test };
+  return { publicKey: keys.publicKey, subscribe, unsubscribe, count, notify, alert, test };
 }

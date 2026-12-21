@@ -74,12 +74,17 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
   // The watch list says which phones raise an alert and how long they may be gone first.
   const watchList = createWatchList({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "watch-list.json"), audit });
-  // The trouble watch reads the PBX every few minutes and emails when a trunk or phones go down.
+  // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
     readPbx: async (operation, params) => (await callOperation(operation, params)).data,
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
-    onEvent: (event) => mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event),
+    // Where the alert goes is the administrator's choice on the Watch list page: the phone app by default.
+    onEvent: (event) => {
+      const sendTo = watchList.get().sendTo || "phone";
+      if (sendTo !== "email") push.alert(event, adminIds()).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
+      if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event);
+    },
     audit,
   });
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
@@ -432,7 +437,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   // Watch list: which phones raise an alert and how long they may be gone. Saving can switch alerts off for a
   // phone, so it needs proof, like the email settings. AI apps can only read it.
-  route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view() }));
+  route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
   route("post", "/watch-list", "admin", (req, _res, who) => {
     extra.prove(req, who, "watch-list-save");
     try { return { ok: true, watchList: watchList.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof WatchListProblem ? new Problem(422, error.message) : error; }

@@ -1,4 +1,4 @@
-// The phone app's background worker: shows "waiting for your approval" notifications and opens the page on a tap.
+// The phone app's background worker: shows approval and PBX watch notifications and opens the page on a tap.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 

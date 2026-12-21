@@ -29,3 +29,16 @@ test("subscriptions must come from a real phone push service", () => {
   assert.throws(() => push.subscribe("u1", { ...sub(), keys: { p256dh: "x", auth: "y" } }), /unreadable/);
   assert.equal(push.count("u1"), 0);
 });
+
+test("a watch alert buzzes every administrator's phone, and the all-clear replaces it", async () => {
+  const { push, sent } = make();
+  push.subscribe("u1", sub()); push.subscribe("u2", sub("fcm.googleapis.com"));
+  assert.equal(await push.alert({ type: "trouble", id: "phone:a.example:2039", domain: "a.example", title: "Phone lost registration: 2039", detail: "It was registered before" }, ["u1", "u2"]), 2);
+  assert.equal(sent[0].body.title, "Phone lost registration: 2039");
+  assert.match(sent[0].body.body, /on a\.example/);
+  assert.equal(sent[0].body.url, "https://mcp.example/setup#watch");
+  assert.equal(await push.alert({ type: "recovered", id: "phone:a.example:2039", domain: "a.example", title: "Phone registered again: 2039" }, ["u1"]), 1);
+  assert.equal(sent[2].body.tag, sent[0].body.tag);
+  assert.equal(await push.alert({ type: "trouble", id: "x" }, []), 0);
+  assert.equal(await push.alert({ type: "other", id: "x" }, ["u1"]), 0);
+});
