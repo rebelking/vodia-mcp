@@ -9,6 +9,9 @@
 //   It must be down on two looks in a row before it is reported, so a single slow answer is not an alert.
 // - A phone (SIP registration, not an app push token) that was registered and is gone on two looks in a
 //   row is reported, unless the watch list (watch-list-v1.js) says to skip it or to wait longer. When 3 or more phones of one tenant go at once, that is one "many phones" alert.
+// - Speed is the administrator's choice (watch-list-v1.js). "Fast" looks every 30 seconds, and looks at a
+//   tenant again 10 seconds after one of its phones went missing. Trunks always need two full looks.
+// - In the daily quiet time new phone and trunk problems are held. What is still down when it ends is reported.
 // - Call quality: each new call record is rated from its RTCP-XR report (MOS, packet loss, jitter, delay).
 //   An extension or trunk with 2 or more bad-sounding calls within an hour is reported.
 // - When a reported problem clears, a "back to normal" event is raised.
@@ -16,6 +19,7 @@
 import { rateCall } from "./quality-v1.js";
 
 const DEFAULT_EVERY_MS = 60 * 1000; // a problem shows on two looks in a row, so it is reported within about 2 minutes
+const FAST_EVERY_MS = 30 * 1000, FAST_RECHECK_MS = 10 * 1000;
 const QUALITY_WINDOW_MS = 60 * 60 * 1000; // bad calls are counted over the last hour
 const QUALITY_MIN_CALLS = 2; // this many bad calls on one extension or trunk in that hour is a problem
 const QUALITY_MAX_FETCH = 25; // call records read per tenant per check
@@ -46,14 +50,16 @@ export function readTenant(trunks, registrations) {
 }
 
 // Compares two looks in a row with the previous ones and returns the issues that are open now.
-// memory keeps what each tenant looked like before; it is changed in place.
-export function compare(memory, domain, look, rules = () => ({ alert: true, waitMs: 0 }), now = Date.now()) {
+// memory keeps what each tenant looked like before; it is changed in place. quick: an extra look a few seconds
+// after a phone went missing. It counts for phones, not for trunks, which may need longer to answer.
+export function compare(memory, domain, look, rules = () => ({ alert: true, waitMs: 0 }), now = Date.now(), quick = false) {
   const seen = memory.get(domain) || { first: true, phones: new Map(), missing: new Map(), trunkMiss: new Map() };
   const issues = [];
   // Trunks: down twice in a row.
   const nowDown = new Set(look.down.map((t) => t.id));
   for (const trunk of look.down) {
-    const misses = (seen.trunkMiss.get(trunk.id) || 0) + 1;
+    const misses = (seen.trunkMiss.get(trunk.id) || 0) + (quick ? 0 : 1);
+    if (!misses) continue;
     seen.trunkMiss.set(trunk.id, misses);
     if (misses >= 2 && !seen.first) issues.push({ id: `trunk:${domain}:${trunk.id}`, kind: "trunk", domain, title: `Trunk ${trunk.name} is down`, detail: `Status: ${trunk.status}`, account: trunk.name });
   }
@@ -115,6 +121,21 @@ export function compareQuality(memory, domain, calls, newestId, now = Date.now()
   return issues;
 }
 
+// Phones of this tenant that were missed once and may alert: worth a second look soon.
+export function needsSecondLook(memory, domain, rules = () => ({ alert: true, waitMs: 0 })) {
+  return [...(memory.get(domain)?.missing || [])].some(([key, entry]) => { const rule = rules(domain, key.split("|")[0]); return entry.misses === 1 && rule.alert && !rule.waitMs; });
+}
+
+// The quiet time: problems that are already open stay open, new phone and trunk problems wait.
+export function holdNew(open, found) {
+  const kept = found.filter((issue) => issue.kind === "quality" || open.has(issue.id)), ids = new Set(kept.map((issue) => issue.id));
+  // Phones reported before stay reported when a held "many phones" outage now covers them.
+  for (const group of found.filter((issue) => issue.kind === "phones" && !open.has(issue.id))) {
+    for (const issue of open.values()) if (issue.kind === "phone" && issue.domain === group.domain && !ids.has(issue.id)) { kept.push(issue); ids.add(issue.id); }
+  }
+  return kept;
+}
+
 function record(event) {
   state.events.unshift(event);
   if (state.events.length > KEEP_EVENTS) state.events.length = KEEP_EVENTS;
@@ -158,7 +179,7 @@ export function troubleNow() {
 
 // Starts the watch. readPbx(operationId, { pathParams }) returns the PBX answer (data). onEvent gets each
 // trouble/recovered event; onRecord gets those and "joined" ones, for the outage history. domains() returns the tenant names to watch.
-export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () => {}, rules, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS }) {
+export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () => {}, rules, fast = () => false, quiet = () => false, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS, recheckMs = FAST_RECHECK_MS }) {
   if (state.started || process.env.VODIA_WATCH === "off") return { stop() {}, checkNow: async () => troubleNow() };
   state.started = true;
   const memory = new Map(), qualityMemory = new Map();
@@ -177,21 +198,56 @@ export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () 
     }
     return { calls, newest };
   }
+  // What the last look at each tenant found. A tenant that cannot be read keeps its last answer, so an open
+  // problem is not called "back" only because the PBX did not answer.
+  const lines = new Map(), quality = new Map();
+  let again = null, timer = null, stopped = false;
+  async function lookAt(domain, quick) {
+    const [trunks, registrations] = await Promise.all([
+      readPbx("get_rest_domain_domain_domain_trunks", { pathParams: { domain } }),
+      readPbx("get_rest_domain_domain_registrations", { pathParams: { domain } }),
+    ]);
+    lines.set(domain, compare(memory, domain, readTenant(trunks, registrations), rules, Date.now(), quick));
+  }
+  function report() {
+    const all = [...lines.values(), ...quality.values()].flat();
+    for (const event of settle(state.open, quiet() ? holdNew(state.open, all) : all)) {
+      record(event);
+      try { onRecord?.(event); } catch {}
+      if (event.type === "joined") continue;
+      audit(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", { domain: event.domain, title: event.title });
+      try { onEvent?.(event); } catch {}
+    }
+    state.lastCheck = new Date().toISOString();
+  }
+  // Fast only: one more look at the tenants where a phone was missed for the first time.
+  function lookAgainSoon(names) {
+    if (stopped || again || !fast()) return;
+    const missed = names.filter((domain) => needsSecondLook(memory, domain, rules));
+    if (!missed.length) return;
+    again = setTimeout(async () => {
+      again = null;
+      if (running || stopped) return;
+      running = true;
+      try {
+        for (const domain of missed) { try { await lookAt(domain, true); } catch {} }
+        report();
+      } finally { running = false; }
+    }, recheckMs);
+    again.unref?.();
+  }
   async function checkNow() {
     if (running) return troubleNow();
     running = true;
     try {
-      const found = [];
-      for (const domain of await domains()) {
+      const names = [...await domains()];
+      for (const map of [lines, quality]) for (const domain of [...map.keys()]) if (!names.includes(domain)) map.delete(domain);
+      for (const domain of names) {
         try {
-          const [trunks, registrations] = await Promise.all([
-            readPbx("get_rest_domain_domain_domain_trunks", { pathParams: { domain } }),
-            readPbx("get_rest_domain_domain_registrations", { pathParams: { domain } }),
-          ]);
-          found.push(...compare(memory, domain, readTenant(trunks, registrations), rules));
+          await lookAt(domain, false);
           try {
             const { calls, newest } = await newCalls(domain);
-            found.push(...compareQuality(qualityMemory, domain, calls, newest));
+            quality.set(domain, compareQuality(qualityMemory, domain, calls, newest));
           } catch (error) {
             audit("pbx_watch_quality_failed", { domain, reason: String(error?.message || error).slice(0, 200) });
           }
@@ -200,24 +256,19 @@ export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () 
           audit("pbx_watch_tenant_failed", { domain, reason: String(error?.message || error).slice(0, 200) });
         }
       }
-      for (const event of settle(state.open, found)) {
-        record(event);
-        try { onRecord?.(event); } catch {}
-        if (event.type === "joined") continue;
-        audit(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", { domain: event.domain, title: event.title });
-        try { onEvent?.(event); } catch {}
-      }
-      state.lastCheck = new Date().toISOString();
+      report();
       state.lastError = null;
       state.checks += 1;
+      lookAgainSoon(names);
     } catch (error) {
       state.lastError = String(error?.message || error).slice(0, 200);
     } finally { running = false; }
     return troubleNow();
   }
-  const first = setTimeout(() => { checkNow().catch(() => {}); }, 15_000); first.unref?.();
-  const timer = setInterval(() => { checkNow().catch(() => {}); }, everyMs); timer.unref?.();
-  return { stop() { clearTimeout(first); clearInterval(timer); state.started = false; }, checkNow };
+  // Each look plans the next one, so a new speed counts from the next look on.
+  const next = (ms) => { if (stopped) return; timer = setTimeout(() => { next(fast() ? Math.min(FAST_EVERY_MS, everyMs) : everyMs); checkNow().catch(() => {}); }, ms); timer.unref?.(); };
+  next(15_000);
+  return { stop() { stopped = true; clearTimeout(timer); clearTimeout(again); state.started = false; }, checkNow };
 }
 
 // For tests.

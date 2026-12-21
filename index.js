@@ -6353,7 +6353,7 @@ server.registerTool(
   "get_watch_list",
   {
     title: "Show the watch list",
-    description: "Show which phones the PBX watch alerts for and how long it waits before it does: every phone or only the listed ones, the extra minutes a phone may be gone, the phones that must stay up and the phones that are never alerted. Read-only. To change it, the administrator uses the Watch list page in the Vodia MCP setup page. Use it to explain why a phone did or did not raise an alert.",
+    description: "Show which phones the PBX watch alerts for and how long it waits before it does: every phone or only the listed ones, the extra minutes a phone may be gone, the phones that must stay up the phones that are never alerted, how fast alerts come (normal or fast) and the daily quiet time. Read-only. To change it, the administrator uses the Watch list page in the Vodia MCP setup page. Use it to explain why a phone did or did not raise an alert.",
     inputSchema: {},
     outputSchema: toolOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },

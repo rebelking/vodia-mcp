@@ -1,3 +1,9 @@
+## December 21, 2026 — Faster alerts and quiet time (test branch watch-list)
+
+- The Watch list page has a new **How fast** choice. Normal is unchanged: 1 to 2 minutes after the PBX loses a phone. **Fast** checks every 30 seconds and looks again 10 seconds after a phone goes missing, so the alert comes in about 10 to 40 seconds.
+- New **Quiet time**: hold phone and trunk alerts at a set time every day, such as a nightly restart. Whatever is still down when it ends is reported then. Short drops inside it are not in the outage history.
+- Fixed: a tenant the PBX could not read for a moment no longer gives a false "back to normal" alert.
+
 ## December 21, 2026 — What happened: outage history (test branch watch-list)
 
 - The Watch list page now starts with **What happened**: a summary of the phones that lost registration, trunks that went down and call quality problems, with when each went down, when it came back and how long it took. Pick the last 24 hours, 7, 30 or 90 days, and phones, trunks or call quality.

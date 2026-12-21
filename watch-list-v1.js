@@ -6,6 +6,10 @@
 //   wait     extra minutes a phone may be gone before the alert (0 = the usual two looks, about 2 minutes)
 //   listed   phones that must stay up, each with its own wait if it needs one
 //   ignored  phones that never raise an alert, such as one that goes off every night
+//   speed    "normal" looks every minute: an alert comes 1 to 2 minutes after the PBX loses a phone
+//            "fast"   looks every 30 seconds and again 10 seconds after a phone goes missing: 10 to 40 seconds
+//   quiet    null, or { from, to, zone }: a daily time, such as a nightly restart, when new phone and trunk
+//            alerts are held. What is still down when it ends is reported then.
 //   sendTo   where alerts go: "phone" (the Vodia MCP phone app, the default), "email", or "both"
 //
 // The list belongs to the administrator: it is saved from the setup page (after a passkey or password), and
@@ -20,7 +24,7 @@ const EXTENSION = /^[A-Za-z0-9._+-]{1,32}$/;
 
 export class WatchListProblem extends Error { constructor(message) { super(message); this.status = 422; } }
 
-export const EMPTY = Object.freeze({ phones: "all", wait: 0, listed: [], ignored: [], sendTo: "phone" });
+export const EMPTY = Object.freeze({ phones: "all", wait: 0, listed: [], ignored: [], sendTo: "phone", speed: "normal", quiet: null });
 export const SEND_TO = ["phone", "email", "both"];
 
 const minutes = (value, label) => {
@@ -49,6 +53,24 @@ function entries(list, label, withWait) {
   return out;
 }
 
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+function quietTime(value) {
+  if (value === undefined || value === null || value === false) return null;
+  const from = String(value.from ?? ""), to = String(value.to ?? ""), zone = String(value.zone || "UTC");
+  if (!CLOCK.test(from) || !CLOCK.test(to)) throw new WatchListProblem("Enter when the quiet time starts and ends, such as 23:55 and 00:10.");
+  if (from === to) throw new WatchListProblem("The quiet time must end at a different time than it starts.");
+  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); } catch { throw new WatchListProblem(`"${zone.slice(0, 60)}" is not a time zone.`); }
+  return { from, to, zone };
+}
+
+// True while the daily quiet time runs. It may cross midnight. The end minute itself is no longer quiet.
+export function isQuiet(policy, now = Date.now()) {
+  const quiet = policy?.quiet;
+  if (!quiet) return false;
+  const clock = new Intl.DateTimeFormat("en-GB", { timeZone: quiet.zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now);
+  return quiet.from < quiet.to ? clock >= quiet.from && clock < quiet.to : clock >= quiet.from || clock < quiet.to;
+}
+
 // Checks what an administrator sent and returns the clean list. Throws WatchListProblem in plain words.
 export function clean(input) {
   const body = input && typeof input === "object" ? input : {};
@@ -60,7 +82,9 @@ export function clean(input) {
   if (phones === "listed" && !listed.length) throw new WatchListProblem('"Only the phones on the list" needs at least one phone on the list.');
   const sendTo = body.sendTo === undefined ? "phone" : body.sendTo;
   if (!SEND_TO.includes(sendTo)) throw new WatchListProblem('Send alerts to the phone app, email, or both.');
-  return { phones, wait: minutes(body.wait, "The wait") ?? 0, listed, ignored, sendTo };
+  const speed = body.speed === undefined ? "normal" : body.speed;
+  if (speed !== "normal" && speed !== "fast") throw new WatchListProblem('Choose "normal" or "fast".');
+  return { phones, wait: minutes(body.wait, "The wait") ?? 0, listed, ignored, sendTo, speed, quiet: quietTime(body.quiet) };
 }
 
 const matches = (row, domain, extension) => (row.domain === "*" || row.domain === String(domain).toLowerCase()) && row.extension === String(extension);
@@ -77,10 +101,11 @@ export function ruleFor(policy, domain, extension) {
 // The same words for a person: used by the setup page and the AI tool.
 export function describe(policy) {
   const list = policy || EMPTY;
-  const wait = list.wait ? `after ${list.wait} minute${list.wait === 1 ? "" : "s"}` : "after about 2 minutes";
+  const wait = list.wait ? `after ${list.wait} minute${list.wait === 1 ? "" : "s"}` : list.speed === "fast" ? "after about 10 to 40 seconds" : "after about 2 minutes";
   const who = list.phones === "listed" ? `Only the ${list.listed.length} phone${list.listed.length === 1 ? "" : "s"} on the list raise an alert, ${wait}.` : `Every phone that was registered and is gone raises an alert, ${wait}.`;
   const to = { phone: "Alerts go to the phone app.", email: "Alerts go by email.", both: "Alerts go to the phone app and by email." }[list.sendTo || "phone"];
-  return `${list.ignored.length ? `${who} ${list.ignored.length} phone${list.ignored.length === 1 ? " is" : "s are"} never alerted.` : who} ${to}`;
+  const quiet = list.quiet ? ` Quiet every day from ${list.quiet.from} to ${list.quiet.to} (${list.quiet.zone}): alerts wait until it ends.` : "";
+  return `${list.ignored.length ? `${who} ${list.ignored.length} phone${list.ignored.length === 1 ? " is" : "s are"} never alerted.` : who} ${to}${quiet}`;
 }
 
 let current = null;
@@ -95,6 +120,8 @@ export function createWatchList({ file, audit = () => {} }) {
     get: () => policy,
     view: () => ({ ...policy, summary: describe(policy) }),
     rule: (domain, extension) => ruleFor(policy, domain, extension),
+    fast: () => policy.speed === "fast",
+    quiet: (now) => isQuiet(policy, now),
     save(input, actor) {
       const next = clean(input);
       mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -104,7 +131,7 @@ export function createWatchList({ file, audit = () => {} }) {
       renameSync(temp, file);
       const before = policy;
       policy = next;
-      audit("watch_list_saved", { actor, sendTo: next.sendTo, phones: next.phones, wait: next.wait, listed: next.listed.length, ignored: next.ignored.length, before: { phones: before.phones, wait: before.wait, listed: before.listed.length, ignored: before.ignored.length } });
+      audit("watch_list_saved", { actor, sendTo: next.sendTo, speed: next.speed, quiet: next.quiet ? `${next.quiet.from}-${next.quiet.to} ${next.quiet.zone}` : "off", phones: next.phones, wait: next.wait, listed: next.listed.length, ignored: next.ignored.length, before: { phones: before.phones, wait: before.wait, listed: before.listed.length, ignored: before.ignored.length } });
       return api.view();
     },
   };

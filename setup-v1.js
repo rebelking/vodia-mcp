@@ -80,6 +80,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
+    fast: () => watchList.fast(),
+    quiet: () => watchList.quiet(),
     readPbx: async (operation, params) => (await callOperation(operation, params)).data,
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onRecord: (event) => outages.add(event),

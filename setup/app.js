@@ -835,7 +835,7 @@ function outagesCard() {
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.
 function watchListCard() {
   const body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
-  const card = section("\u260E", "", "Watch list", "The server checks the PBX every minute and alerts you when a phone loses its registration or a trunk goes down. Choose where alerts go, which phones count and how long a phone may be gone first.", null, body);
+  const card = section("\u260E", "", "Watch list", "The server checks the PBX and alerts you when a phone loses its registration or a trunk goes down. Choose where alerts go, which phones count and how long a phone may be gone first.", null, body);
   let phones = 0;
   api("/watch-list").then((answer) => { phones = answer.phones || 0; draw(answer.watchList); }).catch((error) => body.replaceChildren(note("bad", error.message)));
   function draw(list) {
@@ -844,9 +844,16 @@ function watchListCard() {
     const choices = [radio("all", "Every phone that was registered and is gone"), radio("listed", "Only the phones on the list below")];
     const sendRadio = (value, text) => { const input = h("input", { type: "radio", name: "wl-send", id: "r" + ++ids, checked: (list.sendTo || "phone") === value }); return { input, value, row: h("label", { className: "check", htmlFor: input.id }, input, " ", text) }; };
     const sends = [sendRadio("phone", "Phone app"), sendRadio("email", "Email"), sendRadio("both", "Phone app and email")];
+    const speedRadio = (value, text) => { const input = h("input", { type: "radio", name: "wl-speed", id: "r" + ++ids, checked: (list.speed || "normal") === value }); return { input, value, row: h("label", { className: "check", htmlFor: input.id }, input, " ", text) }; };
+    const speeds = [speedRadio("normal", "Normal: 1 to 2 minutes"), speedRadio("fast", "Fast: 10 to 40 seconds")];
+    const zone = list.quiet?.zone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const quietOn = h("input", { type: "checkbox", id: "r" + ++ids, checked: Boolean(list.quiet) });
+    const quietFrom = field("From", { type: "time", value: list.quiet?.from || "23:55" }), quietTo = field("To", { type: "time", value: list.quiet?.to || "00:10" });
+    const quietTimes = h("div", { className: "row", hidden: !quietOn.checked }, quietFrom.box, quietTo.box);
+    quietOn.addEventListener("change", () => { quietTimes.hidden = !quietOn.checked; });
     const phoneNote = phones ? note("good", `Notifications are on for ${phones} phone${phones === 1 ? "" : "s"} signed in as you.`) : note("bad", "No phone has notifications on yet. Open the Phone app page on your phone, turn on notifications, and send a test.");
-    const wait = field("Wait before the alert (minutes)", { type: "number", min: 0, max: 1440, value: String(list.wait) }, "0 means about 2 minutes. A phone that goes off every night can wait longer, so you are only told when it stays down.");
-    const take = () => { list.sendTo = sends.find((choice) => choice.input.checked)?.value || "phone"; list.phones = choices.find((choice) => choice.input.checked)?.value || "all"; list.wait = Number(wait.input.value) || 0; };
+    const wait = field("Wait before the alert (minutes)", { type: "number", min: 0, max: 1440, value: String(list.wait) }, "0 means as soon as the speed above allows. Each minute here is added time to come back, for example after a restart. A phone that goes off every night can wait longer, so you are only told when it stays down.");
+    const take = () => { list.sendTo = sends.find((choice) => choice.input.checked)?.value || "phone"; list.phones = choices.find((choice) => choice.input.checked)?.value || "all"; list.wait = Number(wait.input.value) || 0; list.speed = speeds.find((choice) => choice.input.checked)?.value || "normal"; list.quiet = quietOn.checked ? { from: quietFrom.input.value, to: quietTo.input.value, zone } : null; };
     // One list with a form under it to add a phone. withWait: the list can give a phone its own wait.
     const listBox = (key, title, hint, withWait) => {
       const tenant = field("Tenant", { placeholder: "name.example.com, or * for all", autocomplete: "off" });
@@ -858,9 +865,11 @@ function watchListCard() {
       return h("div", { className: "stack" }, h("b", {}, title), h("div", { className: "hint" }, hint), rows.length ? h("ul", { className: "perms" }, rows) : h("p", { className: "muted small" }, "None yet."), h("div", { className: "row" }, tenant.box, ext.box, ...(own ? [own.box] : []), h("div", {}, add)));
     };
     const save = h("button", { type: "button", className: "main" }, "Save");
-    save.addEventListener("click", () => run(save, spot, "Saving\u2026", async () => { take(); const answer = await sure("/watch-list", { sendTo: list.sendTo, phones: list.phones, wait: list.wait, listed: list.listed, ignored: list.ignored }); draw(answer.watchList); body.prepend(note("good", "Saved. The next check uses it.")); }));
+    save.addEventListener("click", () => run(save, spot, "Saving\u2026", async () => { take(); const answer = await sure("/watch-list", { sendTo: list.sendTo, speed: list.speed, quiet: list.quiet, phones: list.phones, wait: list.wait, listed: list.listed, ignored: list.ignored }); draw(answer.watchList); body.prepend(note("good", "Saved. The next check uses it.")); }));
     body.replaceChildren(
       h("div", { className: "stack" }, h("b", {}, "Send alerts to"), sends.map((choice) => choice.row), phoneNote),
+      h("div", { className: "stack" }, h("b", {}, "How fast"), speeds.map((choice) => choice.row), h("div", { className: "hint" }, "Counted from when the PBX loses the phone. Fast reads the PBX twice as often, and also reports phones that are only restarting. Trunks take about a minute on Fast.")),
+      h("div", { className: "stack" }, h("b", {}, "Quiet time"), h("label", { className: "check", htmlFor: quietOn.id }, quietOn, " ", "Hold phone and trunk alerts at a set time every day"), quietTimes, h("div", { className: "hint" }, `For a nightly restart. What is still down when it ends is reported then. Times are ${zone.replace(/_/g, " ")}.`)),
       h("div", { className: "stack" }, h("b", {}, "Alert for"), choices.map((choice) => choice.row)),
       h("div", { className: "row" }, wait.box),
       listBox("listed", "Phones that must stay up", "The phones you care about most. Each can have its own wait.", true),

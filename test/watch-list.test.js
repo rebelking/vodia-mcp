@@ -12,7 +12,7 @@ const MIN = 60000;
 test("clean checks the list in plain words", () => {
   assert.deepEqual(clean(undefined), EMPTY);
   assert.deepEqual(clean({ phones: "listed", wait: "5", listed: [{ domain: "A.Example.com", extension: "2039", wait: 10 }, { domain: "a.example.com", extension: "2039" }] }),
-    { phones: "listed", wait: 5, listed: [{ domain: "a.example.com", extension: "2039", wait: 10 }], ignored: [], sendTo: "phone" });
+    { phones: "listed", wait: 5, listed: [{ domain: "a.example.com", extension: "2039", wait: 10 }], ignored: [], sendTo: "phone", speed: "normal", quiet: null });
   assert.equal(clean({ sendTo: "both" }).sendTo, "both");
   assert.throws(() => clean({ sendTo: "fax" }), WatchListProblem);
   for (const bad of [{ phones: "some" }, { wait: -1 }, { wait: 1.5 }, { wait: 99999 }, { phones: "listed" }, { listed: "x" },
