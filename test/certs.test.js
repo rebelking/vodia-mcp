@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { covers, whyNotCovered, describeBundle, serverCerts, tenantsOf, checkTenants, leftovers, majorOf } from "../certs-v1.js";
+import { makeCerts } from "./certs-helper.js";
 
-const f = (name) => readFileSync(new URL(`./fixtures/certs/${name}`, import.meta.url), "utf8");
+const files = makeCerts(), f = (name) => files[name];
 const root = new X509Certificate(f("ca.pem"));
 const opts = { extraRoots: [root] };
 

@@ -1,3 +1,14 @@
+## December 21, 2026 — Five fixes from testing 1.3.0 (test branch setup-updates)
+
+- **Phone diagnosis** no longer blames the customer's network or the phone for the PBX's own nightly phone reboot. It finds drops at the same time of day on three or more days, even when the phone also dropped at other times; reads the tenant's `reboot_phones` setting; checks up to 8 other phones for drops at the same moments; and leaves the expected drops out of the verdict. Other drops still count.
+- **Certificate check** works: `check_certificates` was stopped by the connector's own block on the certificate list. It now reads the list itself. The general readers still refuse it, no key or certificate text is returned or logged, and `find_api_capabilities` now says it is blocked, the same as `find_read_capabilities`.
+- **Whole-PBX snapshot** saves every tenant. It said "saved" with nothing in it, because the PBX numbers its tenants instead of listing them. The snapshot before a software update had the same fault. A snapshot that would be empty, or an account list that cannot be read, is now an error. Accounts are read six at a time.
+- **Find an extension across tenants** had the same fault and searched no tenants. Fixed.
+- **Settings lookup:** "settings", "config" and "configuration" now find the same things, and so do "tenant" and "domain". `find_setting_field` covers all system settings (new type `system`) and all tenant settings, such as `reboot_phones`, and names the tool that changes each one.
+- New tool **plan_update_system_settings**: change system-wide settings with the old and new value side by side. Only changed fields are sent, a field name the PBX does not have is refused with a suggestion, passwords can be set but are never shown, and settings that can cut off access carry a warning. Needs the **System-wide changes** switch and a person's approval, and is read back afterwards.
+- A password the PBX does not show is now reported as "could not check" instead of "did not take".
+- The certificate tests make their own certificates, so they run on a fresh copy of the repo.
+
 ## December 21, 2026 — Alert debugger, certificate check, wider pages
 
 - Every watch alert is now logged: which outage, phone app or email, and whether it was **delivered, failed or had nowhere to go**, with the push service's error. A failed phone push is tried again twice (after 1 and 3 seconds) before it counts as failed.

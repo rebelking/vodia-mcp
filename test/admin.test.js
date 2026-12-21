@@ -31,7 +31,7 @@ const installer = readFileSync(new URL("../install.sh", import.meta.url), "utf8"
 const result = {
   fullCatalogPresent: apiCatalog.totalOperations === 301,
   catalogMethodCounts: apiCatalog.counts.GET === 202 && apiCatalog.counts.POST === 63 && apiCatalog.counts.PUT === 3 && apiCatalog.counts.DELETE === 33,
-  broadCallableCoverage: apiCatalog.operations.filter((operation) => operation.callable).length === 285,
+  broadCallableCoverage: apiCatalog.operations.filter((operation) => operation.callable).length === 283, // the certificate list and login sessions are blocked here too
   accountLiveCallsCatalogued: apiCatalog.operations.some((operation) => operation.operationId === "get_rest_user_account_calls" && operation.callable),
   actionLikeGetsPolicyGated: apiCatalog.operations.filter((operation) => operation.method === "GET" && operation.risk === "elevated").length === 6,
   deletesOffInNewInstalls: installer.includes('VODIA_ENABLE_DESTRUCTIVE="false"') && installer.includes('VODIA_ENABLE_CRITICAL_WRITES="false"'),

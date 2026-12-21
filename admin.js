@@ -10,7 +10,8 @@ import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMI
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
-import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose } from "./diagnose-v1.js";
+import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose, droppedTogether } from "./diagnose-v1.js";
+import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
 import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
 import { aiKeyStatus, getAiKey } from "./ai-keys-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
@@ -31,9 +32,17 @@ const projectRoot = dirname(fileURLToPath(import.meta.url));
 export const scannedChoices = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "generated/scanned-page-choices.json"), "utf8"));
 export const fieldCatalog = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "generated/field-catalog.json"), "utf8"));
 
+// The PBX lists its tenants as { "1": { name }, "2": { name } }; other sources use an array. Both are read here.
+export function tenantNamesOf(data) {
+  const rows = Array.isArray(data) ? data : data && typeof data === "object" ? Object.values(data) : [];
+  return [...new Set(rows.map((row) => String((typeof row === "string" ? row : row?.name || row?.domain || row?.primary || row?.primary_dns) || "").trim()).filter(Boolean))];
+}
+
 // Find PBX setting names by what a person calls them, e.g. "voicemail pin" or "queue wait time".
 export function findSettingFields(query, objectType) {
-  const words = String(query || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  const all = String(query || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
+  // "settings" and "config" say nothing about which setting is meant.
+  const words = all.filter((w) => !isGenericWord(w));
   if (!words.length) return [];
   const rows = [];
   for (const entry of fieldCatalog.fields) {
@@ -41,12 +50,21 @@ export function findSettingFields(query, objectType) {
     if (!objects.length) continue;
     const name = entry.field.toLowerCase(), label = entry.label.toLowerCase(), extra = `${entry.words} ${objects.map((o) => o.title).join(" ")}`.toLowerCase();
     let score = 0;
+    // The name as the PBX writes it, such as reboot_phones or "reboot phones".
+    if (words.length > 1 && name === words.join("_")) score += 20;
+    let named = 0;
     for (const w of words) {
-      if (name === w) score += 6; else if (name.includes(w)) score += 3;
-      if (label.includes(w)) score += 4;
-      if (extra.includes(w)) score += 1;
+      const said = spellings(w);
+      const before = score;
+      if (said.includes(name)) score += 6; else if (said.some((s) => name.includes(s))) score += 3;
+      if (said.some((s) => label.includes(s))) score += 4;
+      if (said.some((s) => ` ${entry.words} `.toLowerCase().includes(s))) score += 1;
+      if (score > before) named += 1;
+      else if (said.some((s) => extra.includes(s))) score += ["tenant", "system"].some((s) => said.includes(s)) ? 8 : 1;
     }
-    if (score >= words.length) rows.push({ score, entry, objects });
+    score += named * 6;
+    // Words that only say where a setting lives ("system", "tenant") do not make every setting there a match.
+    if (named && score >= words.length) rows.push({ score, entry, objects });
   }
   return rows.sort((a, b) => b.score - a.score || a.entry.field.localeCompare(b.entry.field)).slice(0, 15).map(({ entry, objects }) => ({
     field: entry.field, label: entry.label, objects: objects.map((o) => o.title), howToChange: [...new Set(objects.map((o) => o.plan))],
@@ -54,7 +72,28 @@ export function findSettingFields(query, objectType) {
   }));
 }
 
+// "system settings" or "tenant config" on its own means the whole page, not one field.
+const SETTINGS_PAGES = {
+  system: { title: "System settings", appliesTo: "every tenant on the PBX", readWith: { tool: "read_vodia_api", operation_id: "get_rest_system_config" }, howToChange: "plan_update_system_settings" },
+  tenant: { title: "Tenant settings", appliesTo: "one tenant", readWith: { tool: "read_vodia_api", operation_id: "get_rest_domain_domain_settings", path_params: ["domain"] }, howToChange: "plan_update_tenant_settings" },
+};
+export function findSettingsPage(query) {
+  const words = String(query || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !["the", "all", "main", "pbx"].includes(w));
+  const rest = words.filter((w) => !isGenericWord(w));
+  if (rest.length !== 1 || rest.length === words.length) return null;
+  const type = rest[0] === "system" ? "system" : spellings(rest[0]).includes("tenant") ? "tenant" : null;
+  return type ? { type, ...SETTINGS_PAGES[type], fields: fieldCatalog.fields.filter((f) => f.objects.some((o) => o.type === type)).length } : null;
+}
+
 export const apiCatalog = JSON.parse(readFileSync(resolve(projectRoot, "generated/api-catalog.json"), "utf8"));
+// One policy for both lists: a read the general reader refuses (certificates, login sessions) is refused here too.
+const readCatalog = JSON.parse(readFileSync(resolve(projectRoot, "generated/read-catalog.json"), "utf8"));
+const blockedReads = new Map(readCatalog.operations.filter((operation) => !operation.callable).map((operation) => [operation.operationId, operation.blockedReason]));
+for (const operation of apiCatalog.operations) {
+  if (operation.method === "GET" && operation.risk === "read" && operation.callable && blockedReads.has(operation.operationId)) {
+    operation.callable = false; operation.blockedReason = blockedReads.get(operation.operationId);
+  }
+}
 const verifiedPortalOperations = [
   {
     operationId: "get_rest_domain_domain_check_sync_mac",
@@ -790,11 +829,14 @@ export function compareWrite(sent, readBack, pick = null) {
   const row = Array.isArray(readBack) ? (pick ? readBack.find(pick) : null) || readBack[0] : readBack;
   if (!sent || typeof sent !== "object" || Array.isArray(sent) || !row || typeof row !== "object") return null;
   const applied = [], notApplied = [], cannotCheck = [];
+  const neverShown = (field, value, now) => now === false && value !== "" && value !== false && value !== null && isSensitiveKey(field) && !/^(?:true|false)$/i.test(String(value));
   for (const [field, value] of Object.entries(sent)) {
     const shownAs = Object.hasOwn(row, field) ? field : READ_BACK_NAMES[field] && Object.hasOwn(row, READ_BACK_NAMES[field]) ? READ_BACK_NAMES[field] : null;
     if (!shownAs) { cannotCheck.push({ field, why: "not in the read-back" }); continue; }
     const now = row[shownAs];
     if (typeof now === "string" && /\[REDACTED/.test(now)) { cannotCheck.push({ field, why: "hidden value" }); continue; }
+    // The PBX answers false for a password it holds but does not show.
+    if (neverShown(field, value, now)) { cannotCheck.push({ field, why: "the PBX never shows it" }); continue; }
     if (comparable(value) === comparable(now)) { applied.push(field); continue; }
     notApplied.push(SECRET_FIELD.test(field) ? { field } : { field, sent: value, now });
   }
@@ -1311,7 +1353,8 @@ function closeFieldNames(name, candidates) {
 }
 async function refuseUnknownFields(callOperation, domain, account, changes) {
   const names = Object.keys(changes || {});
-  const catalogNames = new Set(fieldCatalog.fields.map((entry) => entry.field));
+  // System and tenant settings are not account settings, so their names do not count here.
+  const catalogNames = new Set(fieldCatalog.fields.filter((entry) => entry.objects.some((o) => o.type !== "system" && o.type !== "tenant")).map((entry) => entry.field));
   let own = null;
   const unknown = [];
   for (const name of names) {
@@ -1328,6 +1371,41 @@ async function refuseUnknownFields(callOperation, domain, account, changes) {
     return near.length ? `${name} (did you mean ${near.join(", ")}?)` : name;
   });
   throw new Error(`The PBX has no setting called: ${hints.join("; ")}. Nothing was planned. Use find_setting_field to look up the right name, or set allow_unknown_fields to true if you are sure.`);
+}
+
+// System settings: which values stay hidden. The general check hides anything with "session" or "password"
+// in its name; these hold a rule, a number or a duration, and a person must see them to approve a change.
+const SHOWN_SYSTEM_FIELDS = new Set(["session_timeout", "pw_max_session", "tls_session_duration", "cookie_duration", "password_policy", "password_history", "password_duration", "allow_empty_passwords", "rest_show_passwords", "email_chg_pass", "allow_pass_through"]);
+export const hiddenSystemField = (name) => !SHOWN_SYSTEM_FIELDS.has(name) && isSensitiveKey(name);
+const SYSTEM_READ_ONLY = new Set(["version"]);
+// A wrong value here can cut off the web page, this server or every phone.
+const ACCESS_FIELDS = /^(?:ip_(?:http|https|sip)\w*|tls_(?:min|max)_version|tls_rc4|http_tls_web|pw_\w+|sys_(?:adr|name|ip4|ip6)|ip_routing_list|ip_replacement_list|port_(?:begin|end|bind4|bind6)|dns_server|password_policy|blacklist_\w+)$/;
+export function systemSettingsChange(current, changes) {
+  const known = Object.keys(current || {});
+  if (known.length < 2) throw new Error("The PBX did not return its system settings, so nothing was planned.");
+  const unknown = Object.keys(changes).filter((name) => !Object.hasOwn(current, name));
+  if (unknown.length) throw new Error(`The PBX has no system setting called: ${unknown.map((name) => { const near = closeFieldNames(name, known); return near.length ? `${name} (did you mean ${near.join(", ")}?)` : name; }).join("; ")}. Nothing was planned. Look it up with find_setting_field, object_type system.`);
+  const body = {}, rows = [], same = [], risky = [];
+  const shown = (value) => (value === "" || value === null || value === undefined ? "(empty)" : String(value));
+  for (const [field, wanted] of Object.entries(changes)) {
+    if (SYSTEM_READ_ONLY.has(field)) throw new Error(`${field} cannot be changed. Nothing was planned.`);
+    if (wanted !== null && typeof wanted === "object") throw new Error(`${field} takes one value, not a list or an object. Nothing was planned.`);
+    const old = current[field], hidden = hiddenSystemField(field);
+    let value = wanted === null ? "" : String(wanted);
+    if (/\[REDACTED/.test(value)) throw new Error(`The new value of ${field} is a hidden value ([REDACTED]). Saving it would erase the real one. Nothing was planned.`);
+    if (!hidden && /^(?:true|false)$/.test(String(old)) && typeof old === "string") {
+      const low = value.trim().toLowerCase();
+      if (["true", "on", "yes", "1"].includes(low)) value = "true";
+      else if (["false", "off", "no", "0"].includes(low)) value = "false";
+      else throw new Error(`${field} is an on/off setting: use true or false. Nothing was planned.`);
+    }
+    if (!hidden && value === String(old ?? "")) { same.push(field); continue; }
+    body[field] = value;
+    rows.push(hidden ? { field, before: "(hidden)", after: value === "" ? "(empty)" : "(new value, hidden)" } : { field, before: shown(old), after: shown(value) });
+    if (ACCESS_FIELDS.test(field)) risky.push(field);
+  }
+  if (!rows.length) throw new Error(`Nothing to change: ${same.join(", ")} already ${same.length === 1 ? "has" : "have"} that value.`);
+  return { body, rows, same, warnings: risky.length ? [`A wrong value for ${risky.join(", ")} can cut off sign-in, this server or the phones on every tenant.`] : [] };
 }
 
 async function isServiceFlag(callOperation, domain, account) {
@@ -1619,7 +1697,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       const operation = operationsById.get(operation_id);
       if (!operation) throw new Error(`Unknown operation '${operation_id}'.`);
-      const policy = operation.method === "GET" && operation.risk === "read"
+      const policy = operation.method === "GET" && operation.risk === "read" && operation.callable
         ? { allowed: true, policy: "read" }
         : operationPolicy(operation);
       return success({ ...operation, policy }, { catalogVersion: apiCatalog.vodiaApiVersion }, `Inspected '${operation_id}'.`);
@@ -1789,7 +1867,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }));
   server.registerTool("diagnose_phone_problem", {
     title: "Find where a phone problem is",
-    description: "For complaints like one-way audio, choppy or robotic audio, dropped calls or a phone losing registration: reads the extension's current registration (private address behind NAT, transport, duplicate devices), its registration history (how often and how long it dropped, public IP changes, daily patterns), its recent calls (calls that end at about 32 seconds, RTCP-XR quality on the phone side versus the trunk side) and the packet capture of a call when there is one (private audio address in the SDP, 200 OK never acknowledged, who sent the BYE). Returns a verdict of where the problem most likely is (phone, customer network, internet, Vodia PBX or carrier), how sure it is, each finding with the line that proves it, the fix, and what to capture next when the evidence is thin. Shows a card. Read-only.",
+    description: "For complaints like one-way audio, choppy or robotic audio, dropped calls or a phone losing registration: reads the extension's current registration (private address behind NAT, transport, duplicate devices), its registration history (how often and how long it dropped, public IP changes, drops at the same time every night and whether the PBX's own nightly phone reboot explains them), its recent calls (calls that end at about 32 seconds, RTCP-XR quality on the phone side versus the trunk side) and the packet capture of a call when there is one (private audio address in the SDP, 200 OK never acknowledged, who sent the BYE). Returns a verdict of where the problem most likely is (phone, customer network, internet, Vodia PBX or carrier), how sure it is, each finding with the line that proves it, the fix, and what to capture next when the evidence is thin. Shows a card. Read-only.",
     inputSchema: {
       domain: z.string().min(1), extension: z.string().min(1).max(32),
       symptom: z.enum(["one_way_audio", "bad_quality", "dropped_calls", "registration_drops", "other"]).default("other"),
@@ -1820,8 +1898,22 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (withPcap) { try { capture = readCapture((await retrieveCallPcap({ domain, callId: String(withPcap.id), callOperation })).buffer); capturedCall = withPcap.id; sources.capture = true; } catch (error) { missing.capture = String(error?.message || error).slice(0, 200); } }
       const registrations = readRegistrations(regRows, ext);
       const history = Array.isArray(histRows) ? readRegistrationHistory(histRows) : null;
-      const result = diagnose({ symptom, extension: ext, registrations, history, calls, capture });
-      const data = redactSensitive({ domain, ...result, registrations, history: history ? { ...history, drops: history.drops.slice(-10) } : null, calls: calls.map(({ id, at, talked, answered, legs, pcap }) => ({ id, at, talked, answered, pcap, legs })), capturedCall, sources: Object.keys(sources), unavailable: missing, captureTool: "plan_extension_pcap", applyTool: "apply_vodia_change" });
+      // Drops at the same time every night: is it the PBX's own nightly reboot, and did other phones drop too?
+      let rebootPhones = null, tz = "", others = null;
+      if (history?.nightly) {
+        const settings = currentRow(await read("tenantSettings", "get_rest_domain_domain_settings", { pathParams: { domain } }));
+        if (settings.reboot_phones !== undefined) rebootPhones = String(settings.reboot_phones).toLowerCase() === "true";
+        tz = String(settings.tz || "");
+        const moments = history.nightly.drops.map((d) => d.at).slice(-3);
+        const peers = [...new Set((Array.isArray(regRows) ? regRows : []).filter((row) => row?.user && row.contact && !row.event && String(row.user) !== ext).map((row) => String(row.user)))].slice(0, 8);
+        const seen = await Promise.all(peers.map(async (peer) => {
+          try { const rows = (await callOperation("get_rest_user_account_reghist", { pathParams: { account: `${peer}@${domain}` } })).data; return Array.isArray(rows) && rows.length ? droppedTogether(moments, readRegistrationHistory(rows).drops) >= Math.min(2, moments.length) : null; } catch { return null; }
+        }));
+        const known = seen.filter((value) => value !== null);
+        others = { checked: known.length, together: known.filter(Boolean).length };
+      }
+      const result = diagnose({ symptom, extension: ext, registrations, history, calls, capture, rebootPhones, tz, others });
+      const data = redactSensitive({ domain, ...result, registrations, history: history ? { ...history, drops: history.drops.slice(-10), nightly: history.nightly ? { ...history.nightly, drops: history.nightly.drops.length, rebootPhones, otherPhones: others } : null } : null, calls: calls.map(({ id, at, talked, answered, legs, pcap }) => ({ id, at, talked, answered, pcap, legs })), capturedCall, sources: Object.keys(sources), unavailable: missing, captureTool: "plan_extension_pcap", applyTool: "apply_vodia_change" });
       const lines = [result.headline, ...result.findings.slice(0, 3).map((f) => `- ${f.headline}`), ...(result.needMore.length ? [`Next: ${result.needMore[0]}`] : [])];
       return success(data, { verdict: result.verdict, confidence: result.confidence }, lines.join("\n"));
     } catch (error) { return failure(error, "diagnosis"); }
@@ -1864,7 +1956,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     audit("find_extension_across_tenants", { actor, extension, max_tenants });
     try {
       const domainsResult = await callOperation("get_rest_system_domains");
-      const domains = (Array.isArray(domainsResult.data) ? domainsResult.data : []).map((item) => item.domain || item.name || item.primary || item.primary_dns).filter(Boolean).slice(0, max_tenants);
+      const domains = tenantNamesOf(domainsResult.data).slice(0, max_tenants);
+      if (!domains.length) throw new Error("The PBX returned no tenants, so nothing was searched.");
       const matches = [];
       const errors = [];
       for (const domain of domains) {
@@ -1916,12 +2009,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ query, method, include_blocked, limit }) => {
-    const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
-    const data = apiCatalog.operations.filter((op) => (!method || op.method === method) && (include_blocked || op.callable)).filter((op) => {
-      const haystack = `${op.operationId} ${op.path} ${op.summary} ${(op.tags || []).join(" ")}`.toLowerCase();
-      return words.every((word) => haystack.includes(word));
-    }).slice(0, limit).map((operation) => {
-      const policy = operation.method === "GET" && operation.risk === "read"
+    const data = searchOperations(apiCatalog.operations.filter((op) => (!method || op.method === method) && (include_blocked || op.callable)), query).slice(0, limit).map((operation) => {
+      const policy = operation.method === "GET" && operation.risk === "read" && operation.callable
         ? { allowed: true, policy: "read" }
         : operationPolicy(operation);
       const { operationId, method: opMethod, path, summary, risk, adminTier, callable, blockedReason, parameters } = operation;
@@ -2443,12 +2532,14 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("find_setting_field", {
     title: "Find the name of a PBX setting",
-    description: "Look up the PBX field name for a setting by what it is called, for example \"voicemail pin\", \"queue wait time\" or \"conference moderator\". Covers settings found on a real PBX 70.10 that the API catalog does not describe (queues, hunt groups, park orbits, conference rooms, service flags, paging groups, calling cards, tenant extras). Use the field name with plan_update_account or plan_update_tenant_settings. Passwords and PINs are write-only: never repeat their value in an answer. Read-only.",
+    description: "Look up the PBX field name for a setting by what it is called, for example \"voicemail pin\", \"queue wait time\" or \"conference moderator\". Covers settings found on a real PBX 70.10 that the API catalog does not describe (queues, hunt groups, park orbits, conference rooms, service flags, paging groups, calling cards), all tenant settings and all system settings. Use the field name with the tool in howToChange: plan_update_account, plan_update_tenant_settings or plan_update_system_settings. Ask for \"system settings\" or \"tenant settings\" to learn how to read the whole page. Passwords and PINs are write-only: never repeat their value in an answer. Read-only.",
     inputSchema: { query: z.string().min(2).max(120), object_type: z.enum([...new Set(fieldCatalog.fields.flatMap((f) => f.objects.map((o) => o.type)))]).optional() },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ query, object_type }) => {
     audit("find_setting_field", { actor, query, object_type });
+    const page = findSettingsPage(query);
+    if (page) return success({ matches: [], settingsPage: page }, { count: 0 }, `${page.title}: ${page.fields} fields, for ${page.appliesTo}. Read them with ${page.readWith.tool} ${page.readWith.operation_id}, change them with ${page.howToChange}. Ask again with the name of one setting to find its field.`);
     const matches = findSettingFields(query, object_type);
     if (!matches.length) return success({ matches: [] }, {}, `No setting matches "${query}". Try other words, or search the API catalog with find_api_capabilities.`);
     return success({ matches }, { count: matches.length }, `${matches.length} possible setting${matches.length === 1 ? "" : "s"}. ${matches.some((m) => m.secret) ? "Fields marked secret are write-only: never show their value. " : ""}Change one with the tool in howToChange.`);
@@ -3102,6 +3193,27 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     } catch (error) { return failure(error, "plan"); }
   });
 
+  server.registerTool("plan_update_system_settings", {
+    title: "Plan a system settings change",
+    description: "Plan a change to the PBX's system-wide settings (the System settings page: ports, TLS, email, logging, provisioning, call and recording limits, how long records are kept). It affects EVERY tenant. The current value is read first and shown next to the new one; only the fields that change are sent; a field name the PBX does not have is refused; passwords and keys can be set but the old and new value are never shown. Needs the \"System-wide changes\" switch on the setup page. Find field names with find_setting_field (object_type system). For one tenant's settings use plan_update_tenant_settings.",
+    inputSchema: { changes: nonEmptyChanges, reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ changes, reason }) => {
+    audit("plan_update_system_settings", { actor, changes: Object.fromEntries(Object.entries(changes).map(([name, value]) => [name, hiddenSystemField(name) ? "[REDACTED]" : value])), reason });
+    try {
+      const policy = operationPolicy(operationsById.get("post_rest_system_config"));
+      if (!policy.allowed) throw new Error(`Nothing was planned. ${policy.reason}`);
+      const current = currentRow((await callOperation("get_rest_system_config", {})).data);
+      const { body, rows, same, warnings } = systemSettingsChange(current, changes);
+      const plan = await makePlan({ operationId: "post_rest_system_config", body, reason, actor, callOperation, preimageOverride: { available: true, operationId: "get_rest_system_config", data: current } });
+      const notes = [...warnings, ...(same.length ? [`Left out, already set that way: ${same.join(", ")}.`] : [])];
+      plan.approvalRows = [{ name: "Applies to", after: "Every tenant on this PBX" }, ...rows.map(({ field, before, after }) => ({ name: field, before, after })), ...warnings.map((text) => ({ name: "Careful", after: text }))];
+      const data = redactSensitive({ changeId: plan.changeId, operationId: plan.operationId, appliesTo: "every tenant on this PBX", changes: rows, notes, reason, risk: plan.risk, adminTier: plan.adminTier, requestHash: plan.requestHash, expiresAt: plan.expiresAt, confirmationRequired: plan.confirmationRequired });
+      return success(data, { expiresAt: plan.expiresAt }, `System settings change planned, for every tenant on this PBX: ${rows.map((row) => `${row.field}: ${row.before} -> ${row.after}`).join("; ")}.${notes.length ? ` ${notes.join(" ")}` : ""}`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
   server.registerTool("plan_delete_account", {
     title: "Plan account deletion",
     description: "Plan permanent deletion of one tenant account. Requires the destructive policy switch and DELETE confirmation.",
@@ -3391,6 +3503,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches === false) {
         return failure(new Error(`The PBX answered HTTP ${result.status}, but the audio in slot ${plan.precondition.slot} is not the file that was sent (${verification.bytes} bytes read back). Do not report this as done.`), "write");
       }
+      // Only the settings that were changed come back, not the whole system page.
+      if (plan.operationId === "post_rest_system_config" && verification?.data && typeof verification.data === "object") {
+        verification.data = Object.fromEntries(Object.keys(plan.body || {}).filter((name) => Object.hasOwn(verification.data, name)).map((name) => [name, verification.data[name]]));
+      }
       const data = redactSensitive({ operationId: plan.operationId, status: result.status, tenant: plan.tenant, reason: plan.reason, result: result.data, verification, ...(fieldCheck ? { fieldCheck } : {}) });
       audit("vodia_change_applied", {
         operationId: plan.operationId,
@@ -3567,8 +3683,9 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
   };
   const planOut = (plan, text) => success({ changeId: plan.changeId, title: plan.title, where: plan.where, about: plan.about, rows: plan.rows, requiredConfirmation: plan.requiredConfirmation, expiresAt: plan.expiresAt.toISOString(), applyWith: "apply_maintenance_change" }, { approvalRequired: true, changesMade: false }, text);
   const tenantsAll = async () => {
-    const list = (await callOperation("get_rest_system_domains", {})).data;
-    return (Array.isArray(list) ? list : []).map((row) => String(row?.domain || row?.name || row || "")).filter(Boolean).filter(tenantAllowed);
+    const names = tenantNamesOf((await callOperation("get_rest_system_domains", {})).data).filter(tenantAllowed);
+    if (!names.length) throw new Error("The PBX returned no tenants, so there is nothing to save. No snapshot was taken.");
+    return names;
   };
 
   server.registerTool("take_snapshot", {
@@ -3754,7 +3871,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         rows.push({ label: `PBX snapshot ${plan.snapshotId}`, after: plan.action === "delete" ? "deleted" : "restore started", status: plan.action === "delete" ? "ok" : "unchecked" });
         text = plan.action === "delete" ? `PBX snapshot ${plan.snapshotId} deleted.` : `The PBX is restoring snapshot ${plan.snapshotId}. It may restart.`;
       } else if (plan.kind === "swupdate") {
-        try { snapshot = await takeSnapshot({ callOperation, tenants: await tenantsAll(), trigger: `before update to ${plan.version}`, reason: plan.reason, by: actor }); }
+        try { snapshot = await takeSnapshot({ callOperation, tenants: await tenantsAll(), allowEmpty: true, trigger: `before update to ${plan.version}`, reason: plan.reason, by: actor }); }
         catch (error) { throw new Error(`The snapshot before the update did not work, so the update was not started: ${error.message}`); }
         await rawRequest(operationsById.get("post_rest_system_swupdate"), { body: { url: plan.url } });
         // Follow the PBX's own progress, then wait for it to come back.

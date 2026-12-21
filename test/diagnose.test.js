@@ -66,6 +66,43 @@ test("registration drops at the same time every day look like a scheduled restar
   assert.equal(result.verdict, "phone"); assert.ok(result.findings.some((f) => /every day/.test(f.headline)));
 });
 
+// The real pattern seen on a test PBX: four short drops at 05:01 UTC, plus a long one in the daytime.
+const NIGHT = 1797570063, DAY = 86400;
+const nightsPlusDay = (seconds = 101) => [...[0, 1, 2, 3].map((n) => [NIGHT + n * (DAY - 1), seconds]), [1797873165, 8633]]
+  .flatMap(([at, gone]) => [{ time: at, registered: false, adr: "tcp:96.1.2.3:34093" }, { time: at + gone, registered: true, adr: "tcp:96.1.2.3:34093" }]);
+
+test("a daytime drop does not hide the nightly pattern, and the nightly reboot is not blamed on the customer", () => {
+  const history = readRegistrationHistory(nightsPlusDay(), 1797890000);
+  assert.equal(history.daily, true); assert.equal(history.nightly.nights, 4); assert.equal(history.nightly.short, true);
+  const on = diagnose({ symptom: "registration_drops", extension: "2022", registrations: [{}], history, rebootPhones: true, tz: "EDT", others: { checked: 2, together: 2 } });
+  const reboot = on.findings.find((f) => /nightly phone reboot/.test(f.headline));
+  assert.equal(reboot.weight, 0); assert.match(reboot.headline, /12:01 AM tenant time \(05:01 UTC\)/); assert.match(reboot.proof, /2 of 2 other phones/);
+  assert.equal(on.nightlyReboot, true);
+  const real = on.findings.find((f) => /dropped 1 other time /.test(f.headline));
+  assert.ok(real, "the daytime drop is still reported"); assert.equal(real.weight, 3); assert.match(real.headline, /2\.4 h/); assert.doesNotMatch(real.proof, /05:01/);
+});
+
+test("only nightly reboot drops: no fault found; with the setting off or unknown the PBX is not named", () => {
+  const history = readRegistrationHistory(nightsPlusDay().slice(0, 8), 1797890000);
+  const regs = readRegistrations([{ user: "2022", contact: "<sip:2022@192.168.1.22:34451;transport=Tcp>", adr: "tcp:96.1.2.3:34451", ua: "snom" }], "2022");
+  const on = diagnose({ symptom: "registration_drops", extension: "2022", registrations: regs, history, rebootPhones: true });
+  assert.equal(on.verdict, "unknown"); assert.equal(on.confidence, "none"); assert.match(on.headline, /No fault found/);
+  for (const rebootPhones of [false, null]) {
+    const off = diagnose({ symptom: "registration_drops", extension: "2022", registrations: regs, history, rebootPhones });
+    assert.equal(off.verdict, "phone"); assert.equal(off.nightlyReboot, false);
+    assert.ok(off.findings.every((f) => !/PBX's own/.test(f.headline)));
+  }
+  // An hour-long nightly outage is not a phone reboot, whatever the setting says.
+  const long = diagnose({ symptom: "registration_drops", extension: "2022", registrations: regs, history: readRegistrationHistory(nightsPlusDay(3600).slice(0, 8), 1797890000), rebootPhones: true });
+  assert.equal(long.verdict, "customer network"); assert.equal(long.nightlyReboot, false);
+});
+
+test("two nights, or drops all day long, are not a nightly pattern", () => {
+  assert.equal(readRegistrationHistory(nightsPlusDay().slice(0, 4), 1797890000).daily, false);
+  const flapping = Array.from({ length: 400 }, (_, i) => [{ time: NIGHT + i * 900, registered: false, adr: "udp:96.1.2.3:5060" }, { time: NIGHT + i * 900 + 60, registered: true, adr: "udp:96.1.2.3:5060" }]).flat();
+  assert.equal(readRegistrationHistory(flapping, NIGHT + 400 * 900).daily, false);
+});
+
 test("with no evidence it says so and asks for a capture", () => {
   const result = diagnose({ symptom: "one_way_audio", extension: "204", registrations: readRegistrations([{ user: "204", contact: "<sip:204@96.1.2.3:5061;transport=tls>", adr: "tls:96.1.2.3:5061" }], "204") });
   assert.equal(result.verdict, "unknown"); assert.match(result.needMore[0], /packet capture/);
@@ -79,6 +116,10 @@ const pbx = createServer((req, res) => {
     if (path === "/rest/system/pcap") { res.setHeader("content-type", "application/vnd.tcpdump.pcap"); return res.end(ONE_WAY); }
     res.setHeader("content-type", "application/json");
     if (path === "/rest/domain/one.example.com/registrations") return res.end(JSON.stringify([{ user: "204", ua: "Yealink SIP-T54W", contact: "<sip:204@192.168.1.20:5060>", adr: "udp:96.1.2.3:5060" }]));
+    if (/^\/rest\/user\/20[56]@one\.example\.com\/reghist$/.test(path)) return res.end(JSON.stringify(nightsPlusDay()));
+    if (path === "/rest/domain/two.example.com/registrations") return res.end(JSON.stringify(["205", "206"].map((user) => ({ user, ua: "snom", contact: `<sip:${user}@192.168.1.20:5060>`, adr: "tcp:96.1.2.3:5060" }))));
+    if (/^\/rest\/user\/20[56]@two\.example\.com\/reghist$/.test(path)) return res.end(JSON.stringify(nightsPlusDay().slice(0, 8)));
+    if (path === "/rest/domain/two.example.com/settings") return res.end(JSON.stringify({ reboot_phones: "true", tz: "EDT", email_pass: "do-not-show" }));
     if (path === "/rest/user/204@one.example.com/reghist") return res.end(JSON.stringify([{ time: 1797000000, registered: true, adr: "udp:96.1.2.3:5060" }]));
     if (path === "/rest/domain/one.example.com/cdrs") return res.end(JSON.stringify([{ id: 77, call_id: "abc", pcap: true, extensions: ["204"], start: "100", connect: "101", end: "160" }]));
     if (path === "/rest/domain/one.example.com/cdr") return res.end(JSON.stringify({ id: 77, call_id: "abc", start: "100", connect: "101", end: "160", extensionlegs: [{ extension: "204" }], trunklegs: [] }));
@@ -122,4 +163,12 @@ test("the diagnosis tool reads the PBX and the capture and names the customer's 
   assert.equal(seen.data.capturedCall, 77);
   assert.ok(seen.data.sources.includes("capture"));
   assert.match(seen.text, /customer network/);
+});
+
+test("the diagnosis tool reads reboot_phones and the other phones before it blames anyone", async () => {
+  const seen = await call("diagnose_phone_problem", { domain: "two.example.com", extension: "205", symptom: "registration_drops" });
+  assert.equal(seen.bad, false, seen.text);
+  assert.equal(seen.data.nightlyReboot, true); assert.match(seen.text, /No fault found/);
+  assert.deepEqual(seen.data.history.nightly.otherPhones, { checked: 1, together: 1 });
+  assert.doesNotMatch(JSON.stringify(seen.data) + seen.text, /do-not-show/);
 });

@@ -37,6 +37,35 @@ export function readRegistrations(rows, extension) {
   });
 }
 
+const DAY = 86400, NIGHTLY_WINDOW = 600, NIGHTLY_MIN_DAYS = 3;
+// Drops at the same time of day on three or more days point at something scheduled. Other drops do not hide
+// the pattern, but a phone that drops all day long would hit any time of day, so that is not called a pattern.
+export function findNightly(drops, days = 0) {
+  let best = null;
+  for (const center of drops) {
+    const hits = drops.filter((d) => { const off = (((d.at - center.at) % DAY) + DAY) % DAY; return Math.min(off, DAY - off) <= NIGHTLY_WINDOW; });
+    const dates = new Set(hits.map((d) => Math.round((d.at - center.at) / DAY)));
+    if (dates.size >= NIGHTLY_MIN_DAYS && (!best || dates.size > best.dates || (dates.size === best.dates && hits.length > best.drops.length))) best = { dates: dates.size, drops: hits };
+  }
+  if (!best) return null;
+  // How many other drops a window this long would catch by chance.
+  const byChance = ((drops.length - best.drops.length) / Math.max(1, days)) * ((2 * NIGHTLY_WINDOW) / DAY);
+  if (byChance > 0.2) return null;
+  const lengths = best.drops.map((d) => d.seconds);
+  return { nights: best.dates, at: best.drops[0].at, drops: best.drops, shortest: Math.min(...lengths), longest: Math.max(...lengths), short: best.drops.every((d) => d.back && d.seconds <= 300) };
+}
+// Did another phone drop at (nearly) the same moments? Used to tell one phone's trouble from the whole tenant's.
+export const droppedTogether = (moments, drops, within = 120) => moments.filter((at) => drops.some((d) => Math.abs(d.at - at) <= within)).length;
+
+// The PBX names US time zones by their daylight-saving short form. Anything else is shown in UTC only.
+const ZONES = { EDT: "America/New_York", CDT: "America/Chicago", MDT: "America/Denver", PDT: "America/Los_Angeles" };
+export function clockText(seconds, tz) {
+  const utc = `${new Date(seconds * 1000).toISOString().slice(11, 16)} UTC`;
+  const zone = ZONES[String(tz || "")] || (/^[A-Z][A-Za-z_]+\/[A-Za-z_/+-]+$/.test(String(tz || "")) ? tz : null);
+  if (!zone) return utc;
+  try { return `${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(seconds * 1000)).replace(/\u202f/g, " ")} tenant time (${utc})`; } catch { return utc; }
+}
+
 // The registration history: how often it dropped, for how long, and whether the public address moved.
 export function readRegistrationHistory(rows, now = Date.now() / 1000) {
   const list = (Array.isArray(rows) ? rows : []).filter((row) => row && row.time).sort((a, b) => a.time - b.time);
@@ -49,10 +78,8 @@ export function readRegistrationHistory(rows, now = Date.now() / 1000) {
   const addresses = [...new Set(list.map((row) => addrOf(row.adr)?.ip).filter(Boolean))];
   const ports = [...new Set(list.map((row) => row.adr).filter(Boolean))];
   const span = list.length ? Math.max(1, (list.at(-1).time - list[0].time) / 86400) : 0;
-  // Drops at nearly the same time every day point at something scheduled: a router reboot or an ISP lease.
-  const hours = drops.map((d) => new Date(d.at * 1000).getUTCHours() * 60 + new Date(d.at * 1000).getUTCMinutes());
-  const daily = drops.length >= 3 && hours.every((m) => Math.abs(m - hours[0]) <= 45 || Math.abs(m - hours[0]) >= 1395);
-  return { events: list.length, days: Math.round(span * 10) / 10, drops, publicIps: addresses, addresses: ports, daily, longest: drops.reduce((a, d) => Math.max(a, d.seconds), 0) };
+  const nightly = findNightly(drops, span);
+  return { events: list.length, days: Math.round(span * 10) / 10, drops, publicIps: addresses, addresses: ports, daily: Boolean(nightly), nightly, longest: drops.reduce((a, d) => Math.max(a, d.seconds), 0) };
 }
 
 // One call record: how long it lasted, and each leg's quality.
@@ -105,10 +132,11 @@ export function readCapture(buffer) {
 }
 
 // Turns the evidence into a verdict. Each finding names a place, how strongly it points there, and its proof.
-export function diagnose({ symptom = "other", extension, registrations = [], history = null, calls = [], capture = [], pbxIps = [] }) {
+export function diagnose({ symptom = "other", extension, registrations = [], history = null, calls = [], capture = [], pbxIps = [], rebootPhones = null, tz = "", others = null }) {
   const findings = [];
   const add = (where, weight, headline, proof, source, fix) => findings.push({ where, weight, headline, proof, source, fix });
   const regs = registrations;
+  let expected = false;
 
   // Registration
   if (!regs.length && (symptom === "registration_drops" || symptom === "other")) add("phone", 3, `Extension ${extension} is not registered right now.`, "The PBX has no registration for it at this moment.", "Registrations", "Check the phone has power and network, and that its SIP account (user, password, server) matches the PBX.");
@@ -122,19 +150,30 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
     if (r.transport === "udp" && (symptom === "registration_drops" || symptom === "dropped_calls")) add("customer network", 1, "The phone uses UDP.", `Registered over ${r.address}.`, "Registrations", "UDP NAT mappings on many routers expire after 30 to 120 seconds of silence. Use TCP or TLS, or a shorter registration or keep-alive interval.");
   }
   if (history) {
-    const lost = history.drops.filter((d) => d.seconds >= 30);
-    if (lost.length) {
-      const scheduledRestart = history.daily && lost.every((d) => d.seconds <= 300);
-      const where = scheduledRestart ? "phone" : history.publicIps.length > 1 ? "internet" : "customer network";
-      add(where, symptom === "registration_drops" ? 3 : 1, `Registration dropped ${lost.length} time${lost.length === 1 ? "" : "s"} in ${history.days} days, the longest for ${minutes(history.longest)}.`,
-        lost.slice(-4).map((d) => `${when(d.at)}: gone ${d.back ? `for ${minutes(d.seconds)}` : "and not back yet"}`).join("; "), "Registration history",
-        history.daily ? "It happens at about the same time every day: look for a scheduled router reboot, a nightly ISP lease renewal or a power schedule." : history.publicIps.length > 1 ? "The customer's public IP changed between registrations; their internet connection or router restarted." : "The phone stopped refreshing its registration while its address stayed the same: power, the local network or the router's NAT table.");
+    // Drops that come back every night are looked at on their own; the rest are still real drops.
+    const nightly = history.nightly || null;
+    const lost = history.drops.filter((d) => d.seconds >= 30 && !nightly?.drops.includes(d));
+    if (nightly) {
+      const at = clockText(nightly.at, tz), short = nightly.short;
+      const took = Math.round(nightly.shortest) === Math.round(nightly.longest) ? minutes(nightly.longest) : `${minutes(nightly.shortest)} to ${minutes(nightly.longest)}`;
+      const together = others?.checked ? ` ${others.together} of ${others.checked} other phones checked on this tenant dropped at the same moments.` : "";
+      const proof = `${nightly.drops.slice(-7).map((d) => when(d.at)).join("; ")}.${together}`;
+      if (rebootPhones === true && short) {
+        expected = true;
+        add("pbx", 0, `Expected: it drops for ${took} at about ${at}, on ${nightly.nights} nights. Most likely the PBX's own nightly phone reboot.`, `${proof} The tenant setting reboot_phones is on.`, "Registration history and tenant settings",
+          "Nothing is broken. These drops are left out of the verdict. To stop them, turn off reboot_phones in the tenant settings; to stop alerts for them, set a quiet time on the Watch list page.");
+      } else {
+        const whole = others?.checked > 0 && others.together === others.checked;
+        add(short && !whole ? "phone" : "customer network", symptom === "registration_drops" ? 3 : 2, `It drops at the same time every day, about ${at}, on ${nightly.nights} days, for ${took}.`,
+          `${proof}${rebootPhones === true ? " The tenant setting reboot_phones is on, but a reboot does not take this long." : rebootPhones === false ? " The tenant setting reboot_phones is off, so the PBX is not rebooting it." : " The tenant setting reboot_phones could not be read."}`, "Registration history",
+          short ? "That pattern is scheduled: the phone's own nightly reboot or auto-provisioning (check its schedule), or a router set to restart at night." : "Something on the customer's side runs on a schedule: a router reboot, an ISP lease renewal or a power timer.");
+      }
     }
-    if (history.daily) {
-      const at = new Date(lost[0]?.at * 1000 || 0).toISOString().slice(11, 16);
-      const short = lost.every((d) => d.seconds <= 300);
-      add(short ? "phone" : "customer network", 2, `It drops at the same time every day, about ${at} UTC${short ? ", for about as long as a phone takes to restart" : ""}.`, `${lost.length} drops, each within 45 minutes of ${at} UTC.`, "Registration history",
-        short ? "That pattern is usually scheduled: the phone's nightly auto-provisioning or reboot (check the phone's auto-provision schedule), or a router set to restart at night." : "Something on the customer's side runs on a schedule: a router reboot, an ISP lease renewal or a power timer.");
+    if (lost.length) {
+      const longest = lost.reduce((most, d) => Math.max(most, d.seconds), 0);
+      add(history.publicIps.length > 1 ? "internet" : "customer network", symptom === "registration_drops" ? 3 : 1, `Registration dropped ${lost.length}${nightly ? " other" : ""} time${lost.length === 1 ? "" : "s"} in ${history.days} days, the longest for ${minutes(longest)}.`,
+        lost.slice(-4).map((d) => `${when(d.at)}: gone ${d.back ? `for ${minutes(d.seconds)}` : "and not back yet"}`).join("; "), "Registration history",
+        history.publicIps.length > 1 ? "The customer's public IP changed between registrations; their internet connection or router restarted." : "The phone stopped refreshing its registration while its address stayed the same: power, the local network or the router's NAT table.");
     }
     if (history.publicIps.length > 1) add("internet", 1, `The customer's public IP changed ${history.publicIps.length - 1} time${history.publicIps.length === 2 ? "" : "s"}.`, history.publicIps.join(" \u2192 "), "Registration history", "A changing public IP drops every phone at once. A static IP or a stable connection fixes it.");
   }
@@ -178,14 +217,16 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
   for (const f of findings) scores[f.where] += f.weight;
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
   const [where, top] = ranked[0], second = ranked[1][1];
-  const verdict = top === 0 ? "unknown" : where;
-  const confidence = top === 0 ? "none" : top >= 4 && top >= second * 2 ? "high" : top >= 2 && top > second ? "medium" : "low";
-  const name = SEGMENTS.find((s) => s.id === verdict)?.name || "Not clear yet";
-  const headline = verdict === "unknown" ? "Not enough evidence yet to say where the problem is."
+  // Only the planned nightly reboot, plus general notes such as "behind NAT": there is no fault to place.
+  const noFault = expected && !findings.some((f) => f.weight > 1);
+  const verdict = top === 0 || noFault ? "unknown" : where;
+  const confidence = verdict === "unknown" ? "none" : top >= 4 && top >= second * 2 ? "high" : top >= 2 && top > second ? "medium" : "low";
+  const name = SEGMENTS.find((s) => s.id === verdict)?.name || (noFault ? "No fault found" : "Not clear yet");
+  const headline = noFault ? "No fault found: the only drops are at the time of the PBX's nightly phone reboot." : verdict === "unknown" ? "Not enough evidence yet to say where the problem is."
     : `Most likely the ${name.toLowerCase()}${verdict === "pbx" ? "" : ", not the Vodia PBX"}.`;
   const needMore = [];
   if (!calls.some((c) => c.pcap) && ["one_way_audio", "dropped_calls"].includes(symptom)) needMore.push("Turn on packet capture for this extension, make a test call that shows the problem, and run the check again. The capture proves where the audio goes.");
   if (!rated.length && symptom === "bad_quality") needMore.push("None of the recent calls carried a quality report. Turn on RTCP-XR on the phone, or capture a bad call.");
   if (!history?.events && symptom === "registration_drops") needMore.push("There is no registration history yet for this extension.");
-  return { symptom, symptomText: SYMPTOMS[symptom] || symptom, extension, verdict, verdictName: name, confidence, headline, scores, findings: findings.sort((a, b) => b.weight - a.weight), needMore, segments: SEGMENTS };
+  return { symptom, symptomText: SYMPTOMS[symptom] || symptom, extension, verdict, verdictName: name, confidence, headline, nightlyReboot: expected, scores, findings: findings.sort((a, b) => b.weight - a.weight), needMore, segments: SEGMENTS };
 }

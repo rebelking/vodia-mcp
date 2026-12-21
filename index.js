@@ -33,6 +33,7 @@ import { z } from "zod";
 import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
 import { resolveCallRecordId } from "./calls.js";
 import { redactSensitive } from "./redact.js";
+import { searchOperations } from "./search-v1.js";
 import { gateTools, keepPlans, requireApproved } from "./approvals.js";
 import { BUILD_REF, BUILD_DATE, CONNECTOR_VERSION, REFRESH_NOTICE } from "./version.js";
 import {
@@ -2075,7 +2076,16 @@ function enforceTenantValue(name, value) {
 }
 
 export async function callOperationRaw(operationId, { pathParams = {}, queryParams = {} } = {}) {
-  const operation = operationsById.get(operationId);
+  return readOperation(operationsById.get(operationId), pathParams, queryParams);
+}
+
+// The certificate list is blocked for every general reader, because it can hold private keys. Only
+// check_certificates reads it, here, and it returns nothing but what is worked out from it: names, dates,
+// chain, key size, and yes or no for whether the key belongs to the certificate.
+const readCertificateList = async () => (await readOperation({ ...operationsById.get("get_rest_system_certs"), callable: true }, {}, {})).data;
+
+async function readOperation(operation, pathParams, queryParams) {
+  const operationId = operation?.operationId;
   const { url, path } = buildRequest(operation, pathParams, queryParams);
   const authorization = Buffer.from(`${PBX_USER}:${PBX_PASS}`, "utf8").toString("base64");
 
@@ -3426,26 +3436,8 @@ server.registerTool(
   },
   async ({ query, tag, include_blocked, limit }) => {
     scopedAudit("find_read_capabilities", { query, tag, include_blocked, limit });
-    const needles = String(query || "")
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .filter(Boolean);
     const tagNeedle = String(tag || "").trim().toLowerCase();
-    const matches = catalog.operations
-      .filter((operation) => include_blocked || operation.callable)
-      .filter((operation) => {
-        if (!needles.length) return true;
-        const searchable = [
-          operation.operationId,
-          operation.path,
-          operation.summary,
-          ...(operation.tags || []),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return needles.every((needle) => searchable.includes(needle));
-      })
+    const matches = searchOperations(catalog.operations.filter((operation) => include_blocked || operation.callable), query)
       .filter((operation) => {
         if (!tagNeedle) return true;
         return (operation.tags || []).some((item) => item.toLowerCase().includes(tagNeedle));
@@ -6400,7 +6392,7 @@ server.registerTool(
         callOperation("get_rest_system_status", {}).then((r) => r.data).catch(() => ({})),
         callOperation("get_rest_system_domains", {}).then((r) => r.data),
         // The raw list: the PEM is read here to work out names, dates, chain and key size, and is never returned.
-        callOperationRaw("get_rest_system_certs", {}).then((r) => r.data),
+        readCertificateList(),
         callOperation("get_rest_system_config", {}).then((r) => r.data).catch(() => ({})),
       ]);
       const pbxMajor = majorOf(status?.version);

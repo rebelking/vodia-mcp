@@ -34,37 +34,52 @@ const stamp = (date) => date.toISOString().replace(/[-:]/g, "").replace("T", "-"
 export const validId = (id) => ID.test(String(id || ""));
 
 // Who an account is, by number, from the tenant's account list: the PBX needs the type to create it again.
-async function typesOf(callOperation, tenant) {
+// When the list decides what is saved, a list that cannot be read must stop the snapshot, not leave it empty.
+async function typesOf(callOperation, tenant, required) {
   const types = new Map();
   try {
     const list = (await callOperation("get_rest_domain_domain_users", { pathParams: { domain: tenant } })).data;
-    for (const row of Array.isArray(list) ? list : []) if (row?.name) types.set(String(row.name), String(row.usertype || "extensions"));
-  } catch {}
+    const rows = Array.isArray(list) ? list : list && typeof list === "object" ? Object.values(list) : [];
+    for (const row of rows) if (row?.name) types.set(String(row.name), String(row.usertype || "extensions"));
+  } catch (error) {
+    if (required) throw new Error(`Could not read the account list of ${tenant} for the snapshot: ${String(error?.message || error).slice(0, 200)}`);
+  }
   return types;
+}
+const AT_ONCE = 6;
+async function inTurns(items, work) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, async () => { while (next < items.length) { const at = next++; out[at] = await work(items[at]); } }));
+  return out;
 }
 
 // Reads every account and writes one encrypted file. callOperation must return settings unredacted,
 // so the passwords come back on restore and phones do not need provisioning again.
-export async function takeSnapshot({ callOperation, tenants, trigger, reason = "", by = "", accountsOf = null }) {
+export async function takeSnapshot({ callOperation, tenants, trigger, reason = "", by = "", accountsOf = null, allowEmpty = false }) {
+  if (!tenants?.length) throw new Error("There is no tenant to save. No snapshot was taken.");
   const at = new Date(), id = `snap-${stamp(at)}-${randomBytes(3).toString("hex")}`;
   const body = { id, at: at.toISOString(), trigger, reason, by, tenants: [] };
   let total = 0;
   for (const tenant of tenants) {
-    const types = await typesOf(callOperation, tenant);
-    const numbers = accountsOf?.[tenant] || [...types.keys()];
-    const accounts = [], missing = [];
-    for (const account of numbers) {
-      if (++total > MAX_ACCOUNTS) throw new Error(`A snapshot holds at most ${MAX_ACCOUNTS} accounts. Take it per tenant.`);
+    const chosen = accountsOf?.[tenant];
+    const types = await typesOf(callOperation, tenant, !chosen);
+    const numbers = chosen || [...types.keys()];
+    total += numbers.length;
+    if (total > MAX_ACCOUNTS) throw new Error(`A snapshot holds at most ${MAX_ACCOUNTS} accounts. Take it per tenant.`);
+    const missing = [];
+    const accounts = (await inTurns(numbers, async (account) => {
       try {
         const settings = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: tenant, ext: account } })).data;
-        accounts.push({ account: String(account), type: types.get(String(account)) || "extensions", settings });
+        return { account: String(account), type: types.get(String(account)) || "extensions", settings };
       } catch (error) {
-        if (/HTTP 404/.test(String(error?.message || error))) missing.push(String(account));
-        else throw new Error(`Could not read account ${account} on ${tenant} for the snapshot: ${String(error?.message || error).slice(0, 200)}`);
+        if (/HTTP 404/.test(String(error?.message || error))) { missing.push(String(account)); return null; }
+        throw new Error(`Could not read account ${account} on ${tenant} for the snapshot: ${String(error?.message || error).slice(0, 200)}`);
       }
-    }
+    })).filter(Boolean);
     body.tenants.push({ tenant, accounts, missing });
   }
+  if (!allowEmpty && !body.tenants.some((item) => item.accounts.length)) throw new Error("No account could be read, so the snapshot would be empty. No snapshot was taken.");
   const file = lock(JSON.stringify(body));
   writeFileSync(join(dir(), `${id}.snap`), file, { mode: 0o600 });
   const meta = summary(body, file.length);
