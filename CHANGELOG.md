@@ -1,3 +1,7 @@
+## December 21, 2026 — Microsoft Copilot (test branch)
+
+- Copilot is now one of the AI apps on the setup page, next to Claude, ChatGPT, Codex and Grok, with steps for adding Vodia MCP as a Model Context Protocol tool in Copilot Studio. Sign-ins from Copilot Studio (Power Platform's consent service) and from Microsoft 365 agents (Teams) are accepted.
+- Cards show in Microsoft Copilot and Copilot Studio's test chat. In Teams the tools work but cards don't show.
 ## December 21, 2026 — Phone diagnosis (test branch)
 
 - New `diagnose_phone_problem` with a card: "Where is the problem?" For one-way audio, bad audio, dropped calls or a phone losing registration, it reads the extension's registration, its registration history, its recent calls with their RTCP-XR quality, and a packet capture when one exists. It then points at the phone, the customer's network, the internet, the Vodia PBX or the carrier, with each finding's proof line and the fix.

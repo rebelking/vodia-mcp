@@ -153,7 +153,7 @@ function section(badge, kind, name, text, right, ...body) {
     h("div", { className: "text" }, h("h2", {}, name), h("p", { className: "muted" }, text)), right), ...body);
 }
 // How to connect each AI app. Everyone uses the same address; the account they approve with decides what they can do.
-const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"]];
+const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"], ["copilot", "Copilot"]];
 const appNames = (who) => APPS.filter(([id]) => who.apps.includes(id)).map(([, name]) => name).join(", ") || "an AI app";
 function appSteps(id, who) {
   const say = (text) => h("p", { className: "muted" }, text), address = () => copyBox(who.connectorUrl, "Connector address", "Copy address");
@@ -166,8 +166,10 @@ function appSteps(id, who) {
       ["Sign in", h("div", { className: "stack" }, say("If your browser didn\u2019t open by itself, run this in the same window. In the Codex app, you can click Authenticate under Settings, MCP servers instead."), copyBox("codex mcp login vodia", "Command that signs in", "Copy"))], approve("Approve in the browser window, then restart Codex.")],
     grok: [["Copy this address", address()], ["Add it in Grok", say("Open grok.com/connectors. Click New Connector, then Custom, and paste the address. This may need a paid Grok plan.")],
       approve("Click Connect, then approve.")],
+    copilot: [["Copy this address", address()], ["Add it in Copilot Studio", say("Open copilotstudio.microsoft.com and open or create an agent. Go to Tools, click Add a tool, then New tool, then Model Context Protocol. Name it Vodia, paste the address as the Server URL, and choose OAuth 2.0 with dynamic discovery.")],
+      ["Connect", say(`Click Create, then create a new connection and sign in as ${who.email}. Publish the agent to use it in Microsoft 365 Copilot or Teams.`)]],
   }[id];
-  const help = { chatgpt: "On a company ChatGPT account, only an owner or admin may be able to add it. Some personal plans may only look things up.", grok: "On a Grok Business or Enterprise account, a team admin has to add it first." }[id];
+  const help = { copilot: "You need Copilot Studio in your Microsoft 365 tenant, and an admin may have to allow custom connectors. Cards show in Microsoft Copilot and in Copilot Studio's test chat, not in Teams; the tools work everywhere.", chatgpt: "On a company ChatGPT account, only an owner or admin may be able to add it. Some personal plans may only look things up.", grok: "On a Grok Business or Enterprise account, a team admin has to add it first." }[id];
   return h("div", { className: "stack" }, h("ol", { className: "steps" }, steps.map(([name, body], index) => h("li", {}, h("div", { className: "badge", "aria-hidden": "true" }, String(index + 1)), h("div", {}, h("h2", {}, name), body)))), help && note("note", h("b", {}, "Can\u2019t add it? "), help));
 }
 function appPicker(who) {

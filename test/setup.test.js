@@ -54,8 +54,8 @@ test("the shared token is refused from the internet", async () => {
   assert.equal(await ask({}), 200); assert.equal(await ask({ "x-forwarded-for": "203.0.113.5" }), 401);
 });
 test("only known AI apps can register", async () => {
-  for (const uri of ["https://claude.ai/api/mcp/auth_callback", "https://chatgpt.com/connector/oauth/abc_1", "https://grok.com/connectors-oauth-exchange-code/", "http://127.0.0.1:5555/callback/abc"]) assert.equal(await register(uri), 201, uri);
-  for (const uri of ["https://evil.example/callback", "https://chatgpt.com.evil.example/connector/oauth/a", "https://chatgpt.com/share/x", "http://evil.example/callback"]) assert.equal(await register(uri), 400, uri);
+  for (const uri of ["https://claude.ai/api/mcp/auth_callback", "https://chatgpt.com/connector/oauth/abc_1", "https://grok.com/connectors-oauth-exchange-code/", "https://global.consent.azure-apim.net/redirect/vodia-5fvodia", "https://global.consent.azure-apim.net/redirect", "https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect", "http://127.0.0.1:5555/callback/abc"]) assert.equal(await register(uri), 201, uri);
+  for (const uri of ["https://evil.example/callback", "https://chatgpt.com.evil.example/connector/oauth/a", "https://chatgpt.com/share/x", "https://global.consent.azure-apim.net.evil.example/redirect/x", "https://teams.microsoft.com/evil", "http://evil.example/callback"]) assert.equal(await register(uri), 400, uri);
 });
 test("updates and feature requests need a signed-in person", async () => {
   assert.equal((await fetch(`${base}/setup-api/updates`, { headers: { accept: "application/json" } })).status, 401);
