@@ -133,4 +133,6 @@ Start with `sudo vodia-mcp status`.
 
 ## License
 
-[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md). The license does not cover the Vodia name or logo.
+Copyright (c) 2026 Vodia Networks Inc.
+
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). You can use, change and share it. If you change it and let other people use your version over a network, you must offer them the source code of your version (section 13). Each server links to its source on the setup page. Versions up to 1.3.0 were released under the MIT license, and copies already received under MIT keep it. See [third-party notices](THIRD_PARTY_NOTICES.md). The license does not cover the Vodia name or logo.

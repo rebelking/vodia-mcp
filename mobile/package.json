@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Vodia MCP phone app for iPhone and Android: connects to your own Vodia MCP server",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "assets": "capacitor-assets generate --iconBackgroundColor '#0c1119' --iconBackgroundColorDark '#0c1119' --splashBackgroundColor '#0c1119' --splashBackgroundColorDark '#0c1119'",
     "add:android": "cap add android && npm run assets && cap sync android",

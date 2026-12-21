@@ -10,7 +10,7 @@
     "test": "node --test"
   },
   "author": "Vodia Networks Inc.",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=22.13.0"
   },
