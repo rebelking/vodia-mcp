@@ -66,6 +66,10 @@
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.
 - The setup page links to the source code and the license, as the AGPL asks of a network service.
 
+## December 21, 2026 — Update progress bar (test branch)
+
+- The Updates page shows a red progress bar beside the turning ring while an install runs: "Step 3 of 6: Get Vodia MCP · 42%". It follows the installer's own steps, then shows "Restarting with the new version" while the server comes back.
+
 ## 1.3.0 — December 21, 2026
 
 Everything below, down to 1.2.0, is in this release. The main additions since 1.2.0:

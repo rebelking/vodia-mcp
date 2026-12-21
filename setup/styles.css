@@ -65,6 +65,12 @@ label.check { display: inline-flex; align-items: center; gap: 8px; width: fit-co
 label.check input[type=checkbox], label.check input[type=radio] { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: #d71920; }
 .installing { display: flex; align-items: center; gap: 14px; }
 .spin.big { width: 34px; height: 34px; margin: 0; flex: none; }
+.installing .grow { flex: 1 1 auto; min-width: 0; }
+.update-progress { display: grid; gap: 6px; margin-top: 4px; }
+.update-bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); overflow: hidden; }
+.update-fill { height: 100%; border-radius: 999px; background: #d71920; transition: width 0.6s ease; }
+.update-step { font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .update-fill { transition: none; } }
 .side-link { gap: 12px; }
 .side-icon { display: inline-flex; flex: none; color: var(--muted); }
 .side-link[aria-current=page] .side-icon, .side-link:hover .side-icon { color: #d71920; }
