@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-for (const name of ["setting-choice-app", "device-form-app"]) {
+for (const name of ["setting-choice-app", "device-form-app", "voice-agent-app"]) {
   const out = await build({ entryPoints: [join(root, `ui/${name}.js`)], bundle: true, minify: true, format: "iife", write: false, target: "es2020", nodePaths: (process.env.NODE_PATH || "").split(":").filter(Boolean) });
   const script = out.outputFiles[0].text.replace(/<\/script/gi, "<\\/script");
   const template = await readFile(join(root, `ui/${name}.template.html`), "utf8");
