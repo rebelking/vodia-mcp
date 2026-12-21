@@ -155,20 +155,24 @@ export function createEmailAlerts({ db, dbPath, audit, publicBase, whoIs }) {
   }
   const clock = setInterval(() => { sendSummary().catch(() => {}); }, 60_000); clock.unref?.();
   const sent = [];
-  function notify(event, details) {
+  // done (optional) hears what happened to this one alert, for the alert log: { outcome, reason }.
+  function notify(event, details, done) {
+    const tell = (outcome, reason) => { try { done?.({ outcome, reason: reason || null }); } catch {} };
     try {
       const alert = describe(event, details);
-      if (!alert) return;
+      if (!alert) return tell("skipped", "not an alert");
       const config = load();
       if (alert.kind === "summary") { record(alert.line); return; }
-      if (!ready(config) || config.alerts[alert.kind] !== true) return;
+      if (!ready(config)) return tell("skipped", "email is not set up on the setup page");
+      if (config.alerts[alert.kind] !== true) return tell("skipped", `the "${alert.kind}" email alert is switched off`);
       const cutoff = Date.now() - 3_600_000;
       while (sent.length && sent[0] < cutoff) sent.shift();
-      if (sent.length >= MAX_PER_HOUR) return;
+      if (sent.length >= MAX_PER_HOUR) return tell("skipped", `more than ${MAX_PER_HOUR} alert emails this hour`);
       sent.push(Date.now());
       const note = `${alert.text}\n\nTime: ${new Date().toISOString()}${publicBase ? `\nServer: ${publicBase}` : ""}\n\nYou are getting this because email alerts are turned on on the Vodia MCP setup page.`;
-      deliver(config, `[Vodia MCP] ${alert.subject}`, note, renderEmail({ ...alert.card, rows: [...alert.card.rows, ["Time", new Date().toISOString()], ...(publicBase ? [["Server", publicBase]] : [])], footer: FOOT })).catch((error) => audit("email_alert_failed", { reason: reasonOf(error) }));
-    } catch {}
+      deliver(config, `[Vodia MCP] ${alert.subject}`, note, renderEmail({ ...alert.card, rows: [...alert.card.rows, ["Time", new Date().toISOString()], ...(publicBase ? [["Server", publicBase]] : [])], footer: FOOT }))
+        .then(() => tell("sent"), (error) => { audit("email_alert_failed", { reason: reasonOf(error) }); tell("failed", reasonOf(error)); });
+    } catch (error) { tell("failed", String(error?.message || error).slice(0, 200)); }
   }
   // Mail to one person (not the alert list), for the "forgot password" link. Returns false when the mail server is not set up.
   async function sendTo(address, subject, text, html, attachments) {

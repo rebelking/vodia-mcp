@@ -65,6 +65,7 @@ import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
 import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
+import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
@@ -6364,6 +6365,62 @@ server.registerTool(
     return success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Watch list.`);
   }
 );
+
+// Alert debugger: did the watch's alert for an outage actually reach the administrator's phone or mailbox?
+server.registerTool(
+  "get_alert_debug",
+  {
+    title: "Debug the watch alerts",
+    description: "Prove whether the PBX watch alerted the administrator. Shows each alert of the last hours (phone down, trunk down, back to normal, test alerts) with where it went (phone app or email) and whether it was delivered, failed (with the push service's error and how many tries) or had nowhere to go; plus the chain itself: is the watch running, when it last looked at the PBX and any error, quiet time now, where alerts are set to go, how many administrator phones have notifications on, and whether email is set up. Read-only. Use it when the administrator asks \"did you alert me?\", \"why didn't I get a notification?\", or after get_pbx_trouble when an outage was missed. Give match (e.g. an extension like 2039) or domain to narrow it down.",
+    inputSchema: {
+      match: z.string().max(80).optional().describe("Only alerts whose title or id contains this, e.g. an extension number"),
+      domain: z.string().min(1).optional().describe("Only alerts for this tenant"),
+      hours: z.number().int().min(1).max(720).optional().describe("How far back to look, default 24"),
+      limit: z.number().int().min(1).max(200).optional().describe("How many alerts to list, default 20"),
+    },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  async ({ match, domain, hours, limit }) => {
+    scopedAudit("get_alert_debug", { match, domain, hours });
+    const log = alertLog({ match, domain, hours: hours || 24, limit: limit || 20 });
+    const chain = alertDebugStatus();
+    const notes = [];
+    const w = chain.watch || {};
+    if (w.watching === false) notes.push("The watch is NOT running on this server, so no alerts can be raised.");
+    if (w.lastError) notes.push(`The watch's last look at the PBX failed: ${w.lastError}.`);
+    if (w.lastCheck && Date.now() - Date.parse(w.lastCheck) > 5 * 60_000) notes.push(`The watch has not looked at the PBX since ${w.lastCheck}.`);
+    if (w.quietNow) notes.push("It is quiet time now: new phone and trunk problems are held until it ends.");
+    const phones = (chain.phoneApp?.devices || []).reduce((n, a) => n + a.phones.length, 0);
+    if (w.sendTo !== "email" && chain.phoneApp && !phones) notes.push("No administrator phone has notifications turned on, so phone-app alerts have nowhere to go. Open the setup page on the phone and turn notifications on.");
+    if (w.sendTo !== "phone" && chain.email && !chain.email.ready) notes.push("Alerts are set to go by email, but email is not set up on the setup page.");
+    const chainLine = w.watching === undefined ? "The setup page is not running here, so the alert chain cannot be shown." : `Watch ${w.watching ? "running" : "stopped"}, last look ${w.lastCheck || "never"}${w.checks !== null && w.checks !== undefined ? ` (${w.checks} looks since start)` : ""}; alerts go to ${w.sendTo === "both" ? "the phone app and email" : w.sendTo === "email" ? "email" : "the phone app"}; ${phones} administrator phone${phones === 1 ? "" : "s"} with notifications on.`;
+    return success({ alerts: log, chain, notes }, {}, `${chainLine} ${log.summary}${notes.length ? ` Problems: ${notes.join(" ")}` : ""}${log.items.length ? ` Latest: ${log.items.slice(0, 5).map((r) => `${r.at} ${r.line}`).join(" | ")}` : ""}`);
+  }
+);
+let lastTestAlert = 0;
+server.registerTool(
+  "send_test_alert",
+  {
+    title: "Send a test watch alert",
+    description: "Send a test alert the same way the PBX watch does (to the administrators' phone app and/or email, as set on the Watch list page) and report, per phone, whether it was delivered or why not. Changes nothing on the PBX. At most once a minute. Use it when the administrator wants to check that watch alerts reach them, or after get_alert_debug shows failures.",
+    inputSchema: {},
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  async () => {
+    scopedAudit("send_test_alert", {});
+    const wait = 60_000 - (Date.now() - lastTestAlert);
+    if (wait > 0) return success({ ok: false, waitSeconds: Math.ceil(wait / 1000) }, {}, `A test alert was sent less than a minute ago. Try again in ${Math.ceil(wait / 1000)} seconds.`);
+    lastTestAlert = Date.now();
+    try {
+      const out = await sendTestAlert(actor);
+      if (!out.results) return success(out, {}, out.reason || "No test alert was sent.");
+      return success(out, {}, `${out.ok ? "Test alert delivered." : "Test alert did not fully get through."} ${out.results.map((r) => summarizeTestLine(r)).join(" ")} Ask the administrator whether it showed up on the phone.`);
+    } catch (error) { return failure(error); }
+  }
+);
+const summarizeTestLine = (r) => r.channel === "email" ? `Email: ${r.outcome}${r.reason ? ` (${r.reason})` : ""}.` : r.outcome === "no_phone" ? `Phone app: nowhere to send (${r.reason}).` : `Phone app: ${r.sent} of ${r.devices} phone${r.devices === 1 ? "" : "s"} delivered${r.phones.filter((p) => p.outcome !== "sent").map((p) => `; ${p.service} ${p.status ? `HTTP ${p.status} ` : ""}${p.error || p.outcome} after ${p.tries} tr${p.tries === 1 ? "y" : "ies"}`).join("")}.`;
 
 // The first thing to show an administrator: the PBX at a glance, as a card.
 const OVERVIEW_UI_URI = "ui://vodia/pbx-overview/v1/mcp-app.html";

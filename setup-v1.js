@@ -10,6 +10,8 @@ import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { startPbxWatch } from "./watch-v1.js";
 import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
+import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
+import { troubleNow } from "./watch-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
@@ -77,6 +79,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const watchList = createWatchList({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "watch-list.json"), audit });
   // What went down, for how long, and what is still down: shown on the Watch list page and to the AI app.
   const outages = createOutageLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "outages.json"), auditFile: process.env.VODIA_AUDIT_LOG, audit });
+  // Did each watch alert reach a phone (or the mailbox)? Kept on disk for the debug tool and the setup page.
+  const alerts = createAlertLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "alert-log.json"), audit });
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
@@ -86,12 +90,35 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onRecord: (event) => outages.add(event),
     // Where the alert goes is the administrator's choice on the Watch list page: the phone app by default.
+    // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
     onEvent: (event) => {
       const sendTo = watchList.get().sendTo || "phone";
-      if (sendTo !== "email") push.alert(event, adminIds()).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
-      if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event);
+      if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
+      if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
     },
     audit,
+  });
+  // For the AI app's alert debug tool: the chain from watch to phone, and a test alert on demand.
+  setAlertDebug({
+    statusNow: () => {
+      const list = watchList.get(), t = troubleNow(), admins = adminIds();
+      return {
+        watch: { watching: t.watching, lastCheck: t.lastCheck, lastError: t.lastError, checks: t.checks ?? null, quietNow: Boolean(watchList.quiet()), speed: list.speed, sendTo: list.sendTo || "phone", summary: watchList.view().summary },
+        phoneApp: { administrators: admins.length, devices: push.devices(admins) },
+        email: (() => { try { const v = mail.view(); return { ready: Boolean(v.ready), troubleAlertsOn: v.alerts?.trouble === true }; } catch { return { ready: false }; } })(),
+        openTrouble: t.open.length,
+      };
+    },
+    sendTest: async (actor) => {
+      const list = watchList.get(), sendTo = list.sendTo || "phone", out = [];
+      const event = { type: "test", id: "watch-test", title: "Test alert", domain: "" };
+      if (sendTo !== "email") out.push(alerts.add({ event, channel: "phone", result: await push.testAlert(adminIds()), test: true }));
+      if (sendTo !== "phone") {
+        try { await mail.test(actor); out.push(alerts.add({ event, channel: "email", result: { outcome: "sent" }, test: true })); }
+        catch (error) { out.push(alerts.add({ event, channel: "email", result: { outcome: "failed", reason: String(error?.message || error).slice(0, 200) }, test: true })); }
+      }
+      return { ok: out.every((r) => r.outcome === "sent"), results: out };
+    },
   });
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });

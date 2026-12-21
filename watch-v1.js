@@ -172,6 +172,7 @@ export function troubleNow() {
     watching: state.started,
     lastCheck: state.lastCheck,
     lastError: state.lastError,
+    checks: state.checks,
     open: [...state.open.values()].sort((a, b) => String(a.since).localeCompare(String(b.since))),
     recent: state.events.slice(0, 20),
   };
