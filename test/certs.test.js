@@ -60,3 +60,20 @@ test("a certificate for a tenant that no longer exists is reported as left over"
   assert.equal(leftovers(tenantsOf([{ name: "pbx.other.com" }]), serverCerts(list, opts)).length, 1);
   assert.equal(leftovers(tenantsOf([{ name: "a.example.com" }]), serverCerts(list, opts)).length, 0);
 });
+
+import { checkUpload } from "../certs-v1.js";
+test("a certificate to import is checked first: missing intermediate, password on the key, wrong key, wildcard fit", () => {
+  const bad = checkUpload({ certificate: f("leaf.pem"), privateKey: f("leaf-enc.key"), host: "example.com", extraRoots: [root] });
+  assert.equal(bad.status, "fail");
+  assert.equal(bad.privateKey, "password-protected");
+  assert.match(bad.problems.join(), /intermediate.*missing/);
+  assert.match(bad.problems.join(), /password; the PBX does not accept/);
+  assert.match(bad.problems.join(), /does not cover example\.com itself/);
+  assert.equal(checkUpload({ certificate: f("leaf.pem") + f("int.pem"), privateKey: f("leaf-enc-trad.key"), extraRoots: [root] }).privateKey, "password-protected");
+  assert.equal(checkUpload({ certificate: f("leaf.pem") + f("int.pem"), privateKey: f("other.key"), extraRoots: [root] }).privateKey, "does not match");
+  const good = checkUpload({ certificate: f("leaf.pem") + f("int.pem"), privateKey: f("leaf.key"), host: "pbx.example.com", extraRoots: [root] });
+  assert.equal(good.privateKey, "matches");
+  assert.equal(good.problems.length, 0);
+  assert.doesNotMatch(JSON.stringify(good), /PRIVATE|BEGIN/);
+  assert.match(checkUpload({ certificate: "MII" + "A".repeat(400) }).problems.join(), /PEM text/);
+});

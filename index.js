@@ -66,7 +66,7 @@ import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v
 import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
-import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, WARN_DAYS } from "./certs-v1.js";
+import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, WARN_DAYS } from "./certs-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
@@ -6372,20 +6372,30 @@ server.registerTool(
   "check_certificates",
   {
     title: "Check the PBX certificates",
-    description: `Check that every tenant name (and alias) has a certificate that is set up and imported correctly: it covers the name (wildcards cover one level only, and not the bare domain), it is not expired or expiring within ${WARN_DAYS} days, the chain includes its intermediate, the private key on the PBX belongs to it, it is from a public CA and not self-signed, and its key size suits the PBX version (before version 70 only 2048-bit RSA). Also the Let's Encrypt (ACME) settings, tenant names with no certificate, and certificates left over from deleted tenants. With live=true it also connects to each name over TLS (port 443, and 5061 with sip=true) to see what phones and browsers really get. Read-only; never returns certificate files or keys. Use it after a certificate was uploaded or renewed, when phones or browsers complain about the certificate, or before a PBX upgrade.`,
+    description: `Check that every tenant name (and alias) has a certificate that is set up and imported correctly: it covers the name (wildcards cover one level only, and not the bare domain), it is not expired or expiring within ${WARN_DAYS} days, the chain includes its intermediate, the private key on the PBX belongs to it, it is from a public CA and not self-signed, and its key size suits the PBX version (before version 70 only 2048-bit RSA). Also the Let's Encrypt (ACME) settings, tenant names with no certificate, and certificates left over from deleted tenants. With live=true it also connects to each name over TLS (port 443, and 5061 with sip=true) to see what phones and browsers really get. Read-only; never returns certificate files or keys. Give certificate (and optionally private_key) to check one a customer wants to import before it goes on the PBX: missing intermediate, wildcard that does not cover the tenant name, private key with a password (the PBX does not accept that) or one that does not match. Use it after a certificate was uploaded or renewed, when phones or browsers complain about the certificate, or before a PBX upgrade.`,
     inputSchema: {
       domain: z.string().min(1).optional().describe("One tenant (or one of its names); leave out for all"),
       live: z.boolean().optional().describe("Also do a real TLS handshake to each name (default true)"),
       sip: z.boolean().optional().describe("Also check SIP over TLS on port 5061 (default false)"),
       warn_days: z.number().int().min(1).max(120).optional().describe(`Warn when this few days are left (default ${WARN_DAYS})`),
+      certificate: z.string().max(60000).optional().describe("A certificate to check BEFORE it is imported: the PEM text (server certificate plus intermediates) as the customer got it. Nothing is changed on the PBX."),
+      private_key: z.string().max(20000).optional().describe("Optional, with certificate: its private key in PEM, to check it has no password and belongs to the certificate. Only read here, never stored or shown."),
     },
     outputSchema: toolOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   },
-  async ({ domain, live = true, sip = false, warn_days }) => {
-    scopedAudit("check_certificates", { domain, live, sip });
+  async ({ domain, live = true, sip = false, warn_days, certificate, private_key }) => {
+    scopedAudit("check_certificates", { domain, live, sip, upload: Boolean(certificate), withKey: Boolean(private_key) });
     try {
       const warnDays = warn_days || WARN_DAYS;
+      if (certificate) {
+        const status = await callOperation("get_rest_system_status", {}).then((r) => r.data).catch(() => ({}));
+        const result = checkUpload({ certificate, privateKey: private_key, host: domain, pbxMajor: majorOf(status?.version), warnDays });
+        const c = result.certificate;
+        const about = c ? ` It is for ${c.names.slice(0, 5).join(", ")}, issued by ${c.issuer}, valid until ${c.validTo.slice(0, 10)} (${c.daysLeft} days), ${c.key.type}${c.key.bits ? ` ${c.key.bits}-bit` : c.key.curve ? ` ${c.key.curve}` : ""}; chain ${result.chain.status}${result.chain.intermediates.length ? ` (${result.chain.intermediates.join(" > ")})` : ""}.` : "";
+        const verdict = result.status === "fail" ? "Do NOT import this certificate as it is." : result.status === "warn" ? "It can be imported, with warnings." : "It is good to import.";
+        return success({ upload: result, pbxVersion: status?.version || null }, {}, `${verdict}${about}${result.problems.length ? ` Problems: ${result.problems.join("; ")}.` : ""}${result.warnings.length ? ` Warnings: ${result.warnings.join("; ")}.` : ""}`);
+      }
       const [status, domains, certList, config] = await Promise.all([
         callOperation("get_rest_system_status", {}).then((r) => r.data).catch(() => ({})),
         callOperation("get_rest_system_domains", {}).then((r) => r.data),

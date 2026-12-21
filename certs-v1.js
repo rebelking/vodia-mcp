@@ -199,3 +199,33 @@ export function liveCheck(host, port = 443, { timeoutMs = 6000, now = Date.now()
 }
 
 export const majorOf = (version) => { const m = /^(\d+)/.exec(String(version || "")); return m ? Number(m[1]) : null; };
+
+// A certificate someone wants to import, checked before it goes on the PBX: the PEM bundle as they got it from
+// the CA (server certificate plus intermediates) and, if given, the private key. The key is only read here.
+// The PBX does not take a private key protected by a password, so that is caught first.
+export function checkUpload({ certificate, privateKey, host, pbxMajor = null, warnDays = WARN_DAYS, now = Date.now(), extraRoots = [] }) {
+  const problems = [], warnings = [];
+  const text = String(certificate || "");
+  if (/PRIVATE KEY-----/.test(text) && !privateKey) privateKey = text;
+  if (!pemBlocks(text).length) {
+    if (/^[A-Za-z0-9+/=\s]+$/.test(text.trim()) && text.trim().length > 200) problems.push("this looks like a binary (DER or PFX/P12) file in base64; the PBX needs PEM text that starts with -----BEGIN CERTIFICATE-----");
+    else problems.push("no certificate found: paste the PEM text that starts with -----BEGIN CERTIFICATE-----");
+    return { status: "fail", problems, warnings };
+  }
+  const d = describeBundle(text, { now, warnDays, pbxMajor, extraRoots });
+  problems.push(...d.problems); warnings.push(...d.warnings);
+  let key = null;
+  if (privateKey) {
+    const k = String(privateKey);
+    if (/ENCRYPTED PRIVATE KEY-----|Proc-Type:\s*4,ENCRYPTED/.test(k)) { key = "password-protected"; problems.push("the private key is protected by a password; the PBX does not accept that. Remove the password first, e.g. openssl pkey -in key.pem -out key-nopass.pem (or openssl rsa for an RSA key)"); }
+    else {
+      const match = keyMatches(d._leaf, k);
+      if (match === null) { key = "unreadable"; problems.push("the private key could not be read; it must be PEM text starting with -----BEGIN PRIVATE KEY----- or -----BEGIN RSA PRIVATE KEY-----"); }
+      else if (!match) { key = "does not match"; problems.push("the private key does not belong to this certificate (it is for a different certificate or an older request)"); }
+      else key = "matches";
+    }
+  } else warnings.push("no private key given, so it was not checked that the key matches and has no password");
+  if (host && !d.leaf.names.some((n) => covers(n, host))) problems.push(`it does not cover ${host}: ${whyNotCovered(d.leaf.names, host)}`);
+  if (d.leaf.selfSigned) warnings.push("self-signed: phones and browsers will not trust it");
+  return { status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, privateKey: key, certificate: stripLeaf(d.leaf), chain: d.chain };
+}
