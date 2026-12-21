@@ -1,3 +1,11 @@
+## 1.3.0 — December 21, 2026
+
+Everything below, down to 1.2.0, is in this release. The main additions since 1.2.0:
+- PBX trouble watch: checks the PBX every minute and emails you within about 2 minutes when a trunk goes down or phones lose registration, and again when they're back. Also rates call quality and adds a "PBX at a glance" card.
+- Approval links are emailed the moment a change starts waiting, and stay on the change card.
+- iPhone and Android app with Face ID sign-in and notifications; the setup page also installs as a phone app.
+- Trunk fixes: changes to a failing trunk no longer cancel themselves, and trunk on/off receipts are checked.
+
 ## December 21, 2026 — Trunk fixes (test branch)
 
 - A change to a trunk that is failing no longer cancels itself. The PBX retries a failing trunk every minute, and its status ("retry in 60 seconds", the address it reached) was counted as a setting, so the approval link stopped working after about a minute. Live status is now ignored; a real setting change still cancels the plan.
