@@ -1,3 +1,7 @@
+## December 21, 2026 — OpenAI trunk (test branch)
+
+- OpenAI is now a third ready-made trunk, next to Microsoft Teams and Amazon Chime. `plan_create_predefined_trunk` with provider OpenAI asks only for the OpenAI project ID and builds the same gateway trunk to sip.api.openai.com over TLS that a working OpenAI trunk uses. It has no password: OpenAI reaches the PBX with a webhook to https://<tenant>/openai.
+
 ## December 21, 2026 — License (test branch)
 
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.

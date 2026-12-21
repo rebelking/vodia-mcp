@@ -211,6 +211,43 @@ const PREDEFINED_TRUNK_TEMPLATES = new Map([
       };
     },
   }],
+  ["openai", {
+    id: "openai",
+    label: "OpenAI",
+    aliases: ["openai realtime", "openai sip", "chatgpt", "open ai"],
+    verified: true,
+    evidence: "Working OpenAI Realtime SIP trunk on a Vodia 70.x tenant, read 2026-12-21, and Vodia's OpenAI setup guide",
+    requiredInputs: [
+      { field: "project_id", label: "OpenAI project ID", question: "What is the OpenAI project ID? It starts with proj_ and is in the OpenAI dashboard under Settings, Project, General." },
+    ],
+    optionalInputs: [
+      { field: "name", label: "Trunk name", default: "OpenAI" },
+    ],
+    // OpenAI Realtime over SIP: calls go to sip:<project>@sip.api.openai.com over TLS. No password: OpenAI
+    // tells the PBX about each call with a webhook to https://<tenant>/openai, and the voice agent script accepts it.
+    build({ project_id, name }) {
+      const target = `sip:${project_id}@sip.api.openai.com;transport=tls`;
+      return {
+        dial_extension: "!",
+        name: name || "OpenAI",
+        reg_display: name || "OpenAI",
+        type: "gateway",
+        reg_registrar: "sip.api.openai.com",
+        reg_user: project_id,
+        outbound_proxy: "sip:sip.api.openai.com;transport=tls",
+        contact_hdr: target,
+        hru: target,
+        ht: target,
+        hf: "{ext}",
+        from_source: "pai",
+        codecs: "18 0 3 2 8 9 ilbc opus",
+        prack: "true",
+        use_uuid: "true",
+        earlymedia: "true",
+        dids: [],
+      };
+    },
+  }],
 ]);
 // Settings named like a secret are always hidden. Names are split into words first, so
 // "ani_policy", "company" or "mapping" are not caught by "ani", "pin" or "mac".
@@ -613,7 +650,9 @@ function normalizeDid(value) {
   return did;
 }
 
-function predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name }) {
+function predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, project_id }) {
+  const project = String(project_id || "").trim();
+  if (project && !/^proj_[A-Za-z0-9]{8,64}$/.test(project)) throw new Error("The OpenAI project ID should look like proj_ followed by letters and numbers.");
   const normalizedFqdn = fqdn ? normalizeFqdn(fqdn) : "";
   const normalizedVoiceHost = voice_connector_host ? normalizeFqdn(voice_connector_host) : "";
   return {
@@ -624,6 +663,7 @@ function predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_passwo
     did: did ? normalizeDid(did) : "",
     allowed_addresses: String(allowed_addresses || "").trim(),
     name: String(name || "").trim(),
+    project_id: project,
   };
 }
 
@@ -2693,16 +2733,17 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       sip_password: z.string().max(256).optional(),
       did: z.string().max(32).optional(),
       allowed_addresses: z.string().max(2048).optional(),
+      project_id: z.string().max(80).optional(),
       name: z.string().min(1).max(128).optional(),
     },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ provider, domain, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name }) => {
+  }, async ({ provider, domain, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, project_id, name }) => {
     audit("get_predefined_trunk_requirements", { actor, provider, domain, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name });
     try {
       const template = predefinedTrunkTemplate(provider);
       if (domain) enforceTenant({ domain });
-      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name });
+      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, project_id });
       const missing = template.requiredInputs.filter((field) => !supplied[field.field]).map((field) => ({ field: field.field, question: field.question }));
       return success({ template: publicPredefinedTemplate(template), supplied, missing, readyToPlan: missing.length === 0 }, { missingCount: missing.length }, missing.length ? "More information is required before the predefined trunk can be planned." : "All required predefined-trunk inputs are present.");
     } catch (error) { return failure(error); }
@@ -2710,7 +2751,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_create_predefined_trunk", {
     title: "Plan predefined SIP trunk creation",
-    description: "Plan creation of a verified predefined SIP trunk. If a required value such as the Microsoft Teams FQDN is missing, no change plan is created; the tool returns the exact question the assistant must ask the user.",
+    description: "Plan creation of a verified predefined SIP trunk (Microsoft Teams, Amazon Chime, or OpenAI Realtime SIP for AI voice agents). If a required value such as the Microsoft Teams FQDN is missing, no change plan is created; the tool returns the exact question the assistant must ask the user.",
     inputSchema: {
       domain: z.string().min(1).max(253),
       provider: z.string().min(1).max(128),
@@ -2720,17 +2761,18 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       sip_password: z.string().max(256).optional(),
       did: z.string().max(32).optional(),
       allowed_addresses: z.string().max(2048).optional(),
+      project_id: z.string().max(80).optional().describe("OpenAI only: the project ID, starting with proj_"),
       name: z.string().min(1).max(128).optional(),
       reason: z.string().min(3).max(500).default("Create predefined SIP trunk"),
     },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, reason }) => {
-    audit("plan_create_predefined_trunk", { actor, domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, reason });
+  }, async ({ domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, project_id, name, reason }) => {
+    audit("plan_create_predefined_trunk", { actor, domain, provider, fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, project_id, name, reason });
     try {
       enforceTenant({ domain });
       const template = predefinedTrunkTemplate(provider);
-      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name });
+      const supplied = predefinedInputs({ fqdn, voice_connector_host, sip_username, sip_password, did, allowed_addresses, name, project_id });
       const missing = template.requiredInputs.filter((field) => !supplied[field.field]).map((field) => ({ field: field.field, question: field.question }));
       if (missing.length) {
         return success({ needsInput: true, template: publicPredefinedTemplate(template), missing, readyToPlan: false }, { missingCount: missing.length }, "Required predefined-trunk information is missing. Ask the user the returned question(s); do not guess.");
