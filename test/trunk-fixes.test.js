@@ -25,3 +25,12 @@ test("turning a trunk off is checked against that trunk's 'disabled' field", () 
   const failed = compareWrite({ dis: "false" }, list, readBackRowPicker({ queryParams: { trunk: 19 } }));
   assert.deepEqual(failed.notApplied.map((row) => row.field), ["dis"]);
 });
+
+test("a 'back' event says it is back and how long it was down, not the old error as if it were current", async () => {
+  const { settle } = await import("../watch-v1.js");
+  const open = new Map();
+  settle(open, [{ id: "trunk:t:19", kind: "trunk", domain: "t", title: "Trunk Callcentric 2 is down", detail: "Status: 408 Request Timeout" }], new Date("2026-12-21T06:15:00Z"));
+  const [back] = settle(open, [], new Date("2026-12-21T06:18:00Z"));
+  assert.equal(back.type, "recovered"); assert.equal(back.title, "Trunk Callcentric 2 is back");
+  assert.match(back.detail, /^Back to normal after about 3 minutes\. While it was down: Status: 408 Request Timeout$/);
+});

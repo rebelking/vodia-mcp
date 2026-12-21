@@ -127,7 +127,9 @@ export function settle(open, found, now = new Date()) {
   for (const [id, issue] of [...open]) {
     if (ids.has(id)) continue;
     open.delete(id);
-    raised.push({ type: "recovered", at: now.toISOString(), ...issue, title: issue.title.replace(/ is down$/, " is back").replace(/^Phone lost registration: /, "Phone registered again: ").replace(/ phones lost registration$/, " phones: registrations are back").replace(/^Poor call quality on /, "Call quality is good again on ") });
+    const minutes = Math.max(1, Math.round((now - new Date(issue.since)) / 60000));
+    const detail = `Back to normal after about ${minutes} minute${minutes === 1 ? "" : "s"}. While it was down: ${issue.detail}`;
+    raised.push({ type: "recovered", at: now.toISOString(), ...issue, detail, title: issue.title.replace(/ is down$/, " is back").replace(/^Phone lost registration: /, "Phone registered again: ").replace(/ phones lost registration$/, " phones: registrations are back").replace(/^Poor call quality on /, "Call quality is good again on ") });
   }
   return raised;
 }
