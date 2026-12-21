@@ -66,6 +66,7 @@ import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v
 import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
+import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, WARN_DAYS } from "./certs-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
@@ -6363,6 +6364,70 @@ server.registerTool(
     scopedAudit("get_watch_list", {});
     const watchList = watchListView();
     return success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Watch list.`);
+  }
+);
+
+// Certificate check: is each tenant's certificate (Let's Encrypt or an uploaded one, wildcards too) set up right?
+server.registerTool(
+  "check_certificates",
+  {
+    title: "Check the PBX certificates",
+    description: `Check that every tenant name (and alias) has a certificate that is set up and imported correctly: it covers the name (wildcards cover one level only, and not the bare domain), it is not expired or expiring within ${WARN_DAYS} days, the chain includes its intermediate, the private key on the PBX belongs to it, it is from a public CA and not self-signed, and its key size suits the PBX version (before version 70 only 2048-bit RSA). Also the Let's Encrypt (ACME) settings, tenant names with no certificate, and certificates left over from deleted tenants. With live=true it also connects to each name over TLS (port 443, and 5061 with sip=true) to see what phones and browsers really get. Read-only; never returns certificate files or keys. Use it after a certificate was uploaded or renewed, when phones or browsers complain about the certificate, or before a PBX upgrade.`,
+    inputSchema: {
+      domain: z.string().min(1).optional().describe("One tenant (or one of its names); leave out for all"),
+      live: z.boolean().optional().describe("Also do a real TLS handshake to each name (default true)"),
+      sip: z.boolean().optional().describe("Also check SIP over TLS on port 5061 (default false)"),
+      warn_days: z.number().int().min(1).max(120).optional().describe(`Warn when this few days are left (default ${WARN_DAYS})`),
+    },
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  },
+  async ({ domain, live = true, sip = false, warn_days }) => {
+    scopedAudit("check_certificates", { domain, live, sip });
+    try {
+      const warnDays = warn_days || WARN_DAYS;
+      const [status, domains, certList, config] = await Promise.all([
+        callOperation("get_rest_system_status", {}).then((r) => r.data).catch(() => ({})),
+        callOperation("get_rest_system_domains", {}).then((r) => r.data),
+        // The raw list: the PEM is read here to work out names, dates, chain and key size, and is never returned.
+        callOperationRaw("get_rest_system_certs", {}).then((r) => r.data),
+        callOperation("get_rest_system_config", {}).then((r) => r.data).catch(() => ({})),
+      ]);
+      const pbxMajor = majorOf(status?.version);
+      let tenants = tenantsOf(domains).filter((t) => !ALLOWED_DOMAINS.size || ALLOWED_DOMAINS.has(t.name));
+      const certs = serverCerts(certList, { warnDays, pbxMajor });
+      const checks = checkTenants(tenants, certs, { only: domain });
+      if (domain && !checks.length) return failure(new Error(`No tenant named ${domain} on this PBX.`));
+      if (live) {
+        const hosts = [...new Set(checks.map((c) => c.host))].slice(0, 40);
+        const results = await Promise.all(hosts.flatMap((h) => [liveCheck(h, 443, { warnDays }), ...(sip ? [liveCheck(h, 5061, { warnDays })] : [])]));
+        for (const c of checks) {
+          c.live = results.filter((r) => r.host === c.host).map(({ host, ...r }) => r);
+          const web = c.live.find((r) => r.port === 443);
+          // What is really served wins over what the list says.
+          if (web?.reached && web.status === "fail") { c.status = "fail"; c.problems.push(...web.problems.map((p) => `live: ${p}`)); }
+          else if (web?.reached && web.status === "warn" && c.status === "ok") c.status = "warn";
+          if (web && !web.reached) c.warnings.push(`live: ${web.problems[0]}`), c.status = c.status === "ok" ? "warn" : c.status;
+        }
+      }
+      const acme = {
+        directory: config?.acme_url || null,
+        on: Boolean(config?.acme_url),
+        dnsProvider: config?.dns_provider || null,
+        expiryEmail: config?.email_cert_expire ?? null,
+        logging: config?.log_event_acme ?? null,
+      };
+      const notes = [];
+      if (!acme.on) notes.push("Let's Encrypt (ACME) is off, so certificates are not issued or renewed by the PBX.");
+      if (acme.on && !acme.dnsProvider) notes.push("No DNS provider is set for ACME, so renewal uses HTTP on port 80, which must be reachable from the internet.");
+      if (acme.on && (acme.logging === 0 || acme.logging === "0")) notes.push("ACME logging is off, so a failed renewal leaves nothing in the log.");
+      if (pbxMajor !== null && pbxMajor < 70) notes.push(`This PBX runs version ${status.version}: certificate keys must be RSA 2048-bit; version 70.10 also has the newer Let's Encrypt chain.`);
+      const extra = domain || ALLOWED_DOMAINS.size ? [] : leftovers(tenants, certs);
+      const count = (s) => checks.filter((c) => c.status === s).length;
+      const summary = `${checks.length} name${checks.length === 1 ? "" : "s"} checked on PBX ${status?.version || "?"}: ${count("ok")} ok, ${count("warn")} warning, ${count("fail")} failing.${extra.length ? ` ${extra.length} certificate${extra.length === 1 ? " is" : "s are"} left over from tenants that no longer exist.` : ""}`;
+      const bad = checks.filter((c) => c.status !== "ok").slice(0, 12).map((c) => `${c.host}: ${[...c.problems, ...c.warnings].slice(0, 3).join("; ")}`);
+      return success({ summary, pbxVersion: status?.version || null, acme, notes, checks, leftovers: extra }, {}, `${summary}${notes.length ? ` ${notes.join(" ")}` : ""}${bad.length ? ` Needs attention: ${bad.join(" | ")}` : " Every name has a good certificate."}`);
+    } catch (error) { return failure(error); }
   }
 );
 

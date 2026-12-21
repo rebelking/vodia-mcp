@@ -1,3 +1,9 @@
+## December 21, 2026 — Alert debugger and certificate check (test branch watch-list)
+
+- Every watch alert is now logged: which outage, phone app or email, and whether it was **delivered, failed or had nowhere to go**, with the push service's error. A failed phone push is tried again twice (after 1 and 3 seconds) before it counts as failed.
+- New AI tools: **get_alert_debug** ("did you alert me when 2039 went down?") shows that log plus the whole chain: is the watch running, its last look at the PBX, quiet time, where alerts go, and how many administrator phones have notifications on. **send_test_alert** sends a test alert the same way and reports per phone whether it arrived.
+- New AI tool **check_certificates**: for every tenant name and alias, checks the certificate covers the name (a wildcard covers one level only, not the bare domain), expiry, the intermediate is included, the private key on the PBX matches, it is not self-signed, and the key size suits the PBX version (before 70: RSA 2048 only). Also the Let's Encrypt settings, names with no certificate and certificates left over from deleted tenants. It also connects to each name over TLS to see what phones and browsers really get. Read-only; certificate files and keys are never shown.
+
 ## December 21, 2026 — Faster alerts and quiet time (test branch watch-list)
 
 - The Watch list page has a new **How fast** choice. Normal is unchanged: 1 to 2 minutes after the PBX loses a phone. **Fast** checks every 30 seconds and looks again 10 seconds after a phone goes missing, so the alert comes in about 10 to 40 seconds.
