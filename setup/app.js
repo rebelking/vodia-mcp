@@ -430,6 +430,7 @@ function setupPage(state, link) {
     ["changes", "Changes and approvals", () => [workFreely(state, refresh), changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
     ["history", "History", () => [historyCard()]],
     ["email", "Email alerts", () => [emailCard()]],
+    ["watch", "Watch list", () => [watchListCard()]],
     ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
@@ -795,6 +796,40 @@ function emailCard() {
       note("note", "Emails say what happened, who did it and when. They never include approval links, passwords or codes. Changes are never emailed one by one, only in the daily summary. At most 10 other emails are sent per hour."),
       h("div", { className: "perm-act" }, saveButton, testButton), spot,
       !cfg.ready && h("p", { className: "muted small" }, "Save the mail server, the From address and at least one recipient to turn alerts on, then send a test."));
+  }
+  return card;
+}
+// Watch list: which phones raise an alert and how long a phone may be gone before it does.
+function watchListCard() {
+  const body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
+  const card = section("\u260E", "", "Watch list", "The server checks the PBX every minute and emails you when a phone loses its registration. Choose which phones count and how long a phone may be gone first.", null, body);
+  api("/watch-list").then(({ watchList }) => draw(watchList)).catch((error) => body.replaceChildren(note("bad", error.message)));
+  function draw(list) {
+    const spot = h("div", { className: "stack" });
+    const radio = (value, text) => { const input = h("input", { type: "radio", name: "wl-phones", id: "r" + ++ids, checked: list.phones === value }); return { input, value, row: h("label", { className: "check", htmlFor: input.id }, input, " ", text) }; };
+    const choices = [radio("all", "Every phone that was registered and is gone"), radio("listed", "Only the phones on the list below")];
+    const wait = field("Wait before the alert (minutes)", { type: "number", min: 0, max: 1440, value: String(list.wait) }, "0 means about 2 minutes. A phone that goes off every night can wait longer, so you are only told when it stays down.");
+    const take = () => { list.phones = choices.find((choice) => choice.input.checked)?.value || "all"; list.wait = Number(wait.input.value) || 0; };
+    // One list with a form under it to add a phone. withWait: the list can give a phone its own wait.
+    const listBox = (key, title, hint, withWait) => {
+      const tenant = field("Tenant", { placeholder: "name.example.com, or * for all", autocomplete: "off" });
+      const ext = field("Extension", { placeholder: "2039", autocomplete: "off" });
+      const own = withWait && field("Own wait (minutes)", { type: "number", min: 0, max: 1440, placeholder: "optional" });
+      const add = h("button", { type: "button" }, "Add");
+      add.addEventListener("click", () => { take(); const row = { domain: tenant.input.value.trim(), extension: ext.input.value.trim() }; if (own && own.input.value !== "") row.wait = Number(own.input.value); if (!row.domain || !row.extension) return spot.replaceChildren(note("bad", "Enter the tenant and the extension.")); list[key] = [...list[key], row]; draw(list); });
+      const rows = list[key].map((row, index) => { const out = h("button", { type: "button", className: "small" }, "Remove"); out.addEventListener("click", () => { take(); list[key] = list[key].filter((_, at) => at !== index); draw(list); }); return h("li", { className: "row" }, h("span", { className: "grow" }, `Extension ${row.extension} on ${row.domain === "*" ? "every tenant" : row.domain}${row.wait !== undefined ? `, waits ${row.wait} min` : ""}`), out); });
+      return h("div", { className: "stack" }, h("b", {}, title), h("div", { className: "hint" }, hint), rows.length ? h("ul", { className: "perms" }, rows) : h("p", { className: "muted small" }, "None yet."), h("div", { className: "row" }, tenant.box, ext.box, ...(own ? [own.box] : []), h("div", {}, add)));
+    };
+    const save = h("button", { type: "button", className: "main" }, "Save");
+    save.addEventListener("click", () => run(save, spot, "Saving\u2026", async () => { take(); const answer = await sure("/watch-list", { phones: list.phones, wait: list.wait, listed: list.listed, ignored: list.ignored }); draw(answer.watchList); body.prepend(note("good", "Saved. The next check uses it.")); }));
+    body.replaceChildren(
+      h("div", { className: "stack" }, h("b", {}, "Alert for"), choices.map((choice) => choice.row)),
+      h("div", { className: "row" }, wait.box),
+      listBox("listed", "Phones that must stay up", "The phones you care about most. Each can have its own wait.", true),
+      listBox("ignored", "Never alert for these", "Phones that come and go on their own, such as one that is switched off every night.", false),
+      note("note", "Saving asks for your passkey or password, because it can switch alerts off for a phone. AI apps can read this list but cannot change it. Trunk and call quality alerts are not affected."),
+      h("div", { className: "perm-act" }, save), spot,
+      h("p", { className: "muted small" }, list.summary));
   }
   return card;
 }

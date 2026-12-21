@@ -8,7 +8,7 @@
 // - A trunk is down when it is switched on, is a registering or OPTIONS trunk, and its status is not 2xx.
 //   It must be down on two looks in a row before it is reported, so a single slow answer is not an alert.
 // - A phone (SIP registration, not an app push token) that was registered and is gone on two looks in a
-//   row is reported. When 3 or more phones of one tenant go at once, that is one "many phones" alert.
+//   row is reported, unless the watch list (watch-list-v1.js) says to skip it or to wait longer. When 3 or more phones of one tenant go at once, that is one "many phones" alert.
 // - Call quality: each new call record is rated from its RTCP-XR report (MOS, packet loss, jitter, delay).
 //   An extension or trunk with 2 or more bad-sounding calls within an hour is reported.
 // - When a reported problem clears, a "back to normal" event is raised.
@@ -47,7 +47,7 @@ export function readTenant(trunks, registrations) {
 
 // Compares two looks in a row with the previous ones and returns the issues that are open now.
 // memory keeps what each tenant looked like before; it is changed in place.
-export function compare(memory, domain, look) {
+export function compare(memory, domain, look, rules = () => ({ alert: true, waitMs: 0 }), now = Date.now()) {
   const seen = memory.get(domain) || { first: true, phones: new Map(), missing: new Map(), trunkMiss: new Map() };
   const issues = [];
   // Trunks: down twice in a row.
@@ -62,12 +62,18 @@ export function compare(memory, domain, look) {
   if (!seen.first) {
     for (const [key, name] of seen.phones) {
       if (look.phones.has(key)) { seen.missing.delete(key); continue; }
-      const entry = seen.missing.get(key) || { name, misses: 0 };
+      const entry = seen.missing.get(key) || { name, misses: 0, since: now };
       entry.misses += 1;
       seen.missing.set(key, entry);
     }
     for (const key of [...seen.missing.keys()]) if (look.phones.has(key)) seen.missing.delete(key);
-    const gone = [...seen.missing.entries()].filter(([, entry]) => entry.misses >= 2);
+    // Gone on two looks in a row, and long enough for the watch list: a phone that must never alert is skipped,
+    // and a phone with a wait is only reported once it has been gone that long.
+    const gone = [...seen.missing.entries()].filter(([key, entry]) => {
+      if (entry.misses < 2) return false;
+      const rule = rules(domain, key.split("|")[0]);
+      return rule.alert && now - entry.since >= rule.waitMs;
+    });
     if (gone.length >= 3) {
       issues.push({ id: `phones:${domain}`, kind: "phones", domain, title: `${gone.length} phones lost registration`, detail: gone.slice(0, 10).map(([, entry]) => entry.name).join(", ") + (gone.length > 10 ? ", ..." : ""), account: null });
     } else {
@@ -147,7 +153,7 @@ export function troubleNow() {
 
 // Starts the watch. readPbx(operationId, { pathParams }) returns the PBX answer (data). onEvent gets each
 // trouble/recovered event. domains() returns the tenant names to watch.
-export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS }) {
+export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, rules, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS }) {
   if (state.started || process.env.VODIA_WATCH === "off") return { stop() {}, checkNow: async () => troubleNow() };
   state.started = true;
   const memory = new Map(), qualityMemory = new Map();
@@ -177,7 +183,7 @@ export function startPbxWatch({ readPbx, domains, onEvent, audit = () => {}, eve
             readPbx("get_rest_domain_domain_domain_trunks", { pathParams: { domain } }),
             readPbx("get_rest_domain_domain_registrations", { pathParams: { domain } }),
           ]);
-          found.push(...compare(memory, domain, readTenant(trunks, registrations)));
+          found.push(...compare(memory, domain, readTenant(trunks, registrations), rules));
           try {
             const { calls, newest } = await newCalls(domain);
             found.push(...compareQuality(qualityMemory, domain, calls, newest));

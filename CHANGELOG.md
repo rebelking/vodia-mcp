@@ -1,3 +1,9 @@
+## December 21, 2026 — Watch list (test branch watch-list)
+
+- New **Watch list** page on the setup page. Choose whether the PBX watch alerts for every phone or only the phones you list, how many minutes a phone may be gone before the alert, and which phones never alert (for example one that is switched off every night). Each listed phone can have its own wait. The default is unchanged: every phone, about 2 minutes.
+- Saving the list asks for your passkey or password, because it can switch alerts off for a phone, and it is written to the audit log. AI apps can read it with the new `get_watch_list` tool but cannot change it.
+- Trunk and call quality alerts are not affected.
+
 ## December 21, 2026 — License (test branch)
 
 - Vodia MCP is now under the GNU Affero General Public License v3.0 (AGPL-3.0-only) instead of MIT. Anyone who changes it and runs their version for other people over a network has to offer those people the source of their version. Versions up to 1.3.0 stay available under MIT.

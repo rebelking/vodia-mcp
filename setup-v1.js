@@ -8,6 +8,7 @@ import { installSignIn } from "./signin-v1.js";
 import { aiApp } from "./auth.js";
 import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { startPbxWatch } from "./watch-v1.js";
+import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
@@ -71,8 +72,11 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const push = createPush({ db, publicBase: base, audit });
   const adminIds = () => auth.listUsers().filter((user) => user.role === "admin" && user.status === "active").map((user) => user.id);
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
+  // The watch list says which phones raise an alert and how long they may be gone first.
+  const watchList = createWatchList({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "watch-list.json"), audit });
   // The trouble watch reads the PBX every few minutes and emails when a trunk or phones go down.
   startPbxWatch({
+    rules: (domain, extension) => watchList.rule(domain, extension),
     readPbx: async (operation, params) => (await callOperation(operation, params)).data,
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onEvent: (event) => mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event),
@@ -425,6 +429,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   route("post", "/email/test", "admin", async (req, _res, who) => {
     limit(req, "email-test", 10);
     try { return { ...(await mail.test(`user:${who.user.id}`)) }; } catch (error) { throw error instanceof EmailProblem ? new Problem(422, error.message) : error; }
+  });
+  // Watch list: which phones raise an alert and how long they may be gone. Saving can switch alerts off for a
+  // phone, so it needs proof, like the email settings. AI apps can only read it.
+  route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view() }));
+  route("post", "/watch-list", "admin", (req, _res, who) => {
+    extra.prove(req, who, "watch-list-save");
+    try { return { ok: true, watchList: watchList.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof WatchListProblem ? new Problem(422, error.message) : error; }
   });
   // Opens the AWS / Microsoft 365 / Cloudflare page for 15 minutes without the key from the command line.
   // Only a signed-in person who proves it with a passkey or password gets in, so an AI app cannot do this.

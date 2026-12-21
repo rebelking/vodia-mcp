@@ -64,6 +64,7 @@ import { registerAwsMarketplaceDeployTools } from "./aws-marketplace-ec2-deploy-
 import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
 import { troubleNow } from "./watch-v1.js";
+import { watchListView } from "./watch-list-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
 
@@ -6319,6 +6320,24 @@ server.registerTool(
       : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}`).join("; ")}.`
       : `No trouble found. Last check ${t.lastCheck || "not run yet"}.`;
     return { ...success({ trouble }, {}, line), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
+  }
+);
+
+// The watch list: which phones the watch alerts for and how long it waits. Read-only: only an administrator can
+// change it, on the setup page, so an AI app (or text a stranger left on the PBX) cannot quietly switch alerts off.
+server.registerTool(
+  "get_watch_list",
+  {
+    title: "Show the watch list",
+    description: "Show which phones the PBX watch alerts for and how long it waits before it does: every phone or only the listed ones, the extra minutes a phone may be gone, the phones that must stay up and the phones that are never alerted. Read-only. To change it, the administrator uses the Watch list page in the Vodia MCP setup page. Use it to explain why a phone did or did not raise an alert.",
+    inputSchema: {},
+    outputSchema: toolOutputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  },
+  async () => {
+    scopedAudit("get_watch_list", {});
+    const watchList = watchListView();
+    return success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Watch list.`);
   }
 );
 
