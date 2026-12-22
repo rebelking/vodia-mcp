@@ -8,7 +8,7 @@ import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
 import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
-import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, restartChoices, restartNote, restartNow, sameVersion, scheduleRestart } from "./pbx-maintenance-v1.js";
+import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, RESTART_TYPES, restartChoices, restartNote, restartNow, sameVersion, scheduleRestart } from "./pbx-maintenance-v1.js";
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
@@ -910,7 +910,7 @@ async function makePlan({
   if (!policy.allowed) throw new Error(`Operation is blocked by administrator policy: ${policy.reason}`);
   validateWriteBody(body);
   // On this address one setting restarts the PBX. It has its own plan, which says so.
-  if (operation.path === "/rest/system/config" && String(body?.reboot_event ?? "") !== "") throw new Error(RESTART_FIELD);
+  if (operation.path === "/rest/system/config" && (String(body?.reboot_event ?? "") !== "" || Object.hasOwn(body || {}, "reboot_action"))) throw new Error(RESTART_FIELD);
   if (containsRedacted(body)) throw new Error("The change contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out, or ask the administrator for its value.");
   const tenant = enforceTenant(pathParams);
   const preimage = preimageOverride === undefined
@@ -1382,7 +1382,7 @@ async function refuseUnknownFields(callOperation, domain, account, changes) {
 // in its name; these hold a rule, a number or a duration, and a person must see them to approve a change.
 const SHOWN_SYSTEM_FIELDS = new Set(["session_timeout", "pw_max_session", "tls_session_duration", "cookie_duration", "password_policy", "password_history", "password_duration", "allow_empty_passwords", "rest_show_passwords", "email_chg_pass", "allow_pass_through"]);
 export const hiddenSystemField = (name) => !SHOWN_SYSTEM_FIELDS.has(name) && isSensitiveKey(name);
-const RESTART_FIELD = "reboot_event is not a plain setting: it restarts the PBX and drops calls. Use plan_pbx_restart. Nothing was planned.";
+const RESTART_FIELD = "reboot_event and reboot_action are not plain settings: they restart the PBX, and one value resets it to factory default. Use choose_pbx_restart. Nothing was planned.";
 const SYSTEM_READ_ONLY = new Set(["version"]);
 // A wrong value here can cut off the web page, this server or every phone.
 const ACCESS_FIELDS = /^(?:ip_(?:http|https|sip)\w*|tls_(?:min|max)_version|tls_rc4|http_tls_web|pw_\w+|sys_(?:adr|name|ip4|ip6)|ip_routing_list|ip_replacement_list|port_(?:begin|end|bind4|bind6)|dns_server|password_policy|blacklist_\w+)$/;
@@ -1394,7 +1394,7 @@ export function systemSettingsChange(current, changes) {
   const body = {}, rows = [], same = [], risky = [];
   const shown = (value) => (value === "" || value === null || value === undefined ? "(empty)" : String(value));
   for (const [field, wanted] of Object.entries(changes)) {
-    if (field === "reboot_event" && String(wanted ?? "") !== "") throw new Error(RESTART_FIELD);
+    if (field === "reboot_action" || (field === "reboot_event" && String(wanted ?? "") !== "")) throw new Error(RESTART_FIELD);
     if (SYSTEM_READ_ONLY.has(field)) throw new Error(`${field} cannot be changed. Nothing was planned.`);
     if (wanted !== null && typeof wanted === "object") throw new Error(`${field} takes one value, not a list or an object. Nothing was planned.`);
     const old = current[field], hidden = hiddenSystemField(field);
@@ -3931,6 +3931,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
           : "The update is installed and the restart was sent, but the PBX had not come back after 5 minutes. Check the server now.";
       } else if (plan.kind === "restart") {
         const send = () => rawRequest(operationsById.get("post_rest_system_config"), { body: plan.when === "" ? { reboot_event: "" } : { reboot_event: plan.when, reboot_action: plan.type } });
+        if (plan.when !== "" && !RESTART_TYPES.has(plan.type)) throw new Error("That is not a restart. Nothing was sent.");
         const status = () => pbxStatus(callOperation);
         if (plan.when === "force") {
           const back = await restartNow({ send, status, maxMs: plan.type === "exit" ? 5 * 60_000 : 10 * 60_000 });

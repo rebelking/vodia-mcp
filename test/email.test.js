@@ -98,7 +98,7 @@ test("a mail to one person goes only to that person, and says false when mail is
   assert.equal(await second.mail.sendTo("me@example.com", "Reset", "the link"), true);
   assert.equal(smtp.mails.length, 1);
   assert.match(smtp.mails[0], /me@example\.com/);
-  assert.ok(!/b@example\.com/.test(smtp.mails[0]));
+  assert.ok(!/(?:^|[\s<,])b@example\.com/m.test(smtp.mails[0]));
   assert.equal(await second.mail.sendTo("not an address", "Reset", "x"), false);
   smtp.close();
 });

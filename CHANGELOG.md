@@ -3,6 +3,7 @@
 **Security update. Every server on 1.3.0 or older should install it:** see "PBX system snapshots, and a security fix" below.
 
 - **Restart card:** `choose_pbx_restart` shows when and what to restart as a card, with the choices, calls in progress and any waiting restart read from the PBX's own Restart page. "No reboot" cancels a waiting one. Apps without cards get numbered lists.
+- **Never a factory reset:** the PBX's Restart page also lists "Reset to factory default and reboot". It is not offered or accepted anywhere, and `reboot_action` cannot be changed as a plain setting.
 - `plan_pbx_restart` now takes `when` and `type` from that list. A restart that waits is saved and read back, and is never reported as done. Rebooting the whole server no longer needs a command in the env file.
 
 ## December 21, 2026 — PBX update and restart, the way the PBX does it (test branch setup-updates)

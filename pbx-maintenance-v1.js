@@ -64,6 +64,7 @@ export async function restartNow({ send, status, maxMs = 5 * 60_000, everyMs = 2
 // Without the page only the pair seen in a real capture is offered: right away, PBX process.
 const plain = (s) => String(s ?? "").replace(/<[^>]*>/g, "").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().slice(0, 120);
 const attribute = (tag, name) => { const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag); return m ? plain(m[1] ?? m[2] ?? m[3]) : null; };
+export const RESTART_TYPES = new Set(["exit", "reboot"]);
 const PROVEN = { when: [{ value: "force", label: "Disconnect all calls and restart" }], type: [{ value: "exit", label: "End the PBX process" }], fromPage: false };
 
 export function readRestartPage(html) {
@@ -81,8 +82,10 @@ export function readRestartPage(html) {
     return group.filter((o) => o.value !== null && /^[a-z0-9_-]{0,20}$/i.test(o.value) && !seen.has(o.value) && seen.add(o.value)).map((o) => ({ value: o.value, label: o.label || (o.value === "" ? "No reboot" : o.value) }));
   };
   // The two values from the capture tell which list is which, whatever the lists are called.
-  const when = clean("force"), type = clean("exit")?.filter((o) => o.value);
-  return when && type ? { when, type, fromPage: true } : PROVEN;
+  // The page's list of what to restart also holds "Reset to factory default and reboot". That is no restart: it is never
+  // offered or accepted here. Only the two known kinds pass, so a new entry in a later version is not let in either.
+  const when = clean("force"), type = clean("exit")?.filter((o) => RESTART_TYPES.has(o.value) && !/reset|factory|default|wipe|erase/i.test(o.label));
+  return when && type?.length ? { when, type, fromPage: true } : PROVEN;
 }
 export async function restartChoices({ base, headers }) {
   try {
@@ -98,7 +101,7 @@ export function restartNote(option) {
   if (option.value === "") return "Nothing restarts. This also cancels a restart that is waiting.";
   if (/midnight/.test(t)) return "Tonight at midnight, PBX time.";
   if (/regist|phone/.test(t)) return "For high availability: once no phone is registered here any more.";
-  if (/idle|no.*call/.test(t)) return "When there are no calls. The PBX looks every 15 minutes, so it can take 1 to 15 minutes.";
+  if (/idle|no.*calls?\b/.test(t)) return "When there are no calls. The PBX looks every 15 minutes, so it can take 1 to 15 minutes.";
   if (option.value === "exit") return "Only the PBX program restarts. This is the usual choice.";
   if (/server|machine|system/.test(t)) return "The whole machine reboots, with everything else that runs on it.";
   return "";

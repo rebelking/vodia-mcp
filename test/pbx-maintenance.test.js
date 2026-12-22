@@ -67,7 +67,7 @@ const pbx = createServer((req, res) => {
 });
 const rows = [{ name: "snapshot-20260330-1523", time: 1774898604, state: "completed" }], made = [], restored = []; let mode = "ok";
 const STUB = "const real = globalThis.fetch; globalThis.fetch = (u, o) => { const s = String(u?.url || u); if (s === \"https://cdn.vodia.net/builds/pbx/versions.json\") return Promise.resolve(Response.json([[\"69.5.26\"],[\"70.10\"],[\"70.12\"]].map(([name]) => ({ name, url: `https://cdn.vodia.net/builds/pbx/version-${name}.xml`, date: \"18 Dec 2026\", notes: \"https://doc.vodia.com/docs/releasenotes700\" })))); if (/^https:\\/\\/(cdn\\.vodia\\.net|portal\\.vodia\\.com)\\//.test(s)) return Promise.resolve(new Response(\"<file/>\", { status: /70\\.1[02]\\.xml$/.test(s) ? 200 : 404 })); return real(u, o); };";
-const PAGE = `<select id="lang"><option value="en">English</option></select><pbx-select id="reboot_event"><option value="">No reboot</option><option value="tonight">Wait until midnight</option><option value="wait">Restart when idle</option><option value="force">Disconnect all calls and restart</option><option value="noreg">When no phone is registered</option><option value="x;y">bad</option></pbx-select><select name="reboot_action"><option value="exit" selected>End the PBX process</option><option value="machine">Reboot Server</option></select>`;
+const PAGE = `<select id="lang"><option value="en">English</option></select><pbx-select id="reboot_event"><option value="">No reboot</option><option value="next">When no calls are active, checked every 15 minutes</option><option value="wait">At midnight</option><option value="force">Disconnect all calls and restart</option><option value="noreg">When no phone is registered</option><option value="x;y">bad</option></pbx-select><select name="reboot_action"><option value="exit" selected>End the PBX process</option><option value="reboot">The whole server</option><option value="reset">Reset to factory default and reboot</option></select>`;
 const pageReads = []; let pageWorks = true;
 const installs = [], restarts = []; let down = false, deaf = false, updateWorks = true, polls = 0, version = "70.10", started = Date.now() - 400000000;
 let env, server, admin, cookie, csrf;
@@ -128,7 +128,7 @@ test("a restart cannot be slipped in as a plain setting", async () => {
   const n = restarts.length;
   const a = await call("plan_update_system_settings", { changes: { reboot_event: "force" }, reason: "test" });
   const b = await call("plan_vodia_change", { operation_id: "post_rest_system_config", body: { reboot_event: "wait", log_keep: "4" }, reason: "test" });
-  assert.ok(a.bad); assert.ok(b.bad); assert.match(b.text, /plan_pbx_restart/); assert.equal(restarts.length, n);
+  assert.ok(a.bad); assert.ok(b.bad); assert.match(b.text, /choose_pbx_restart/); assert.equal(restarts.length, n);
 });
 
 test("an update installs from Vodia, restarts and checks the version; older ones are refused", async () => {
@@ -165,18 +165,18 @@ import { readRestartPage, restartNote } from "../pbx-maintenance-v1.js";
 test("the restart card shows this PBX's own choices, the calls, and changes nothing", async () => {
   const n = saves.length + restarts.length, seen = await call("choose_pbx_restart", {});
   assert.equal(seen.bad, false, seen.text);
-  assert.deepEqual(seen.data.when.map((o) => o.value), ["", "tonight", "wait", "force", "noreg"]);
-  assert.deepEqual(seen.data.type.map((o) => o.label), ["End the PBX process", "Reboot Server"]);
-  assert.equal(seen.data.calls, 2); assert.equal(seen.data.waiting, null); assert.match(seen.data.when[2].note, /1 to 15 minutes/);
+  assert.deepEqual(seen.data.when.map((o) => o.value), ["", "next", "wait", "force", "noreg"]);
+  assert.deepEqual(seen.data.type.map((o) => o.label), ["End the PBX process", "The whole server"]);
+  assert.equal(seen.data.calls, 2); assert.equal(seen.data.waiting, null); assert.match(seen.data.when[1].note, /1 to 15 minutes/);
   assert.equal(saves.length + restarts.length, n); assert.ok(pageReads.every((m) => m === "GET"));
 });
 
 test("a restart that waits is saved and read back, never called done, and can be cancelled", async () => {
   config.reboot_event = ""; config.reboot_action = "exit";
-  const p = await call("plan_pbx_restart", { when: "wait", type: "machine", reason: "test" }); assert.equal(p.bad, false, p.text);
+  const p = await call("plan_pbx_restart", { when: "wait", type: "reboot", reason: "test" }); assert.equal(p.bad, false, p.text);
   const done = await apply(p);
-  assert.equal(done.bad, false, done.text); assert.match(done.text, /not restarted yet/); assert.deepEqual(saves.at(-1), { reboot_event: "wait", reboot_action: "machine" });
-  assert.equal((await call("choose_pbx_restart", {})).data.waiting.whenLabel, "Restart when idle");
+  assert.equal(done.bad, false, done.text); assert.match(done.text, /not restarted yet/); assert.deepEqual(saves.at(-1), { reboot_event: "wait", reboot_action: "reboot" });
+  assert.equal((await call("choose_pbx_restart", {})).data.waiting.whenLabel, "At midnight");
   const c = await call("plan_pbx_restart", { when: "", reason: "test" }); assert.equal(c.bad, false, c.text);
   assert.match((await apply(c)).text, /cancelled/); assert.equal(config.reboot_event, "");
   assert.ok((await call("plan_pbx_restart", { when: "", reason: "test" })).bad);
@@ -192,4 +192,15 @@ test("without the PBX's page only the proven restart is offered; nothing is gues
   const radio = readRestartPage('<input type="radio" name="e" id="a" value=""><label for="a">No reboot</label><input type="radio" name="e" id="b" value="force"><label for="b">Now</label><input type="radio" name="t" id="c" value="exit"><label for="c">PBX</label>');
   assert.deepEqual(radio.when.map((o) => o.label), ["No reboot", "Now"]); assert.equal(radio.fromPage, true);
   assert.match(restartNote({ value: "tonight", label: "Wait until midnight" }), /midnight/); assert.match(restartNote({ value: "wait", label: "Restart when idle" }), /15 minutes/);
+});
+
+test("a factory reset is never offered, planned or saved as a setting", async () => {
+  const seen = await call("choose_pbx_restart", {}); assert.doesNotMatch(seen.all, /factory|"reset"/i);
+  const n = saves.length + restarts.length;
+  for (const when of ["force", "wait"]) assert.ok((await call("plan_pbx_restart", { when, type: "reset", reason: "test" })).bad);
+  for (const changes of [{ reboot_action: "reset" }, { reboot_action: "exit" }]) assert.ok((await call("plan_update_system_settings", { changes, reason: "test" })).bad);
+  assert.ok((await call("plan_vodia_change", { operation_id: "post_rest_system_config", body: { reboot_action: "reset" }, reason: "test" })).bad);
+  assert.equal(saves.length + restarts.length, n);
+  const odd = readRestartPage('<select id="a"><option value="force">Now</option></select><select id="b"><option value="exit">PBX</option><option value="reboot">Factory reset</option><option value="wipe">New</option></select>');
+  assert.deepEqual(odd.type.map((o) => o.value), ["exit"]);
 });
