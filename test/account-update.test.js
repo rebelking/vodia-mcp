@@ -224,6 +224,19 @@ test("accounts that have one name get it in the right field, and extensions keep
   assert.equal(person.data.followUps, undefined);
 });
 
+test("a plain name on an account with one name lands in the right field, new or existing", async () => {
+  const batch = async (operations) => { const made = await call("plan_account_batch", { domain: "one.example.com", reason: "name test", operations }); assert.equal(made.bad, false, made.text); return made.data.operations.find((row) => row.action === "update").changes; };
+  const fresh = (type, changes) => batch([{ action: "create", type, accounts: "7300" }, { action: "update", account: "7300", changes }]);
+  assert.deepEqual(await fresh("ivrnodes", { name: "Happy Time Hotel" }), { display: "Happy Time Hotel" });
+  assert.deepEqual(await fresh("ivrnodes", { display: "Happy Time Hotel" }), { display: "Happy Time Hotel" });
+  assert.deepEqual(await fresh("conferences", { display: "Board Room" }), { name: "Board Room" });
+  assert.deepEqual(await fresh("hunts", { name: "Sales", display: "Sales Team" }), { display: "Sales Team" });
+  assert.deepEqual(await batch([{ action: "update", account: "7100", changes: { name: "New Queue" } }]), { display: "New Queue" });
+  const single = await call("plan_update_account", { domain: "one.example.com", account: "7100", changes: { name: "New Queue" }, reason: "rename" });
+  assert.equal(single.bad, false, single.text);
+  assert.deepEqual(single.data.request.body, { display: "New Queue" });
+});
+
 test("hunt group extensions with no ring time get the 20-second default, with the next steps still open", async () => {
   // Hunt group steps are sensitive settings, so that switch has to be on first.
   assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);

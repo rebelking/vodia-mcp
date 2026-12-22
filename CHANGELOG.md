@@ -1,3 +1,7 @@
+## December 22, 2026 — Names on voice agents and other accounts (test branch setup-updates)
+
+- Fixed: a new voice agent could end up with no display name. When the name was sent as `name`, the PBX accepted it and silently dropped it, because voice agents keep it in `display`. The MCP now puts it in the right field for voice agents, auto attendants, ring groups, queues, paging groups, service flags, calling cards, conference rooms and park orbits, for new and existing accounts.
+
 ## 1.3.1 — December 21, 2026
 
 **Security update. Every server on 1.3.0 or older should install it:** see "PBX system snapshots, and a security fix" below.

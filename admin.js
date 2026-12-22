@@ -1014,11 +1014,23 @@ function nameFieldFromSettings(row) {
 function moveNameToField(field, changes) {
   if (!field || !changes || typeof changes !== "object") return changes;
   const { first_name, display_name, display, name, ...rest } = changes;
-  const given = field === "display" ? display : name;
+  // "name" and "display" are easily mixed up, and the PBX accepts the wrong one and silently drops it. Either is taken.
+  const given = [field === "display" ? display : name, field === "display" ? name : display].find((value) => typeof value === "string" && value.trim());
   const parts = [first_name, display_name].map((value) => (typeof value === "string" ? value.trim() : "")).filter(Boolean);
   const value = typeof given === "string" && given.trim() ? given.trim() : parts.join(" ");
   if (!value) return changes;
   return { ...rest, [field]: value };
+}
+const NAME_KEYS = ["first_name", "display_name", "display", "name"];
+const givesName = (changes) => NAME_KEYS.some((key) => Object.hasOwn(changes || {}, key));
+// Puts the name of an existing account in the field that account has. A field it really has is left where it is.
+async function placeExistingName(callOperation, domain, account, changes) {
+  if (!givesName(changes)) return changes;
+  let row;
+  try { row = (await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: account } })).data; } catch { return changes; }
+  const field = nameFieldFromSettings(row);
+  if (!field || NAME_KEYS.every((key) => !Object.hasOwn(changes, key) || Object.hasOwn(row, key))) return changes;
+  return moveNameToField(field, changes);
 }
 // What to say after an apply when there is no field-by-field check: say what was verified.
 async function verifyAudioUpload(pathParams, expected) {
@@ -1812,7 +1824,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_voice_agent", {
     title: "Plan a voice agent's AI script",
-    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, built from Vodia's AI Assistant template (OpenAI Realtime over SIP) with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes). Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup.",
+    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, built from Vodia's AI Assistant template (OpenAI Realtime over SIP) with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes), with its name in display. Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup.",
     inputSchema: {
       domain: z.string().min(1), agent: z.string().min(1).max(32), name: z.string().max(80).optional(), company: z.string().max(80).optional(), company_type: z.string().max(40).optional(),
       greeting: z.string().min(1).max(600), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
@@ -2404,12 +2416,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       // Names go where the account type keeps them: the type made in this same batch, or else what the account has now.
       const madeHere = new Map(normalized.filter((item) => item.action === 'create').map((item) => [item.accounts, item.type]));
       for (const item of normalized) {
-        if (item.action !== 'update' || !["first_name", "display_name", "display", "name"].some((key) => Object.hasOwn(item.changes, key))) continue;
-        let field = madeHere.has(item.account) ? nameFieldForType(madeHere.get(item.account)) : null;
-        if (!field && !madeHere.has(item.account)) {
-          try { field = nameFieldFromSettings((await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: tenant || domain, ext: item.account } })).data); } catch { field = null; }
-        }
-        if (field) item.changes = moveNameToField(field, item.changes);
+        if (item.action !== 'update' || !givesName(item.changes)) continue;
+        if (madeHere.has(item.account)) item.changes = moveNameToField(nameFieldForType(madeHere.get(item.account)), item.changes);
+        else item.changes = await placeExistingName(callOperation, tenant || domain, item.account, item.changes);
       }
       // Apply the same guards a single plan gets (makePlan): write policy, body checks, no hidden values.
       for (const [index, item] of normalized.entries()) {
@@ -2567,7 +2576,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }, async ({ domain, account, changes, reason, allow_unknown_fields }) => {
     audit("plan_update_account", { actor, domain, account, changes, reason });
     try {
-      changes = lastNameAsDisplayName(changes);
+      changes = await placeExistingName(callOperation, domain, account, lastNameAsDisplayName(changes));
       if (!allow_unknown_fields) await refuseUnknownFields(callOperation, domain, account, changes);
       changes = await resolveListFields(callOperation, domain, changes, account);
       const ruled = await applyAccountKindRules(callOperation, domain, account, changes);
@@ -2585,7 +2594,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_account_batch", {
     title: "Plan Vodia account batch",
-    description: "Plan one non-destructive batch containing account creates and/or account configuration updates for a single tenant. Supports any account type accepted by the Vodia add-account API. Planning makes no PBX changes. Delete is intentionally excluded.",
+    description: "Plan one non-destructive batch containing account creates and/or account configuration updates for a single tenant. Supports any account type accepted by the Vodia add-account API. Planning makes no PBX changes. Delete is intentionally excluded. To create and name an account, give a create operation and an update operation for the same number, with the name in display (extensions: first_name and display_name).",
     inputSchema: {
       domain: z.string().min(1),
       operations: z.array(z.object({
