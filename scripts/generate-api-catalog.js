@@ -132,6 +132,11 @@ async function loadSpec() {
 }
 
 const document = YAML.parse(await loadSpec());
+// With a parameter this address makes or restores a snapshot, so the catalog only knows it as a plain list.
+{
+  const list = document.paths?.["/rest/system/snapshot"]?.get;
+  if (list) { list.parameters = []; list.description = "Returns available system snapshots (backups) with their name, creation timestamp, and state. Only the list is a read: creating, restoring and deleting go through plan_snapshot_action."; }
+}
 const operations = [];
 for (const [path, pathItem] of Object.entries(document.paths || {})) {
   for (const [method, operation] of Object.entries(pathItem || {})) {

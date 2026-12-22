@@ -68,6 +68,7 @@ import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
 import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
+import { assertPlainRead } from "./read-guard-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
@@ -2053,6 +2054,7 @@ function buildRequest(operation, pathParams = {}, queryParams = {}) {
       url.searchParams.set(name, String(value));
     }
   }
+  assertPlainRead(url);
 
   return { url, path };
 }

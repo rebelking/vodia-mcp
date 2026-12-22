@@ -90,7 +90,7 @@ One button on the **Changes and approvals** page lets AI apps do everything for 
 
 ## Snapshots
 
-Before every account delete the server saves a snapshot of those accounts' settings, passwords included, encrypted on this server. Asking to restore a snapshot (`plan_snapshot_action`) creates the accounts again with the same settings, so phones re-register on their own. You can also ask for a snapshot of some accounts, a tenant or the whole PBX at any time. Voicemail, recordings and call history are not in a snapshot. The PBX's own system snapshots are listed too, and can be restored or deleted.
+Before every account delete the server saves a snapshot of those accounts' settings, passwords included, encrypted on this server. Asking to restore a snapshot (`plan_snapshot_action`) creates the accounts again with the same settings, so phones re-register on their own. You can also ask for a snapshot of some accounts, a tenant or the whole PBX at any time. Voicemail, recordings and call history are not in a snapshot. The PBX's own system snapshots are listed too, and can be created, restored or deleted (`plan_snapshot_action`). Those are a full copy of the PBX folder on the PBX's own disk, which can take hundreds of megabytes each, and a person approves each one.
 
 | Setting in `/etc/vodia-mcp.env` | What it does |
 | --- | --- |

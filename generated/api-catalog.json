@@ -9527,21 +9527,11 @@
       "method": "GET",
       "path": "/rest/system/snapshot",
       "summary": "List PBX snapshots",
-      "description": "Returns available system snapshots (backups) with their name, creation timestamp, and state. Snapshots can be created manually or scheduled. Pass `?id=` to restore a specific snapshot.",
+      "description": "Returns available system snapshots (backups) with their name, creation timestamp, and state. Only the list is a read: creating, restoring and deleting go through plan_snapshot_action.",
       "tags": [
         "System - Monitoring"
       ],
-      "parameters": [
-        {
-          "name": "id",
-          "in": "query",
-          "required": false,
-          "description": null,
-          "type": "string",
-          "enum": null,
-          "example": null
-        }
-      ],
+      "parameters": [],
       "requestBody": null,
       "responses": {
         "200": {

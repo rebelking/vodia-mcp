@@ -1,3 +1,9 @@
+## December 21, 2026 — PBX system snapshots, and a security fix (test branch setup-updates)
+
+- **Security fix:** the general read tools could restore a whole-PBX snapshot without approval, because the PBX uses the same address to list snapshots and, with a parameter, to restore one. Every read is now checked at the point where the request is sent, for all tools and logins. Taught reads (`test_learned_read`, `run_learned_read`) can also no longer reach addresses the catalog lists as actions. **Update every server that runs 1.3.0 or older.**
+- **Create a PBX system snapshot:** `plan_snapshot_action` has a new action, **create**. The PBX makes a full copy of its own folder on its own disk. A person approves it like any everyday change, the result is checked in the PBX's list, and it is never asked for twice. A failed, unfinished or missing snapshot is an error, not "saved".
+- Snapshot names take only letters, digits, dots, dashes and underscores, because the PBX hands the name to a script.
+
 ## December 21, 2026 — Two fixes from testing on a real PBX (test branch setup-updates)
 
 - **Certificate check** no longer says "no certificate" for names that have one. It looked for the certificate text in a field called `cert`; the PBX's API calls it `public`. It now finds it by its content, whatever the field is called. If the PBX lists certificates without their text, the live check decides, and a name that can be checked neither way is "could not check". The answer also says what the list looked like (field names and counts only).

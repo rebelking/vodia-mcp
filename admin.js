@@ -7,6 +7,8 @@ import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
+import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
+import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
@@ -452,6 +454,7 @@ function buildUrl(operation, pathParams = {}, queryParams = {}) {
   enforceTenant(pathParams);
   const url = new URL(`${PBX_URL}${path}`);
   for (const [key, value] of Object.entries(queryParams)) if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
+  if (operation.method === "GET") assertPlainRead(url);
   return { url, path };
 }
 
@@ -2087,6 +2090,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const learned = getLearnedOperation(operation_id);
       if (learned.method !== "GET") throw new Error("Only learned GET operations can be tested directly. Learned writes must be approved and then planned.");
       const materialized = materializeLearnedRequest(operation_id, { pathParams: path_params || {}, queryParams: query_params || {} }, { requireApproved: false });
+      assertNotAction(buildUrl(materialized.catalog, path_params || {}, query_params || {}).url, apiCatalog.operations);
       const result = await rawRequest(materialized.catalog, materialized.request);
       recordReadTest(operation_id, actor, { success: true, status: result.status });
       return success(redactSensitive(result.data), { operationId: learned.operationId, status: result.status, proposalStatus: learned.status }, "Tested the learned read without changing PBX state.");
@@ -2107,6 +2111,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       const materialized = materializeLearnedRequest(operation_id, { pathParams: path_params || {}, queryParams: query_params || {} });
       if (materialized.operation.method !== "GET") throw new Error("Use plan_learned_write for an approved learned write.");
+      assertNotAction(buildUrl(materialized.catalog, path_params || {}, query_params || {}).url, apiCatalog.operations);
       const result = await rawRequest(materialized.catalog, materialized.request);
       return success(redactSensitive(result.data), { operationId: materialized.operation.operationId, status: result.status }, "Ran the approved learned read without changing PBX state.");
     } catch (error) { return failure(error); }
@@ -3690,7 +3695,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
 
   server.registerTool("take_snapshot", {
     title: "Take a snapshot",
-    description: "Save a copy of accounts' settings on the MCP server (encrypted) so they can be put back later with plan_snapshot_action. Scope: some accounts in a tenant, a whole tenant, or the whole PBX (every tenant). Changes nothing on the PBX. A snapshot is also taken on its own before every account delete. Voicemail, recordings and call history are not in it.",
+    description: "Save a copy of accounts' settings on the MCP server (encrypted) so they can be put back later with plan_snapshot_action. Scope: some accounts in a tenant, a whole tenant, or the whole PBX (every tenant). Changes nothing on the PBX. A snapshot is also taken on its own before every account delete. Voicemail, recordings, call history, trunks and dial plans are not in it. For a full copy of the PBX itself, made by the PBX, use plan_snapshot_action with action create.",
     inputSchema: { scope: z.enum(["accounts", "tenant", "pbx"]), domain: z.string().optional(), accounts: z.string().max(2000).optional().describe("For scope accounts: a list or range such as 7101-7110"), reason: z.string().max(300).optional() },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -3724,21 +3729,32 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     try {
       const mcp = listSnapshots().map((row) => ({ ...row, tenants: row.tenants.map((t) => ({ tenant: t.tenant, count: t.count, accounts: t.accounts.slice(0, 50) })) }));
       let pbx = [];
-      try { pbx = ((await callOperation("get_rest_system_snapshot_2", {})).data || []).map((row) => ({ id: row.name, at: row.time ? new Date(row.time * 1000).toISOString() : null, state: row.state })); } catch {}
+      try { pbx = (await pbxSnapshots(callOperation)).map((row) => ({ id: row.name, at: row.time ? new Date(row.time * 1000).toISOString() : null, state: row.state })); } catch {}
       return success({ mcpSnapshots: mcp, pbxSnapshots: pbx, keepDays: keepDays(), spaceBytes: snapshotSpace() }, {}, `${mcp.length} MCP snapshot${mcp.length === 1 ? "" : "s"} and ${pbx.length} PBX system snapshot${pbx.length === 1 ? "" : "s"}.`);
     } catch (error) { return failure(error, "list snapshots"); }
   });
 
   server.registerTool("plan_snapshot_action", {
-    title: "Plan a snapshot restore or delete",
-    description: "Plan putting a snapshot back (restore) or removing it (delete). For an MCP snapshot (id snap-...), restore creates any account that is gone and writes back its saved settings, passwords included, so phones re-register on their own; give account to restore just one. For a PBX system snapshot (id from list_snapshots pbxSnapshots), restore puts the whole PBX back to that snapshot. Apply with apply_maintenance_change.",
-    inputSchema: { action: z.enum(["restore", "delete"]), snapshot_id: z.string().min(1).max(120), account: z.string().max(128).optional(), domain: z.string().optional(), reason: z.string().min(3).max(500) },
+    title: "Plan a snapshot: create, restore or delete",
+    description: "Plan making a system snapshot on the PBX itself (create), putting a snapshot back (restore) or removing it (delete). Create copies the whole PBX folder (all tenants, trunks, dial plans, settings) on the PBX's own disk; snapshot_id is then the name for it and may be left out. For an MCP snapshot (id snap-...), restore creates any account that is gone and writes back its saved settings, passwords included, so phones re-register on their own; give account to restore just one. For a PBX system snapshot (id from list_snapshots pbxSnapshots), restore puts the whole PBX back to that snapshot. Apply with apply_maintenance_change.",
+    inputSchema: { action: z.enum(["create", "restore", "delete"]), snapshot_id: z.string().min(1).max(120).optional().describe("Which snapshot. For create: the name for the new one, or leave it out"), account: z.string().max(128).optional(), domain: z.string().optional(), reason: z.string().min(3).max(500) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
   }, async ({ action, snapshot_id, account, domain, reason }) => {
     audit("plan_snapshot_action", { actor, action, snapshot_id, account, domain, reason });
     try {
-      const id = String(snapshot_id).trim();
+      const id = String(snapshot_id || "").trim();
+      if (action === "create") {
+        if (ALLOWED_DOMAINS.size) throw new Error("This server is limited to some tenants, so it cannot copy the whole PBX.");
+        const list = await pbxSnapshots(callOperation), name = id || newSnapshotName();
+        if (!validSnapshotName(name)) throw new Error("A snapshot name takes letters, digits, dots, dashes and underscores, starts with a letter or digit, and is at most 64 long.");
+        if (list.some((row) => row.name === name)) throw new Error(`The PBX already has a snapshot called ${name}. Use another name.`);
+        const busy = list.find((row) => row.state && row.state !== "completed");
+        if (busy) throw new Error(`The PBX's snapshot ${busy.name} is "${busy.state}", not finished. Wait for it, or remove it if it is stuck.`);
+        const plan = savePlan({ kind: "snapshot", tool: "plan_snapshot_action", action, mcp: false, snapshotId: name, title: `Create PBX snapshot ${name}`, where: "The whole PBX", about: `The PBX copies its whole folder to its own disk, which can take hundreds of megabytes. Nothing on the PBX changes. It has ${list.length} snapshot${list.length === 1 ? "" : "s"} now, and does not remove old ones by itself here.`, rows: [{ name: "PBX snapshot", before: "none", after: name }], reason, risk: "standard", needs: [], requiredConfirmation: `CREATE PBX SNAPSHOT ${name}` });
+        return planOut(plan, "PBX snapshot planned.");
+      }
+      if (!id) throw new Error("Say which snapshot. Use list_snapshots.");
       if (validId(id)) {
         const meta = snapshotMeta(id);
         if (!meta) throw new Error(`Snapshot ${id} was not found.`);
@@ -3756,7 +3772,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         return planOut(plan, "Snapshot restore planned.");
       }
       // A PBX system snapshot.
-      const list = (await callOperation("get_rest_system_snapshot_2", {})).data || [];
+      const list = await pbxSnapshots(callOperation);
       const found = list.find((row) => row.name === id);
       if (!found) throw new Error(`There is no snapshot called ${id}. Use list_snapshots.`);
       const when = found.time ? new Date(found.time * 1000).toISOString() : "an unknown time";
@@ -3863,13 +3879,21 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         }
         const ok = rows.filter((r) => r.status === "ok").length;
         text = `Restored ${ok} of ${rows.length} account${rows.length === 1 ? "" : "s"} from snapshot ${plan.snapshotId}. Voicemail, recordings and call history were not in the snapshot.`;
+      } else if (plan.kind === "snapshot" && plan.action === "create") {
+        const made = await createPbxSnapshot({ base: PBX_URL, headers: { Accept: "application/json", Authorization: authorization(), "User-Agent": `vodia-mcp-admin/${CONNECTOR_VERSION}` }, name: plan.snapshotId, callOperation });
+        rows.push({ label: `PBX snapshot ${plan.snapshotId}`, before: "none", after: `saved on the PBX${made.size ? `, ${made.size}` : ""}`, status: "ok" });
+        text = `PBX snapshot ${plan.snapshotId} is saved on the PBX and checked in its list.${made.size ? ` Size ${made.size}.` : ""}${made.diskSpace ? ` The PBX said about its disk before it started: available ${made.diskSpace}.` : ""}`;
+      } else if (plan.kind === "snapshot" && plan.action === "restore") {
+        await restorePbxSnapshot({ base: PBX_URL, headers: { Accept: "application/json", Authorization: authorization(), "User-Agent": `vodia-mcp-admin/${CONNECTOR_VERSION}` }, name: plan.snapshotId });
+        rows.push({ label: `PBX snapshot ${plan.snapshotId}`, after: "restore started", status: "unchecked" });
+        text = `The PBX is restoring snapshot ${plan.snapshotId}. It may restart.`;
       } else if (plan.kind === "snapshot") {
-        const operation = operationsById.get(plan.action === "delete" ? "delete_rest_system_snapshot" : "get_rest_system_snapshot_2");
+        const operation = operationsById.get("delete_rest_system_snapshot");
         const { url } = buildUrl(operation, {}, { id: plan.snapshotId });
         const res = await fetch(url, { method: operation.method, headers: { Accept: "application/json", Authorization: authorization(), "User-Agent": `vodia-mcp-admin/${CONNECTOR_VERSION}` }, signal: AbortSignal.timeout(60_000) });
         if (!res.ok) throw new Error(`The PBX answered HTTP ${res.status} to the snapshot ${plan.action}.`);
-        rows.push({ label: `PBX snapshot ${plan.snapshotId}`, after: plan.action === "delete" ? "deleted" : "restore started", status: plan.action === "delete" ? "ok" : "unchecked" });
-        text = plan.action === "delete" ? `PBX snapshot ${plan.snapshotId} deleted.` : `The PBX is restoring snapshot ${plan.snapshotId}. It may restart.`;
+        rows.push({ label: `PBX snapshot ${plan.snapshotId}`, after: "deleted", status: "ok" });
+        text = `PBX snapshot ${plan.snapshotId} deleted.`;
       } else if (plan.kind === "swupdate") {
         try { snapshot = await takeSnapshot({ callOperation, tenants: await tenantsAll(), allowEmpty: true, trigger: `before update to ${plan.version}`, reason: plan.reason, by: actor }); }
         catch (error) { throw new Error(`The snapshot before the update did not work, so the update was not started: ${error.message}`); }
