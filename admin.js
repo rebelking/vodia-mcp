@@ -3000,7 +3000,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     inputSchema: {
       account: z.string().min(3).describe("Account in extension@tenant-domain form"),
       device: z.string().max(32).optional().describe("MAC address (or IPEI) of the phone. Needed when the extension has more than one"),
-      changes: z.array(z.object({ button: z.number().int().positive(), section: z.string().max(32).optional(), type: z.string().min(1).max(32), value: z.string().max(256).optional().describe("The extension or number the button is for"), label: z.string().max(256).optional(), identity: z.string().max(8).optional() })).min(1).max(100),
+      changes: z.array(z.object({ button: z.number().int().positive(), section: z.string().max(32).optional(), type: z.string().min(1).max(32), value: z.string().max(256).optional().describe("The extension or number the button is for"), label: z.string().max(256).optional().describe("Text under the button. A line key without one gets the extension number and name"), identity: z.string().max(8).optional() })).min(1).max(100),
       reason: z.string().min(3).max(500),
     },
     outputSchema,
@@ -3009,7 +3009,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     audit("plan_change_extension_buttons", { actor, account, buttonCount: changes.length, reason });
     try {
       const device = pickDevice(await buttonDevices(account), wanted);
-      const { keys, rows } = changeKeys(device, changes);
+      const { domain, extension } = accountParts(account);
+      let lineLabel = extension;
+      if (changes.some((row) => !row.label)) { try { const person = (await tenantAccounts(domain)).find((row) => row.number === extension); if (person?.name) lineLabel = `${extension}: ${person.name}`; } catch {} }
+      const { keys, rows } = changeKeys(device, changes, { lineLabel });
       const plan = await planButtons({ account, device, body: saveBody(device, keys), rows, reason });
       return success({ ...publicPlan(plan, redactSensitive), phone: deviceLabel(device), buttonChanges: rows }, { expiresAt: plan.expiresAt }, `Planned for ${deviceLabel(device)}: ${rows.map((row) => `${row.button} from ${row.before} to ${row.after}`).join("; ")}. The other ${keys.length - rows.filter((row) => row.after !== "Use template").length} set buttons stay.`);
     } catch (error) { return failure(error, "plan"); }

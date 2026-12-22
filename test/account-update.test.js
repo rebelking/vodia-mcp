@@ -380,12 +380,14 @@ test("buttons: the real keys are read, one key changes and the rest stay, and th
     return { item, done: await call("apply_vodia_change", change) };
   };
   const made = await call("plan_change_extension_buttons", { account, changes: [line], reason: "line key" });
-  assert.equal(made.bad, false, made.text); assert.match(made.text, /VPK 3 from Extension BLF 2007 to Private line/);
+  assert.equal(made.bad, false, made.text); assert.match(made.text, /VPK 3 from Extension BLF 2007 to Private line "7000/);
   const { item, done } = await apply(made);
   assert.match(JSON.stringify(item), /Private line/); assert.equal(done.bad, false, done.text); assert.match(done.text, /checked afterwards and kept/);
   const sent = buttonWrites.at(-1);
   assert.equal(sent.mac, A);
   assert.deepEqual(sent.buttons.buttons.map((key) => [key.number, key.type, key.parameter]), [["vpk.2", "extension", "2002"], ["vpk.3", "private", undefined], ["ext.1", "extension", "2017"]]);
+  assert.match(sent.buttons.buttons[1].label, /^7000/);              // a line key is never left without a name
+  assert.equal(sent.buttons.buttons[0].label, undefined);
   // A save the PBX ignored is said out loud.
   ignoreButtons = true;
   assert.match((await apply(await call("plan_change_extension_buttons", { account, changes: [{ button: 1, section: "EXT", type: "speed", value: "2050" }], reason: "test" }))).done.text, /did not take: buttons/);
@@ -409,7 +411,7 @@ test("buttons: the real keys are read, one key changes and the rest stay, and th
   const blind = await call("plan_change_extension_buttons", { account, device: A, changes: [line], reason: "test" });
   assert.ok(blind.bad); assert.match(blind.text, /could not be read, so nothing is changed/);
   const all = await call("plan_set_extension_buttons", { account, mac: B, buttons: [], replace_all: true, reason: "test" });
-  assert.match(all.text, /THIS ERASES: VPK 3 \(Private line\)/);
+  assert.match(all.text, /THIS ERASES: VPK 3 \(Private line "7000/);
 });
 
 test("a list of rows is really compared after a write", () => {

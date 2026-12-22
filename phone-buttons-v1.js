@@ -68,7 +68,9 @@ export function pickDevice(devices, wanted) {
 }
 
 // Applies single-key changes to what the device has now. Returns the full list to save and what changed.
-export function changeKeys(device, changes) {
+// lineLabel: what a line key says when no label is given, "2039: Sofia Webb" as the PBX page suggests. Without a
+// label some phones (Grandstream) show nothing under the key.
+export function changeKeys(device, changes, { lineLabel = "" } = {}) {
   if (!device.readable) throw new Error(`The keys of ${deviceLabel(device)} could not be read, so nothing is changed: saving would erase the ones that are there. ${device.error || ""}`.trim());
   const groups = [...new Map(device.all.map((key) => [key.group, key.name])).entries()].sort((a, b) => a[0] - b[0]);
   const next = new Map(device.keys.map((key) => [key.number, key])), rows = [], seen = new Set();
@@ -89,7 +91,7 @@ export function changeKeys(device, changes) {
     const value = clean(change.value);
     if (!value && ["extension", "speed", "park", "hunt", "queue", "attendant", "ivrnode", "conference", "flag"].includes(type)) throw new Error(`Button ${where} as ${TYPE_NAMES[type]} needs a value: the number it is for.`);
     if (value && NO_VALUE.has(type)) throw new Error(`Button ${where} as ${TYPE_NAMES[type] || type} takes no value.`);
-    const key = pageKey({ ...slot, identity: change.identity, parameter: value, label: change.label, pickup: "", fixed: false, type });
+    const key = pageKey({ ...slot, identity: change.identity, parameter: value, label: clean(change.label) || (type === "private" ? lineLabel : ""), pickup: "", fixed: false, type });
     next.set(slot.number, key);
     rows.push({ button: where, before: keyText(before), after: keyText(key) });
   }

@@ -1,7 +1,7 @@
 ## December 22, 2026 — Phone buttons (test branch setup-updates)
 
 - Fixed: `get_extension_buttons` always came back empty. The PBX first gives only the list of phones; the buttons of each phone need a second read with its MAC address, as the PBX's own Buttons page does. It now shows every phone of the extension, vendor and model, which are registered now, and what each button does.
-- New tool **plan_change_extension_buttons**: "make button 3 a line key". It changes only the buttons you name and keeps the rest. If the extension has more than one phone it lists them and asks which one; it never guesses. A type the phone doesn't support is refused with the ones it does.
+- New tool **plan_change_extension_buttons**: "make button 3 a line key". It changes only the buttons you name and keeps the rest. If the extension has more than one phone it lists them and asks which one; it never guesses. A type the phone doesn't support is refused with the ones it does. A line key without a label gets the extension's number and name, because some phones show nothing otherwise.
 - `plan_set_extension_buttons` (replace everything) now says which buttons it would erase. Both are read back and checked after saving.
 - Fixed: lists of rows, such as dial plan rules, were reported as checked after a write without comparing what was in them. They are now compared row by row.
 
