@@ -100,14 +100,15 @@ Before every account delete the server saves a snapshot of those accounts' setti
 
 ## Software updates and restarts
 
-AI apps can show the running PBX version and the newer ones on portal.vodia.com (`get_software_status`), and install one (`plan_software_update`); a snapshot of every tenant is saved first and the answer says when the PBX is back. A restart asks whether to restart the PBX application or reboot the whole server. The PBX's API has no restart, so this server runs a command you set:
+AI apps can show the running PBX version and the newer ones Vodia offers (`get_software_status`), and install one (`plan_software_update`). A snapshot of every tenant's accounts is saved first, the PBX installs the version, restarts, and the answer says when it is back and which version runs. Older versions than the running one are refused.
+
+A restart (`plan_pbx_restart`) asks whether to restart the PBX application or reboot the whole server. Restarting the application uses the PBX's own API and needs no setup. Rebooting the server needs a command you set:
 
 ```bash
-VODIA_RESTART_APP_COMMAND="ssh root@pbx.example.com systemctl restart vodia"
 VODIA_REBOOT_SERVER_COMMAND="ssh root@pbx.example.com reboot"
 ```
 
-Without them, restarts are not offered.
+Both happen right away and drop calls. The approval page shows how many calls are active. `VODIA_RESTART_APP_COMMAND` is no longer used.
 
 ## Other limits
 

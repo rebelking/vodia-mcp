@@ -9,6 +9,7 @@ import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
 import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
+import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, restartNow, sameVersion } from "./pbx-maintenance-v1.js";
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
@@ -909,6 +910,8 @@ async function makePlan({
   const policy = operationPolicy(operation, { safeWrapper, riskOverride });
   if (!policy.allowed) throw new Error(`Operation is blocked by administrator policy: ${policy.reason}`);
   validateWriteBody(body);
+  // On this address one setting restarts the PBX. It has its own plan, which says so.
+  if (operation.path === "/rest/system/config" && String(body?.reboot_event ?? "") !== "") throw new Error(RESTART_FIELD);
   if (containsRedacted(body)) throw new Error("The change contains a hidden value ([REDACTED]). Saving it would erase the real setting. Leave that field out, or ask the administrator for its value.");
   const tenant = enforceTenant(pathParams);
   const preimage = preimageOverride === undefined
@@ -1380,6 +1383,7 @@ async function refuseUnknownFields(callOperation, domain, account, changes) {
 // in its name; these hold a rule, a number or a duration, and a person must see them to approve a change.
 const SHOWN_SYSTEM_FIELDS = new Set(["session_timeout", "pw_max_session", "tls_session_duration", "cookie_duration", "password_policy", "password_history", "password_duration", "allow_empty_passwords", "rest_show_passwords", "email_chg_pass", "allow_pass_through"]);
 export const hiddenSystemField = (name) => !SHOWN_SYSTEM_FIELDS.has(name) && isSensitiveKey(name);
+const RESTART_FIELD = "reboot_event is not a plain setting: it restarts the PBX and drops calls. Use plan_pbx_restart. Nothing was planned.";
 const SYSTEM_READ_ONLY = new Set(["version"]);
 // A wrong value here can cut off the web page, this server or every phone.
 const ACCESS_FIELDS = /^(?:ip_(?:http|https|sip)\w*|tls_(?:min|max)_version|tls_rc4|http_tls_web|pw_\w+|sys_(?:adr|name|ip4|ip6)|ip_routing_list|ip_replacement_list|port_(?:begin|end|bind4|bind6)|dns_server|password_policy|blacklist_\w+)$/;
@@ -1391,6 +1395,7 @@ export function systemSettingsChange(current, changes) {
   const body = {}, rows = [], same = [], risky = [];
   const shown = (value) => (value === "" || value === null || value === undefined ? "(empty)" : String(value));
   for (const [field, wanted] of Object.entries(changes)) {
+    if (field === "reboot_event" && String(wanted ?? "") !== "") throw new Error(RESTART_FIELD);
     if (SYSTEM_READ_ONLY.has(field)) throw new Error(`${field} cannot be changed. Nothing was planned.`);
     if (wanted !== null && typeof wanted === "object") throw new Error(`${field} takes one value, not a list or an object. Nothing was planned.`);
     const old = current[field], hidden = hiddenSystemField(field);
@@ -3642,38 +3647,18 @@ function runConfigured(command) {
   });
 }
 async function pbxStatus(callOperation) { return (await callOperation("get_rest_system_status", {})).data || {}; }
-// Waits for the PBX to go away and come back. Returns how long it was down, and the version it came back with.
-async function waitForPbx(callOperation, { goneFirst = true, maxSeconds = 300 } = {}) {
-  const start = Date.now(); let wentDown = !goneFirst, downAt = null;
-  while (Date.now() - start < maxSeconds * 1000) {
-    let status = null;
-    try { status = await pbxStatus(callOperation); } catch {}
-    if (!status && !wentDown) { wentDown = true; downAt = Date.now(); }
-    if (status && wentDown) return { back: true, downSeconds: downAt ? Math.round((Date.now() - downAt) / 1000) : null, version: versionOf(status), status };
-    if (status && !wentDown && Date.now() - start > 45_000) return { back: true, downSeconds: 0, version: versionOf(status), status, neverWentDown: true };
-    await sleep(3000);
-  }
-  return { back: false };
-}
-async function phoneAndTrunkCounts(callOperation) {
-  try {
-    const status = await pbxStatus(callOperation);
-    const pick = (...names) => { for (const name of names) if (status[name] !== undefined) return status[name]; return null; };
-    return { registrations: pick("registrations", "regs", "registered"), trunks: pick("trunks", "trunks_up"), calls: pick("calls", "active_calls") };
-  } catch { return null; }
-}
-// Which versions are on portal.vodia.com, newest first, by checking the version files that would follow the running one.
-async function availableVersions(running) {
+// Newer versions: Vodia's own list first, then betas on portal.vodia.com, which the list leaves out.
+async function availableVersions(running, published) {
   const match = /^(\d+)\.(\d+)/.exec(running || "");
   if (!match) return [];
   const major = Number(match[1]), minor = Number(match[2]), tries = [];
   for (let m = minor + 1; m <= minor + 6; m++) tries.push(`${major}.${m}`);
   for (let m = 0; m <= 3; m++) tries.push(`${major + 1}.${m}`);
-  const found = [];
+  const found = new Set(published.filter((v) => compareVersions(v.name, running) > 0).map((v) => v.name));
   await Promise.all(tries.flatMap((v) => [v, `${v}.beta`]).map(async (v) => {
-    try { const res = await fetch(`${PORTAL}/version-${v}.xml`, { method: "GET", signal: AbortSignal.timeout(8000) }); if (res.ok && /<\w/.test((await res.text()).slice(0, 400))) found.push(v); } catch {}
+    try { const res = await fetch(`${PORTAL}/version-${v}.xml`, { method: "GET", signal: AbortSignal.timeout(8000) }); if (res.ok && /<\w/.test((await res.text()).slice(0, 400))) found.add(v); } catch {}
   }));
-  return found.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  return [...found].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
 }
 
 export function registerMaintenanceTools(server, { audit, success, failure, callOperation, actor, outputSchema }) {
@@ -3686,6 +3671,8 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     planAudit(plan.changeId, { actor, tool: plan.tool, risk: plan.risk, needs: plan.needs, reason: plan.reason, expires_at: plan.expiresAt.toISOString() });
     return plan;
   };
+  const callsRow = (status) => ({ name: "Calls right now", before: String(status?.current_calls ?? "unknown"), after: "dropped" });
+  const sendRestart = () => rawRequest(operationsById.get("post_rest_system_config"), { body: { ...RESTART_NOW } });
   const planOut = (plan, text) => success({ changeId: plan.changeId, title: plan.title, where: plan.where, about: plan.about, rows: plan.rows, requiredConfirmation: plan.requiredConfirmation, expiresAt: plan.expiresAt.toISOString(), applyWith: "apply_maintenance_change" }, { approvalRequired: true, changesMade: false }, text);
   const tenantsAll = async () => {
     const names = tenantNamesOf((await callOperation("get_rest_system_domains", {})).data).filter(tenantAllowed);
@@ -3785,7 +3772,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
 
   server.registerTool("get_software_status", {
     title: "Software version and updates",
-    description: "Show the PBX version that is running, newer versions found on portal.vodia.com, and the progress of any software update. Changes nothing.",
+    description: "Show the PBX version that is running, newer versions Vodia offers, and the progress of any software update. Changes nothing.",
     inputSchema: {},
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
@@ -3794,26 +3781,30 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       const status = await pbxStatus(callOperation);
       const running = versionOf(status);
       let update = null; try { update = (await callOperation("get_rest_system_swupdate", {})).data; } catch {}
-      const newer = await availableVersions(running);
-      const notes = newer.length ? `${PORTAL.replace("/downloads/pbx", "")} has the release notes for ${newer.join(", ")}.` : null;
-      return success({ running, build: status.build_date || status.build || null, newer, updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer on portal.vodia.com: ${newer.join(", ")}.` : " Nothing newer found on portal.vodia.com."}`);
+      const published = await publishedVersions(), newer = await availableVersions(running, published);
+      const notes = published.filter((v) => newer.includes(v.name) && v.notes).map((v) => `${v.name}: ${v.notes}`).join(", ") || null;
+      return success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
     } catch (error) { return failure(error, "software status"); }
   });
 
   server.registerTool("plan_software_update", {
     title: "Plan a PBX software update",
-    description: "Plan installing a PBX version from portal.vodia.com, such as 70.5 or 70.5.beta (get_software_status lists what is there). A snapshot of every tenant's accounts is taken first. Apply with apply_maintenance_change; it waits for the PBX to come back and reports the new version and how long it was down.",
-    inputSchema: { version: z.string().regex(/^\d+\.\d+(?:\.\d+)?(?:\.beta)?$/), reason: z.string().min(3).max(500) },
+    description: "Plan installing a PBX version from Vodia, such as 70.10 or 70.11.beta (get_software_status lists what is there). Never an older one than what runs. A snapshot of every tenant's accounts is taken first. Apply with apply_maintenance_change; it installs the version, restarts the PBX (calls drop), waits until it is back and checks the version.",
+    inputSchema: { version: z.string().regex(/^\d+\.\d+(?:\.\d+){0,2}(?:\.beta)?$/), reason: z.string().min(3).max(500) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: true },
   }, async ({ version, reason }) => {
     audit("plan_software_update", { actor, version, reason });
     try {
-      const url = `${PORTAL}/version-${version}.xml`;
+      const status = await pbxStatus(callOperation), running = versionOf(status);
+      if (running && compareVersions(version, running) < 0) throw new Error(`The PBX runs ${running}. Going back to ${version} can damage its data, so it is not done from here. Nothing was planned.`);
+      const url = (await publishedVersions()).find((v) => v.name === version)?.url || `${PORTAL}/version-${version}.xml`;
       const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) throw new Error(`portal.vodia.com has no version ${version} (HTTP ${res.status}).`);
-      const running = versionOf(await pbxStatus(callOperation));
-      const plan = savePlan({ kind: "swupdate", tool: "plan_software_update", url, version, running, title: `Update the PBX from ${running || "?"} to ${version}`, where: "The whole PBX", about: "A snapshot of every tenant's accounts is saved first. The PBX restarts during the update; calls drop.", rows: [{ name: "Version", before: running || "unknown", after: version }], reason, path: "/rest/system/swupdate", risk: "critical", needs: ["system"], requiredConfirmation: `UPDATE PBX TO ${version}` });
+      if (!res.ok) throw new Error(`Vodia has no version ${version} (HTTP ${res.status}).`);
+      const busy = (await callOperation("get_rest_system_swupdate", {})).data;
+      if (busy?.initiated && !busy.finished) throw new Error("The PBX is already installing an update. Nothing was planned.");
+      const again = sameVersion(version, running);
+      const plan = savePlan({ kind: "swupdate", tool: "plan_software_update", url, version, running, title: again ? `Install PBX ${version} again` : `Update the PBX from ${running || "?"} to ${version}`, where: "The whole PBX", about: "A snapshot of every tenant's accounts is saved first. When the version is installed the PBX restarts and calls drop. For a full way back, make a PBX snapshot first (plan_snapshot_action, create).", rows: [{ name: "Version", before: running || "unknown", after: again ? `${version} (installed again)` : version }, callsRow(status)], reason, path: "/rest/system/swupdate", risk: "critical", needs: ["system"], requiredConfirmation: `UPDATE PBX TO ${version}` });
       return planOut(plan, "Software update planned.");
     } catch (error) { return failure(error, "plan software update"); }
   });
@@ -3827,9 +3818,9 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
   }, async ({ mode, reason }) => {
     audit("plan_pbx_restart", { actor, mode, reason });
     try {
-      const command = mode === "application" ? process.env.VODIA_RESTART_APP_COMMAND : process.env.VODIA_REBOOT_SERVER_COMMAND;
-      if (!command) throw new Error(`This MCP server is not set up to ${mode === "application" ? "restart the PBX application" : "reboot the PBX server"}. An administrator sets ${mode === "application" ? "VODIA_RESTART_APP_COMMAND" : "VODIA_REBOOT_SERVER_COMMAND"} in the env file, for example ssh pbx 'systemctl restart vodia'. Nothing was planned.`);
-      const plan = savePlan({ kind: "restart", tool: "plan_pbx_restart", mode, title: mode === "application" ? "Restart the PBX application" : "Reboot the whole PBX server", where: "The whole PBX", about: "Calls in progress drop. Phones register again on their own.", rows: [{ name: "Restart", after: mode === "application" ? "PBX application only" : "whole server" }], reason, risk: "critical", needs: ["system"], requiredConfirmation: mode === "application" ? "RESTART PBX APPLICATION" : "REBOOT PBX SERVER" });
+      if (mode === "server" && !process.env.VODIA_REBOOT_SERVER_COMMAND) throw new Error("This MCP server is not set up to reboot the PBX server. An administrator sets VODIA_REBOOT_SERVER_COMMAND in the env file, for example ssh pbx reboot. Restarting the PBX application needs no setup. Nothing was planned.");
+      const status = await pbxStatus(callOperation);
+      const plan = savePlan({ kind: "restart", tool: "plan_pbx_restart", mode, title: mode === "application" ? "Restart the PBX application" : "Reboot the whole PBX server", where: "The whole PBX", about: `Calls in progress drop. Phones register again on their own.${mode === "server" ? " Everything else on that server stops too." : ""}`, rows: [{ name: "Restart", after: mode === "application" ? "PBX application only, right away" : "whole server, right away" }, callsRow(status)], reason, risk: "critical", needs: ["system"], requiredConfirmation: mode === "application" ? "RESTART PBX APPLICATION" : "REBOOT PBX SERVER" });
       return planOut(plan, "Restart planned.");
     } catch (error) { return failure(error, "plan restart"); }
   });
@@ -3898,28 +3889,25 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         try { snapshot = await takeSnapshot({ callOperation, tenants: await tenantsAll(), allowEmpty: true, trigger: `before update to ${plan.version}`, reason: plan.reason, by: actor }); }
         catch (error) { throw new Error(`The snapshot before the update did not work, so the update was not started: ${error.message}`); }
         await rawRequest(operationsById.get("post_rest_system_swupdate"), { body: { url: plan.url } });
-        // Follow the PBX's own progress, then wait for it to come back.
-        const start = Date.now(); let progress = null;
-        while (Date.now() - start < 600_000) {
-          try { progress = (await callOperation("get_rest_system_swupdate", {})).data; } catch { break; }
-          if (progress?.finished) break;
-          await sleep(4000);
-        }
-        if (progress?.finished && !progress.success) throw new Error(`The PBX says the update to ${plan.version} did not succeed. Snapshot ${snapshot.id} was saved first.`);
-        const back = await waitForPbx(callOperation, { goneFirst: false, maxSeconds: 300 });
-        const counts = await phoneAndTrunkCounts(callOperation);
-        rows.push({ label: "Version", before: plan.running || "unknown", after: back.version || "unknown", status: back.back && back.version && back.version.startsWith(plan.version.replace(/\.beta$/, "")) ? "ok" : "unchecked" });
-        if (counts) rows.push({ label: "After the update", after: `registrations ${counts.registrations ?? "?"}, trunks ${counts.trunks ?? "?"}`, status: "unchecked" });
-        text = back.back ? `Updated the PBX from ${plan.running || "?"} to ${back.version || plan.version}.${counts?.registrations != null ? ` ${counts.registrations} registrations back.` : ""}` : "The update was sent, but the PBX had not answered again after 5 minutes. Check it.";
+        const progress = await followUpdate(async () => (await callOperation("get_rest_system_swupdate", {})).data);
+        if (!progress?.finished) throw new Error(`The PBX had not finished installing ${plan.version} after 15 minutes, so it was not restarted. It still runs ${plan.running || "the old version"}. Look at it with get_software_status. Snapshot ${snapshot.id} was saved first.`);
+        if (!progress.success) throw new Error(`The PBX says the update to ${plan.version} did not succeed, so it was not restarted. Snapshot ${snapshot.id} was saved first.`);
+        // The files are in place. The new version only runs after a restart, which the PBX's own page also sends now.
+        const back = await restartNow({ send: sendRestart, status: () => pbxStatus(callOperation) });
+        const now = back.back ? versionOf(back.status) : "", right = sameVersion(now, plan.version);
+        rows.push({ label: "Version", before: plan.running || "unknown", after: now || "unknown", status: right ? "ok" : back.back ? "bad" : "unchecked" });
+        rows.push({ label: "Restart", after: back.back ? `back after ${back.tookSeconds} s` : "not back yet", status: back.back ? "ok" : "bad" });
+        text = right ? `The PBX runs ${now} (before: ${plan.running || "?"}). It restarted and was back after ${back.tookSeconds} s. Phones register again over the next minutes.`
+          : back.back ? `The PBX restarted, but it runs ${now || "an unknown version"}, not ${plan.version}. Check it.`
+          : "The update is installed and the restart was sent, but the PBX had not come back after 5 minutes. Check the server now.";
       } else if (plan.kind === "restart") {
-        const command = plan.mode === "application" ? process.env.VODIA_RESTART_APP_COMMAND : process.env.VODIA_REBOOT_SERVER_COMMAND;
-        if (!command) throw new Error("The restart command was removed from the env file. Nothing was done.");
-        await runConfigured(command);
-        const back = await waitForPbx(callOperation, { goneFirst: true, maxSeconds: plan.mode === "server" ? 600 : 300 });
-        const counts = await phoneAndTrunkCounts(callOperation);
-        rows.push({ label: plan.mode === "application" ? "PBX application" : "PBX server", before: "running", after: back.back ? "back up" : "not back yet", status: back.back ? "ok" : "bad", note: back.downSeconds != null ? `Down ${back.downSeconds} s.` : undefined });
-        if (counts) rows.push({ label: "After the restart", after: `registrations ${counts.registrations ?? "?"}, trunks ${counts.trunks ?? "?"}`, status: "unchecked" });
-        text = back.back ? `${plan.mode === "application" ? "Restarted the PBX application" : "Rebooted the PBX server"}.${back.downSeconds != null ? ` Down ${back.downSeconds} s.` : ""}${counts?.registrations != null ? ` ${counts.registrations} registrations back.` : ""}` : "The restart was sent, but the PBX had not answered again in time. Check the server.";
+        const command = plan.mode === "application" ? null : process.env.VODIA_REBOOT_SERVER_COMMAND;
+        if (plan.mode !== "application" && !command) throw new Error("The reboot command was removed from the env file. Nothing was done.");
+        const back = await restartNow({ send: command ? () => runConfigured(command).catch((error) => { if (!/closed|reset|255/i.test(String(error.message))) throw new Error(`The reboot command failed: ${error.message}`); }) : sendRestart, status: () => pbxStatus(callOperation), maxMs: command ? 10 * 60_000 : 5 * 60_000 });
+        const what = command ? "PBX server" : "PBX application";
+        rows.push({ label: what, before: "running", after: back.back ? `restarted, back after ${back.tookSeconds} s` : back.restarted ? "went down, not back yet" : "no restart seen", status: back.back ? "ok" : "bad" });
+        text = back.back ? `${command ? "Rebooted the PBX server" : "Restarted the PBX application"}. It was back after ${back.tookSeconds} s. Phones register again over the next minutes.`
+          : back.restarted ? "The PBX went down and had not come back in time. Check the server now." : "The restart was sent, but the PBX never restarted. Check its Restart page.";
       }
       audit("maintenance_change_applied", { actor, change_id: plan.changeId, kind: plan.kind, action: plan.action || plan.mode || plan.version });
       const done = success({ changeId: plan.changeId, kind: plan.kind, rows, ...(snapshot ? { snapshot: { id: snapshot.id, count: snapshot.count } } : {}) }, { changesMade: true }, text);

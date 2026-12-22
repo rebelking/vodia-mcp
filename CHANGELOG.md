@@ -1,3 +1,11 @@
+## December 21, 2026 — PBX update and restart, the way the PBX does it (test branch setup-updates)
+
+- **Restart** works without setup: `plan_pbx_restart` with the PBX application uses the PBX's own API. `VODIA_RESTART_APP_COMMAND` is no longer used. Rebooting the whole server still needs its command.
+- **Software update** now restarts the PBX when the new version is installed. Before, it installed the files and left the old version running. If the install fails or does not finish, nothing is restarted.
+- The versions come from Vodia's own list, with links to the release notes, and downloads are only taken from Vodia's addresses. An older version than the running one is refused.
+- A restart is proven by the PBX's uptime. "Restarted" is never said because a command was sent.
+- `reboot_event` cannot be set as a plain system setting any more, because it restarts the PBX. It can still be cleared.
+
 ## December 21, 2026 — PBX system snapshots, and a security fix (test branch setup-updates)
 
 - **Security fix:** the general read tools could restore a whole-PBX snapshot without approval, because the PBX uses the same address to list snapshots and, with a parameter, to restore one. Every read is now checked at the point where the request is sent, for all tools and logins. Taught reads (`test_learned_read`, `run_learned_read`) can also no longer reach addresses the catalog lists as actions. **Update every server that runs 1.3.0 or older.**
