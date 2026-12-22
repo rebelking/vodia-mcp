@@ -1734,7 +1734,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("show_device_form", {
     title: "Show the add-phone form as a card",
-    description: "Show a form card for adding or changing a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink), SIP transport, T.38 and refresh. The person fills it in and presses Add phone; the change still goes through plan_provision_mac and the normal approval. Use this whenever a person wants to add a phone and has not given every detail. Pass any details they already gave as prefill. In apps without cards (Codex, Grok, a terminal), ask for the missing fields in words, then call plan_provision_mac. Read-only.",
+    description: "Show a form card for adding or changing a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink, optional for Grandstream), SIP transport, T.38 and refresh. The person fills it in and presses Add phone; the change still goes through plan_provision_mac and the normal approval. Use this whenever a person wants to add a phone and has not given every detail. Pass any details they already gave as prefill. In apps without cards (Codex, Grok, a terminal), ask for the missing fields in words, then call plan_provision_mac. Read-only.",
     inputSchema: {
       domain: z.string().min(1),
       prefill: z.object({
@@ -2718,7 +2718,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_provision_mac", {
     title: "Plan MAC-address phone provisioning",
-    description: "Plan creation or update of a tenant MAC provisioning entry. SIP transport, T.38 and refresh behavior are optional: new entries use Default/Default/Automatic, while existing entries preserve their current values when omitted. For Yealink devices, the full serial number remains required. Vendor and model are validated against the live PBX catalog.",
+    description: "Plan creation or update of a tenant MAC provisioning entry. SIP transport, T.38 and refresh behavior are optional: new entries use Default/Default/Automatic, while existing entries preserve their current values when omitted. For Yealink devices, the full serial number remains required; for Grandstream it is optional. The extension must be chosen by the person; never leave it out or guess it. Vendor and model are validated against the live PBX catalog.",
     inputSchema: {
       domain: z.string().min(1),
       mac: z.string().min(12).max(32).describe("Phone MAC address; separators are accepted and removed."),
@@ -2733,7 +2733,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       serial_number: z.string().trim().max(128)
         .refine(v => v === "#" || (/^[A-Za-z0-9._-]+$/.test(v) && v.length >= 6), "Serial must be # or at least 6 characters using A-Z, a-z, 0-9, dot, underscore, or hyphen")
         .optional()
-        .describe("Full Yealink serial number, or exact # as the migration placeholder when the source backup has no serial. Required when vendor is Yealink."),
+        .describe("Full Yealink serial number, or exact # as the migration placeholder when the source backup has no serial. Required when vendor is Yealink, optional for Grandstream."),
       reason: z.string().min(3).max(500),
     },
     outputSchema,
@@ -2750,8 +2750,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (isYealink && !serial_number) {
         throw new Error("A Yealink serial number is required. During 3CX migration, use exact # only when the source backup has no serial and the administrator accepts the placeholder.");
       }
-      if (!isYealink && serial_number) {
-        throw new Error("serial_number is only accepted for Yealink provisioning in this workflow.");
+      if (serial_number && !isYealink && canonical.vendor.toLowerCase() !== "grandstream") {
+        throw new Error("serial_number is only accepted for Yealink and Grandstream phones.");
       }
       if (!lines.length) throw new Error("Give the extension (or extensions) this phone belongs to.");
       for (const ext of lines) {
@@ -2767,7 +2767,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const resolvedRefresh = refresh_connection ?? ({ true: "Yes", false: "No" }[String(existing?.refresh || "").toLowerCase()] || "Automatic");
       const siptrans = { Default: "", TLS: "tls", TCP: "tcp", UDP: "udp" }[resolvedSipTransport];
       const prov_t38 = { Default: "", On: "true", Off: "false" }[resolvedT38];
-      const pin = isYealink ? serial_number : existing?.pin ?? "";
+      const pin = isYealink ? serial_number : serial_number ?? existing?.pin ?? "";
       // The Vodia portal adds a NEW phone with POST /rest/system/prov_phones (one extension, the tenant in the body)
       // and only uses POST /rest/domain/{d}/macs to change a phone that already exists. Posting a new MAC to
       // /macs answers OK but saves nothing, so the two cases are kept apart here.

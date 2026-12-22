@@ -21,7 +21,7 @@ const slot = (group, name, sort) => ({ number: `${name.toLowerCase()}.${sort}`, 
 const model = { buttons: [...[1, 2, 3, 4].map((n) => slot(1, "VPK", n)), slot(3, "EXT", 1)], modes: { 9: ["extension", "private", "speed", "none", "local"] } };
 const setKey = (group, name, sort, parameter) => ({ group, mode: "9", name, number: `${name.toLowerCase()}.${sort}`, parameter, sort, type: "extension" });
 const deskPhones = { "144CFF000001": { vendor: "Grandstream", model: "GRP2615PRO", device: model, buttons: { buttons: [setKey(1, "VPK", 2, "2002"), setKey(1, "VPK", 3, "2007"), setKey(3, "EXT", 1, "2017")] } } };
-const buttonWrites = []; let ignoreButtons = false;
+const macPosts = [], buttonWrites = []; let ignoreButtons = false;
 const FILE_MAC = "144CFF0000AA";
 const PHONE_FILE = `<gs_provision version="1"><config version="2">
 <item name="account.1.sip.accountDisplay">Sofia Webb</item>
@@ -55,8 +55,9 @@ const pbx = createServer((req, res) => {
     if (req.method === "POST" && at.pathname === "/rest/system/prov_phones") {
       const phone = JSON.parse(data); res.setHeader("content-type", "application/json");
       if (/BB$/i.test(phone.mac)) return res.end("false");
-      phones[phone.mac] = { address: phone.mac, extensions: [phone.extension], vendor: phone.vendor, model: phone.model, name: phone.name }; return res.end("true");
+      phones[phone.mac] = { address: phone.mac, extensions: [phone.extension], pin: phone.pin, vendor: phone.vendor, model: phone.model, name: phone.name }; return res.end("true");
     }
+    if (req.method === "POST" && at.pathname === "/rest/domain/one.example.com/macs") { const sent = JSON.parse(data); macPosts.push(sent); res.setHeader("content-type", "application/json"); phones[sent.mac] = { ...phones[sent.mac], ...sent, address: sent.mac, extensions: [].concat(sent.extensions) }; return res.end("true"); }
     if (at.pathname === "/rest/domain/one.example.com/macs" && phones[(at.searchParams.get("adr") || "").toUpperCase()]) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(phones[at.searchParams.get("adr").toUpperCase()])); }
     if (at.pathname === "/rest/domain/one.example.com/macs" && /0011223344FF/i.test((at.searchParams.get("adr") || "").replace(/[^0-9a-f]/gi, ""))) { res.statusCode = 404; return res.end(); }
     if (decodeURIComponent(at.pathname) === "/rest/user/7000@one.example.com/buttons") {
@@ -73,7 +74,7 @@ const pbx = createServer((req, res) => {
     }
     if (at.pathname === "/rest/domain/one.example.com/registrations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ user: "7000", username: "144CFF000001", contact: "<sip:7000@10.0.0.5>" }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
-    if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
+    if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }, { vendor: "Grandstream", model: ["GRP2624PRO"] }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
     const lists = {
       "/rest/domain/one.example.com/account/7000/list/list_timezones": { list: [{ name: "", value: "" }, { name: "Eastern Time Zone - 12/16 12:08", value: "EDT" }, { name: "Eastern Time Zone (No DST) - 12/16 12:08", value: "EST" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] },
@@ -306,7 +307,7 @@ test("the field search knows the name fields of every account type", async () =>
 test("show_device_form gives the add-phone card the phone list, any details already given, and how to apply", async () => {
   const form = await call("show_device_form", { domain: "one.example.com", prefill: { extension: "7100", vendor: "Yealink" } });
   assert.equal(form.bad, false, form.text);
-  assert.deepEqual(form.data.catalog.map((row) => row.vendor), ["Yealink", "snom"]);
+  assert.deepEqual(form.data.catalog.map((row) => row.vendor), ["Yealink", "snom", "Grandstream"]);
   assert.deepEqual(form.data.catalog[0].models, ["T46U", "T54W"]);
   assert.equal(form.data.prefill.extension, "7100");
   assert.equal(form.data.apply.planTool, "plan_provision_mac");
@@ -469,4 +470,18 @@ test("passwords are hidden in the file formats of other phones too", () => {
   const out = cleanPhoneFile(file);
   for (const secret of ["Abc12345x", "Geheim77", "12345", "s3cr3tword", "qwertz", "k3J9xQ2mZ7"]) assert.ok(!out.includes(secret), secret);
   for (const kept of ["user_name = 2039", "Sofia Webb", "pbx.example.com/prov", "P270=Sofia", '<user_name idx="1">2039', 'reg.1.label="2039"', "vlan = 120"]) assert.ok(out.includes(kept), kept);
+});
+
+test("a phone needs its extension chosen, and a Grandstream can carry its serial number", async () => {
+  const D = { domain: "one.example.com", mac: "00:11:22:33:44:AC", vendor: "Grandstream", model: "GRP2624PRO", serial_number: "123456A789", reason: "test" };
+  const none = await call("plan_provision_mac", D); assert.ok(none.bad); assert.match(none.text, /Give the extension/);
+  const plan = await call("plan_provision_mac", { ...D, extension: "7100" });
+  assert.equal(plan.bad, false, plan.text); assert.doesNotMatch(JSON.stringify(plan), /123456A789/);
+  const done = await applyApproved(plan); assert.equal(done.bad, false, done.text);
+  assert.deepEqual(phones["0011223344AC"].extensions, ["7100"]); assert.equal(phones["0011223344AC"].pin, "123456A789");
+  // Changing the phone later without giving the serial again keeps the one on the PBX, never a hidden stand-in.
+  const { serial_number, ...later } = D;
+  const change = await call("plan_provision_mac", { ...later, extension: "7100", name: "Lobby" }); assert.equal(change.bad, false, change.text);
+  const changed = await applyApproved(change); assert.equal(changed.bad, false, changed.text); assert.equal(macPosts.at(-1).pin, "123456A789");
+  const snom = await call("plan_provision_mac", { ...D, extension: "7100", mac: "00:11:22:33:44:AD", vendor: "snom", model: "D865" }); assert.match(snom.text, /only accepted for Yealink and Grandstream/);
 });

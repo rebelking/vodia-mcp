@@ -1,3 +1,7 @@
+## December 22, 2026 — Serial number for Grandstream phones (test branch setup-updates)
+
+- Adding a phone also accepts a serial number for Grandstream. It stays required for Yealink. The extension must always be chosen.
+
 ## December 22, 2026 — Voice agents: new OpenAI models and a fallback that works (test branch setup-updates)
 
 - New agents use **gpt-realtime-2.1** (or 2.1-mini). OpenAI turns off gpt-realtime and gpt-realtime-mini on January 20, 2027. Editing an old agent in the builder moves it over, and get_voice_agent warns about agents still on an old model.
