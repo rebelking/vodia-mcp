@@ -105,9 +105,9 @@ test("one account can be restored on its own, and a snapshot can be taken by han
   assert.equal(saves.length, before + 1); assert.equal(saves.at(-1).ext, "7102");
 });
 
-test("a server reboot is not planned until the server is set up for it", async () => {
-  const made = await call("plan_pbx_restart", { mode: "server", reason: "test" });
-  assert.ok(made.bad); assert.match(made.text, /VODIA_REBOOT_SERVER_COMMAND/);
+test("a restart is only planned with a choice the PBX has", async () => {
+  const made = await call("plan_pbx_restart", { when: "tomorrow", type: "exit", reason: "test" });
+  assert.ok(made.bad); assert.match(made.text, /no restart choice/);
 });
 
 test("turning free mode off brings the approval link back", async () => {

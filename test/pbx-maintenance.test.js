@@ -23,6 +23,7 @@ const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     const path = decodeURIComponent(new URL(req.url, "http://pbx").pathname), json = (value) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify(value)); };
     if (down) return req.socket.destroy();
+    if (path === "/admin/reboot.htm") { pageReads.push(req.method); if (!pageWorks) { res.statusCode = 302; res.setHeader("location", "/login.htm"); return res.end(); } res.setHeader("content-type", "text/html"); return res.end(PAGE); }
     if (path === "/rest/system/swupdate" && req.method === "POST") { installs.push(JSON.parse(data).url); polls = 0; return json(true); }
     if (path === "/rest/system/swupdate") {
       if (!installs.length) return json({ total: 0, done: 0, initiated: false, finished: false, success: false });
@@ -66,6 +67,8 @@ const pbx = createServer((req, res) => {
 });
 const rows = [{ name: "snapshot-20260330-1523", time: 1774898604, state: "completed" }], made = [], restored = []; let mode = "ok";
 const STUB = "const real = globalThis.fetch; globalThis.fetch = (u, o) => { const s = String(u?.url || u); if (s === \"https://cdn.vodia.net/builds/pbx/versions.json\") return Promise.resolve(Response.json([[\"69.5.26\"],[\"70.10\"],[\"70.12\"]].map(([name]) => ({ name, url: `https://cdn.vodia.net/builds/pbx/version-${name}.xml`, date: \"18 Dec 2026\", notes: \"https://doc.vodia.com/docs/releasenotes700\" })))); if (/^https:\\/\\/(cdn\\.vodia\\.net|portal\\.vodia\\.com)\\//.test(s)) return Promise.resolve(new Response(\"<file/>\", { status: /70\\.1[02]\\.xml$/.test(s) ? 200 : 404 })); return real(u, o); };";
+const PAGE = `<select id="lang"><option value="en">English</option></select><pbx-select id="reboot_event"><option value="">No reboot</option><option value="tonight">Wait until midnight</option><option value="wait">Restart when idle</option><option value="force">Disconnect all calls and restart</option><option value="noreg">When no phone is registered</option><option value="x;y">bad</option></pbx-select><select name="reboot_action"><option value="exit" selected>End the PBX process</option><option value="machine">Reboot Server</option></select>`;
+const pageReads = []; let pageWorks = true;
 const installs = [], restarts = []; let down = false, deaf = false, updateWorks = true, polls = 0, version = "70.10", started = Date.now() - 400000000;
 let env, server, admin, cookie, csrf;
 const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -107,17 +110,17 @@ const apply = async (p) => {
 };
 
 test("with System-wide changes off, nothing can be planned", async () => {
-  assert.ok((await call("plan_pbx_restart", { mode: "application", reason: "test" })).bad);
+  assert.ok((await call("plan_pbx_restart", { when: "force", type: "exit", reason: "test" })).bad);
   assert.ok((await call("plan_software_update", { version: "70.12", reason: "test" })).bad);
   const on = await web("/permissions", { name: "system", on: true, minutes: 60, proof: proof(PASSWORD) });
   assert.equal(on.permissions?.system?.on ?? on.status === 200, true, JSON.stringify(on).slice(0, 300));
 });
 
 test("a restart needs no setup, shows the calls, is sent once and is proven by the uptime", async () => {
-  const p = await call("plan_pbx_restart", { mode: "application", reason: "test" });
+  const p = await call("plan_pbx_restart", { when: "force", type: "exit", reason: "test" });
   assert.equal(p.bad, false, p.text); assert.equal(p.data.rows.find((r) => /Calls/.test(r.name)).before, "2");
   const done = await apply(p);
-  assert.equal(done.bad, false, done.text); assert.match(done.text, /Restarted the PBX application.*back after \d+ s/);
+  assert.equal(done.bad, false, done.text); assert.match(done.text, /The PBX restarted.*back after \d+ s/);
   assert.deepEqual(restarts, [{ reboot_event: "force", reboot_action: "exit" }]);
 });
 
@@ -156,4 +159,37 @@ test("only Vodia's own build addresses are used, and versions compare as numbers
   for (const u of ["http://cdn.vodia.net/builds/pbx/version-70.10.xml", "https://cdn.vodia.net.evil.com/builds/pbx/version-1.xml", "https://evil.com/builds/pbx/version-1.xml", "https://cdn.vodia.net/x.xml", "https://a@cdn.vodia.net/builds/pbx/version-1.xml"]) assert.equal(trustedBuildUrl(u), null, u);
   assert.equal(readVersions([{ name: "70.10", url: "https://evil.com/version-70.10.xml" }]).length, 0);
   assert.ok(compareVersions("70.10", "70.9") > 0); assert.ok(sameVersion("70.10 (Debian64)", "70.10")); assert.ok(compareVersions("69.5.26", "70.3") < 0);
+});
+
+import { readRestartPage, restartNote } from "../pbx-maintenance-v1.js";
+test("the restart card shows this PBX's own choices, the calls, and changes nothing", async () => {
+  const n = saves.length + restarts.length, seen = await call("choose_pbx_restart", {});
+  assert.equal(seen.bad, false, seen.text);
+  assert.deepEqual(seen.data.when.map((o) => o.value), ["", "tonight", "wait", "force", "noreg"]);
+  assert.deepEqual(seen.data.type.map((o) => o.label), ["End the PBX process", "Reboot Server"]);
+  assert.equal(seen.data.calls, 2); assert.equal(seen.data.waiting, null); assert.match(seen.data.when[2].note, /1 to 15 minutes/);
+  assert.equal(saves.length + restarts.length, n); assert.ok(pageReads.every((m) => m === "GET"));
+});
+
+test("a restart that waits is saved and read back, never called done, and can be cancelled", async () => {
+  config.reboot_event = ""; config.reboot_action = "exit";
+  const p = await call("plan_pbx_restart", { when: "wait", type: "machine", reason: "test" }); assert.equal(p.bad, false, p.text);
+  const done = await apply(p);
+  assert.equal(done.bad, false, done.text); assert.match(done.text, /not restarted yet/); assert.deepEqual(saves.at(-1), { reboot_event: "wait", reboot_action: "machine" });
+  assert.equal((await call("choose_pbx_restart", {})).data.waiting.whenLabel, "Restart when idle");
+  const c = await call("plan_pbx_restart", { when: "", reason: "test" }); assert.equal(c.bad, false, c.text);
+  assert.match((await apply(c)).text, /cancelled/); assert.equal(config.reboot_event, "");
+  assert.ok((await call("plan_pbx_restart", { when: "", reason: "test" })).bad);
+  assert.ok((await call("plan_pbx_restart", { when: "wait", reason: "test" })).bad, "what to restart is asked");
+});
+
+test("without the PBX's page only the proven restart is offered; nothing is guessed", async () => {
+  pageWorks = false;
+  const seen = await call("choose_pbx_restart", {});
+  assert.deepEqual(seen.data.when.map((o) => o.value), ["force"]); assert.equal(seen.data.fromPage, false);
+  assert.ok((await call("plan_pbx_restart", { when: "wait", type: "exit", reason: "test" })).bad);
+  pageWorks = true;
+  const radio = readRestartPage('<input type="radio" name="e" id="a" value=""><label for="a">No reboot</label><input type="radio" name="e" id="b" value="force"><label for="b">Now</label><input type="radio" name="t" id="c" value="exit"><label for="c">PBX</label>');
+  assert.deepEqual(radio.when.map((o) => o.label), ["No reboot", "Now"]); assert.equal(radio.fromPage, true);
+  assert.match(restartNote({ value: "tonight", label: "Wait until midnight" }), /midnight/); assert.match(restartNote({ value: "wait", label: "Restart when idle" }), /15 minutes/);
 });

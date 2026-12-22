@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +8,7 @@ import { containsRedacted, isSensitiveKey } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
 import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
-import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, restartNow, sameVersion } from "./pbx-maintenance-v1.js";
+import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, restartChoices, restartNote, restartNow, sameVersion, scheduleRestart } from "./pbx-maintenance-v1.js";
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
@@ -1509,6 +1508,7 @@ function settingOptions(data) {
 }
 
 export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
+export const RESTART_CARD_URI = "ui://vodia/pbx-restart/v1/mcp-app.html";
 export const DEVICE_CARD_URI = "ui://vodia/device-form/v1/mcp-app.html";
 export const DIAGNOSE_CARD_URI = "ui://vodia/diagnose/v1/mcp-app.html";
 export const VOICE_AGENT_CARD_URI = "ui://vodia/voice-agent/v1/mcp-app.html";
@@ -1623,6 +1623,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   // The setting choice card: radio buttons for one dropdown or on/off setting, shown by apps that display cards.
   if (typeof server.registerResource === "function") server.registerResource("Vodia setting choice", SETTING_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: SETTING_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/setting-choice-app.html"), "utf8") }],
+  }));
+  if (typeof server.registerResource === "function") server.registerResource("Vodia PBX restart", RESTART_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: RESTART_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/pbx-restart-app.html"), "utf8") }],
   }));
   if (typeof server.registerResource === "function") server.registerResource("Vodia device form", DEVICE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: DEVICE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/device-form-app.html"), "utf8") }],
@@ -3640,12 +3643,6 @@ const MAINTENANCE_TTL_MS = 15 * 60 * 1000;
 const PORTAL = "https://portal.vodia.com/downloads/pbx";
 const versionOf = (status) => String(status?.version ?? status?.pbx_version ?? status?.sw_version ?? status?.build ?? "").trim();
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-// Runs a command an administrator put in the env file. Never anything an AI app sent.
-function runConfigured(command) {
-  return new Promise((done, fail) => {
-    execFile("/bin/sh", ["-c", command], { timeout: 60_000 }, (error, stdout, stderr) => error ? fail(new Error(`${error.message}${stderr ? `: ${String(stderr).slice(0, 300)}` : ""}`)) : done(String(stdout || "").slice(0, 500)));
-  });
-}
 async function pbxStatus(callOperation) { return (await callOperation("get_rest_system_status", {})).data || {}; }
 // Newer versions: Vodia's own list first, then betas on portal.vodia.com, which the list leaves out.
 async function availableVersions(running, published) {
@@ -3809,18 +3806,50 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan software update"); }
   });
 
+  const readRestart = async () => {
+    const [choices, status, config] = await Promise.all([restartChoices({ base: PBX_URL, headers: { Authorization: authorization(), "User-Agent": `vodia-mcp-admin/${CONNECTOR_VERSION}` } }), pbxStatus(callOperation), callOperation("get_rest_system_config", {}).then((r) => r.data || {})]);
+    const event = String(config.reboot_event ?? ""), label = (list, value) => list.find((o) => o.value === value)?.label || value;
+    return { ...choices, calls: status.current_calls ?? null, waiting: event ? { when: event, whenLabel: label(choices.when, event), type: String(config.reboot_action ?? ""), typeLabel: label(choices.type, String(config.reboot_action ?? "")) } : null };
+  };
+
+  server.registerTool("choose_pbx_restart", {
+    title: "Choose how to restart the PBX",
+    description: "Show the restart choices as a card: when (right away, when idle, at midnight, when no phone is registered, or no reboot, which cancels a waiting one) and what (only the PBX program or the whole server), read from this PBX's own Restart page, with the calls in progress and any restart already waiting. Use this whenever a person wants to restart or reboot the PBX, or cancel a restart, unless they already said both when and what. In apps without cards, pass ask_person true, show both numbered lists and wait for the answer; never pick for them. Changes nothing: the choice is planned with plan_pbx_restart and a person approves it.",
+    inputSchema: { ask_person: z.boolean().optional().describe("For apps that do not show cards: true means the answer is two numbered lists for the person") },
+    outputSchema,
+    _meta: { ui: { resourceUri: RESTART_CARD_URI }, "ui/resourceUri": RESTART_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ ask_person }) => {
+    audit("choose_pbx_restart", { actor, ask_person });
+    try {
+      const now = await readRestart(), noted = (list) => list.map((o) => ({ ...o, note: restartNote(o) }));
+      const data = { card: "pbx-restart", when: noted(now.when), type: noted(now.type), fromPage: now.fromPage, calls: now.calls, waiting: now.waiting, allowed: permissionOn("system"), switchName: PERMISSIONS.system.title, setupUrl: process.env.PUBLIC_BASE_URL ? `${process.env.PUBLIC_BASE_URL.replace(/\/+$/, "")}/setup` : null };
+      const lines = (list) => list.map((o, i) => `${i + 1}. ${o.label}${o.note ? `: ${o.note}` : ""}`).join("\n");
+      return success(data, { changesMade: false }, `${now.calls ?? "Unknown number of"} calls right now. ${now.waiting ? `Already waiting: ${now.waiting.whenLabel}, ${now.waiting.typeLabel}.` : "No restart is waiting."}\nWhen:\n${lines(data.when)}\nWhat:\n${lines(data.type)}\n${now.fromPage ? "" : "The PBX's Restart page could not be read, so only the restart that is known to work is listed.\n"}${data.allowed ? "" : `"${data.switchName}" is off on the setup page, so a restart cannot be planned until a person turns it on.\n`}${ask_person ? "Show the person both lists and ask for one number from each. Wait for the answer; do not pick for them." : "If no card is shown, show the person both lists and ask for one number from each."} Then call plan_pbx_restart with the values: when ${data.when.map((o) => JSON.stringify(o.value)).join(", ")}; type ${data.type.map((o) => JSON.stringify(o.value)).join(", ")} (same order).`);
+    } catch (error) { return failure(error, "restart choices"); }
+  });
+
   server.registerTool("plan_pbx_restart", {
-    title: "Plan a PBX restart or server reboot",
-    description: "Plan restarting the PBX application only, or rebooting the whole server. ALWAYS ask the person which one first, unless they already said. Apply with apply_maintenance_change; it waits until the PBX is back and reports how long it was down and how many phones and trunks came back.",
-    inputSchema: { mode: z.enum(["application", "server"]).describe("application: restart the PBX program only. server: reboot the whole machine"), reason: z.string().min(3).max(500) },
+    title: "Plan a PBX restart, server reboot or cancel",
+    description: "Plan the restart a person chose. Get the values from choose_pbx_restart; ALWAYS let the person choose when and what first, unless they already said both. An empty when cancels a restart that is waiting. Apply with apply_maintenance_change: a restart right away is followed until the PBX is back; one that waits is saved and checked.",
+    inputSchema: { when: z.string().max(20).describe("Value from the when list of choose_pbx_restart; empty cancels a waiting restart"), type: z.string().min(1).max(20).optional().describe("Value from the type list; not needed to cancel"), reason: z.string().min(3).max(500) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
-  }, async ({ mode, reason }) => {
-    audit("plan_pbx_restart", { actor, mode, reason });
+  }, async ({ when, type, reason }) => {
+    audit("plan_pbx_restart", { actor, when, type, reason });
     try {
-      if (mode === "server" && !process.env.VODIA_REBOOT_SERVER_COMMAND) throw new Error("This MCP server is not set up to reboot the PBX server. An administrator sets VODIA_REBOOT_SERVER_COMMAND in the env file, for example ssh pbx reboot. Restarting the PBX application needs no setup. Nothing was planned.");
-      const status = await pbxStatus(callOperation);
-      const plan = savePlan({ kind: "restart", tool: "plan_pbx_restart", mode, title: mode === "application" ? "Restart the PBX application" : "Reboot the whole PBX server", where: "The whole PBX", about: `Calls in progress drop. Phones register again on their own.${mode === "server" ? " Everything else on that server stops too." : ""}`, rows: [{ name: "Restart", after: mode === "application" ? "PBX application only, right away" : "whole server, right away" }, callsRow(status)], reason, risk: "critical", needs: ["system"], requiredConfirmation: mode === "application" ? "RESTART PBX APPLICATION" : "REBOOT PBX SERVER" });
+      const now = await readRestart(), chosen = now.when.find((o) => o.value === when) || (when === "" ? { value: "", label: "No reboot" } : null);
+      if (!chosen) throw new Error(`This PBX has no restart choice "${when}". Its choices: ${now.when.map((o) => `${o.value || "(empty)"} = ${o.label}`).join(", ")}. Nothing was planned.`);
+      if (when === "") {
+        if (!now.waiting) throw new Error("No restart is waiting, so there is nothing to cancel. Nothing was planned.");
+        const plan = savePlan({ kind: "restart", tool: "plan_pbx_restart", when, type: null, title: "Cancel the waiting restart", where: "The whole PBX", about: "The PBX keeps running.", rows: [{ name: "Restart", before: `${now.waiting.whenLabel}, ${now.waiting.typeLabel}`, after: "cancelled" }], reason, risk: "elevated", needs: ["system"], requiredConfirmation: "CANCEL PBX RESTART" });
+        return planOut(plan, "Cancelling the waiting restart planned.");
+      }
+      if (!type) throw new Error("Say what to restart: only the PBX program or the whole server. Ask the person. Nothing was planned.");
+      const what = now.type.find((o) => o.value === type);
+      if (!what) throw new Error(`This PBX has no restart type "${type}". Its types: ${now.type.map((o) => `${o.value} = ${o.label}`).join(", ")}. Nothing was planned.`);
+      const plan = savePlan({ kind: "restart", tool: "plan_pbx_restart", when, type, title: `Restart the PBX: ${chosen.label}`, where: "The whole PBX", about: [restartNote(chosen), restartNote(what), "Phones register again on their own."].filter(Boolean).join(" "), rows: [{ name: "When", before: now.waiting?.whenLabel || "no restart waiting", after: chosen.label }, { name: "What", after: what.label }, ...(when === "force" ? [callsRow({ current_calls: now.calls })] : [])], reason, risk: "critical", needs: ["system"], requiredConfirmation: `RESTART PBX ${when.toUpperCase()} ${type.toUpperCase()}` });
+      plan.labels = { when: chosen.label, type: what.label };
       return planOut(plan, "Restart planned.");
     } catch (error) { return failure(error, "plan restart"); }
   });
@@ -3901,15 +3930,21 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
           : back.back ? `The PBX restarted, but it runs ${now || "an unknown version"}, not ${plan.version}. Check it.`
           : "The update is installed and the restart was sent, but the PBX had not come back after 5 minutes. Check the server now.";
       } else if (plan.kind === "restart") {
-        const command = plan.mode === "application" ? null : process.env.VODIA_REBOOT_SERVER_COMMAND;
-        if (plan.mode !== "application" && !command) throw new Error("The reboot command was removed from the env file. Nothing was done.");
-        const back = await restartNow({ send: command ? () => runConfigured(command).catch((error) => { if (!/closed|reset|255/i.test(String(error.message))) throw new Error(`The reboot command failed: ${error.message}`); }) : sendRestart, status: () => pbxStatus(callOperation), maxMs: command ? 10 * 60_000 : 5 * 60_000 });
-        const what = command ? "PBX server" : "PBX application";
-        rows.push({ label: what, before: "running", after: back.back ? `restarted, back after ${back.tookSeconds} s` : back.restarted ? "went down, not back yet" : "no restart seen", status: back.back ? "ok" : "bad" });
-        text = back.back ? `${command ? "Rebooted the PBX server" : "Restarted the PBX application"}. It was back after ${back.tookSeconds} s. Phones register again over the next minutes.`
-          : back.restarted ? "The PBX went down and had not come back in time. Check the server now." : "The restart was sent, but the PBX never restarted. Check its Restart page.";
+        const send = () => rawRequest(operationsById.get("post_rest_system_config"), { body: plan.when === "" ? { reboot_event: "" } : { reboot_event: plan.when, reboot_action: plan.type } });
+        const status = () => pbxStatus(callOperation);
+        if (plan.when === "force") {
+          const back = await restartNow({ send, status, maxMs: plan.type === "exit" ? 5 * 60_000 : 10 * 60_000 });
+          rows.push({ label: plan.labels.type, before: "running", after: back.back ? `restarted, back after ${back.tookSeconds} s` : back.restarted ? "went down, not back yet" : "no restart seen", status: back.back ? "ok" : "bad" });
+          text = back.back ? `The PBX restarted (${plan.labels.type}) and was back after ${back.tookSeconds} s. Phones register again over the next minutes.`
+            : back.restarted ? "The PBX went down and had not come back in time. Check the server now." : "The restart was sent, but the PBX never restarted. Check its Restart page.";
+        } else {
+          const kept = await scheduleRestart({ send, status, wanted: plan.when, readEvent: async () => (await callOperation("get_rest_system_config", {})).data?.reboot_event });
+          if (!kept.saved) throw new Error(plan.when === "" ? "The PBX still shows a waiting restart. Check its Restart page now." : `The PBX did not keep the choice "${plan.labels.when}", so do not count on a restart. Check its Restart page.`);
+          rows.push({ label: "Restart", after: plan.when === "" ? "cancelled" : kept.restarted ? "already restarted" : `waiting: ${plan.labels.when}, ${plan.labels.type}`, status: "ok" });
+          text = plan.when === "" ? "The waiting restart is cancelled. The PBX keeps running." : kept.restarted ? "The PBX restarted already and is back." : `Saved, and not restarted yet. The PBX will restart: ${plan.labels.when} (${plan.labels.type}). ${restartNote({ value: plan.when, label: plan.labels.when })} It can be cancelled until then.`;
+        }
       }
-      audit("maintenance_change_applied", { actor, change_id: plan.changeId, kind: plan.kind, action: plan.action || plan.mode || plan.version });
+      audit("maintenance_change_applied", { actor, change_id: plan.changeId, kind: plan.kind, action: plan.action || (plan.kind === "restart" ? plan.when || "cancel" : plan.version) });
       const done = success({ changeId: plan.changeId, kind: plan.kind, rows, ...(snapshot ? { snapshot: { id: snapshot.id, count: snapshot.count } } : {}) }, { changesMade: true }, text);
       return withReceipt(done, { title: plan.title, tenant: plan.where, changeId: plan.changeId, reason: plan.reason, rows, ...(snapshot ? { snapshot: { id: snapshot.id } } : {}) });
     } catch (error) { return failure(error, "apply maintenance change"); }

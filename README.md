@@ -102,13 +102,7 @@ Before every account delete the server saves a snapshot of those accounts' setti
 
 AI apps can show the running PBX version and the newer ones Vodia offers (`get_software_status`), and install one (`plan_software_update`). A snapshot of every tenant's accounts is saved first, the PBX installs the version, restarts, and the answer says when it is back and which version runs. Older versions than the running one are refused.
 
-A restart (`plan_pbx_restart`) asks whether to restart the PBX application or reboot the whole server. Restarting the application uses the PBX's own API and needs no setup. Rebooting the server needs a command you set:
-
-```bash
-VODIA_REBOOT_SERVER_COMMAND="ssh root@pbx.example.com reboot"
-```
-
-Both happen right away and drop calls. The approval page shows how many calls are active. `VODIA_RESTART_APP_COMMAND` is no longer used.
+Asking for a restart shows a card (`choose_pbx_restart`) with the choices from the PBX's own Restart page: when (right away, when idle, at midnight, when no phone is registered, or no reboot) and what (only the PBX process, or the whole server). It also shows the calls in progress and any restart already waiting. A person picks, then approves it. A restart that waits can be cancelled the same way. Nothing has to be set up; `VODIA_RESTART_APP_COMMAND` and `VODIA_REBOOT_SERVER_COMMAND` are no longer used.
 
 ## Other limits
 
