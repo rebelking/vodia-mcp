@@ -10995,6 +10995,24 @@
           "type": "string",
           "enum": null,
           "example": "1001@pbx.example.com"
+        },
+        {
+          "name": "mac",
+          "in": "query",
+          "required": false,
+          "description": "Twelve-character phone MAC address. Give one to read that device's keys (Buttons page of the PBX, 70.10). Without it the answer is only the list of devices.",
+          "type": "string",
+          "enum": null,
+          "example": null
+        },
+        {
+          "name": "ipei",
+          "in": "query",
+          "required": false,
+          "description": "Ten-character IPEI of a DECT handset. Give one to read that device's keys (Buttons page of the PBX, 70.10). Without it the answer is only the list of devices.",
+          "type": "string",
+          "enum": null,
+          "example": null
         }
       ],
       "requestBody": null,

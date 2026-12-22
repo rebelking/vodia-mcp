@@ -16,6 +16,7 @@ import { readRegistrations, readRegistrationHistory, readCall, readCapture, diag
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
 import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
+import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
 import { aiKeyStatus, getAiKey } from "./ai-keys-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
@@ -752,19 +753,6 @@ function accountParts(account) {
   return { account: value, extension: value.slice(0, separator), domain: value.slice(separator + 1).toLowerCase() };
 }
 
-function buttonProfileForMac(data, mac) {
-  const rows = Array.isArray(data) ? data : [data];
-  const profile = rows.find((row) => {
-    try { return normalizeMac(row?.address ?? row?.mac ?? "") === mac; } catch { return false; }
-  });
-  if (!profile) return null;
-  let configuration = profile.buttons ?? profile.configuration ?? null;
-  if (typeof configuration === "string") {
-    try { configuration = JSON.parse(configuration); } catch { configuration = null; }
-  }
-  return { profile, configuration: configuration && typeof configuration === "object" ? configuration : null };
-}
-
 function normalizeButton(button, index) {
   return {
     number: String(button.number),
@@ -814,7 +802,7 @@ const SECRET_FIELD = /pass|secret|pin$|token|key|hash/i;
 export function comparable(value) {
   if (value === true) return "true";
   if (value === false || value === null || value === undefined) return "";
-  if (Array.isArray(value)) return JSON.stringify(value.map((v) => String(v)));
+  if (Array.isArray(value)) return JSON.stringify(value.map((v) => (v && typeof v === "object" ? comparable(v) : String(v))));
   if (typeof value === "object") return JSON.stringify(value);
   const text = String(value).trim();
   // The PBX drops a leading zero from times (07:00 comes back as 7:00): compare them as times.
@@ -829,6 +817,19 @@ export function readBackRowPicker(plan) {
 }
 // Fields the PBX reads back under another name (a trunk is switched off with "dis" but listed as "disabled").
 const READ_BACK_NAMES = { dis: "disabled" };
+// Lists of rows (dial plan rules): the PBX may give them back in another order and with more fields.
+// Every row that was sent must be there with the values that were sent, and there must be no other rows.
+function sameRows(sent, now) {
+  if (!Array.isArray(sent) || !Array.isArray(now) || !sent.length || sent.length !== now.length) return false;
+  if (![...sent, ...now].every((row) => row && typeof row === "object" && !Array.isArray(row))) return false;
+  const left = [...now];
+  return sent.every((row) => {
+    const at = left.findIndex((other) => Object.entries(row).every(([key, value]) => comparable(value) === comparable(other[key])));
+    if (at < 0) return false;
+    left.splice(at, 1);
+    return true;
+  });
+}
 export function compareWrite(sent, readBack, pick = null) {
   const row = Array.isArray(readBack) ? (pick ? readBack.find(pick) : null) || readBack[0] : readBack;
   if (!sent || typeof sent !== "object" || Array.isArray(sent) || !row || typeof row !== "object") return null;
@@ -841,7 +842,7 @@ export function compareWrite(sent, readBack, pick = null) {
     if (typeof now === "string" && /\[REDACTED/.test(now)) { cannotCheck.push({ field, why: "hidden value" }); continue; }
     // The PBX answers false for a password it holds but does not show.
     if (neverShown(field, value, now)) { cannotCheck.push({ field, why: "the PBX never shows it" }); continue; }
-    if (comparable(value) === comparable(now)) { applied.push(field); continue; }
+    if (comparable(value) === comparable(now) || sameRows(value, now)) { applied.push(field); continue; }
     notApplied.push(SECRET_FIELD.test(field) ? { field } : { field, sent: value, now });
   }
   return { checked: Object.keys(sent).length, applied, notApplied, cannotCheck, allApplied: notApplied.length === 0 && cannotCheck.length === 0 };
@@ -2932,7 +2933,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     } catch (error) { return failure(error, "plan"); }
   });
 
-  const buttonTypes = ["local", "none", "private", "attendant", "hunt", "queue", "extension", "conference", "flag", "park", "ivrnode", "coline", "page", "speed", "intercom", "vm", "ldap", "dnd", "dtmf", "login", "redirect", "group", "cell", "url", "transfer", "hold", "mute", "redial", "record", "snom"];
+  const buttonTypes = ["local", "none", "private", "attendant", "hunt", "queue", "extension", "conference", "flag", "park", "ivrnode", "coline", "page", "speed", "intercom", "vm", "ldap", "dnd", "dtmf", "login", "redirect", "group", "cell", "url", "transfer", "hold", "mute", "redial", "record", "snom", "external", "grandstream", "prefix", "outbound", "minibrowser"];
   const buttonSchema = z.object({
     number: z.union([z.string().min(1).max(32), z.number().int().nonnegative()]),
     type: z.enum(buttonTypes),
@@ -2947,72 +2948,98 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     pickup: z.string().max(128).optional(),
   });
 
+  // The devices of an account with their keys, and which of them are registered now.
+  const buttonDevices = async (account) => {
+    const { domain, extension } = accountParts(account);
+    enforceTenant({ domain });
+    let rows = [];
+    try { rows = (await callOperation("get_rest_domain_domain_registrations", { pathParams: { domain } })).data; } catch {}
+    const registered = new Set((Array.isArray(rows) ? rows : []).filter((row) => String(row?.user) === extension && !row.event).flatMap((row) => [deviceId(row.username), deviceId(/([0-9a-f]{12})>?"?$/i.exec(String(row.contact || ""))?.[1])]).filter(Boolean));
+    return readDevices(callOperation, account, registered);
+  };
+  const buttonState = async (account, address) => {
+    const device = (await buttonDevices(account)).find((row) => row.address === address);
+    if (!device?.readable) throw new Error(`The keys of ${address} could not be read. ${device?.error || ""}`.trim());
+    return saveBody(device, device.keys);
+  };
+  const planButtons = async ({ account, device, body, rows, reason }) => {
+    const now = saveBody(device, device.keys);
+    const plan = await makePlan({
+      operationId: "post_rest_user_account_buttons", pathParams: { account }, body, reason, actor, callOperation,
+      preimageOverride: { available: true, operationId: "get_rest_user_account_buttons", data: now },
+      precondition: { type: "button-profile-state", account, mac: device.address, expectedHash: stateHash(now) },
+      confirmationRequired: `REPLACE BUTTONS ${device.address} ON ${account}`,
+    });
+    plan.approvalRows = [{ name: "Phone", after: deviceLabel(device).replace(device.address, `ends in ${device.address.slice(-4)}`) }, ...rows.map((row) => ({ name: `Button ${row.button}`, before: row.before, after: row.after })), { name: "Other buttons", after: "stay as they are" }];
+    return plan;
+  };
+
   server.registerTool("get_extension_buttons", {
-    title: "Get extension phone-button profiles",
-    description: "Read the phone/button-profile response for one extension account. Some PBX builds return only profile containers; this tool reports whether detailed assignments are present.",
-    inputSchema: { account: z.string().min(3).describe("Account in extension@tenant-domain form") },
+    title: "Read an extension's phone buttons",
+    description: "Read the buttons (line keys, BLF, speed dials) of every phone set up for an extension: which phones there are, vendor and model, which are registered now, and what each set button does. An extension can have more than one phone, each with its own buttons. Read-only.",
+    inputSchema: { account: z.string().min(3).describe("Account in extension@tenant-domain form"), device: z.string().max(32).optional().describe("Only this phone: its MAC address (or IPEI)") },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ account }) => {
+  }, async ({ account, device }) => {
     audit("get_extension_buttons", { actor, account });
     try {
-      accountParts(account);
-      const result = await callOperation("get_rest_user_account_buttons", { pathParams: { account } });
-      const detailedProfiles = (Array.isArray(result.data) ? result.data : [result.data]).filter((row) => row?.buttons || row?.configuration).length;
-      return success(redactSensitive(result.data), { detailedProfiles, containerOnly: detailedProfiles === 0 }, "Phone-button profiles retrieved.");
+      const all = await buttonDevices(account), devices = device ? [pickDevice(all, device)] : all;
+      const data = { devices: devices.map((d) => ({
+        address: d.address, name: d.name, vendor: d.vendor, model: d.model, registered: d.registered, template: d.template, readable: d.readable, ...(d.error ? { error: d.error } : {}),
+        sections: [...new Set(d.all.map((key) => key.name))].map((name) => ({ name, buttons: d.all.filter((key) => key.name === name).length })),
+        buttons: d.keys.map((key) => ({ button: `${key.name} ${key.sort}`.trim(), does: keyText(key), ...key })),
+      })) };
+      const text = !devices.length ? "No phone is set up for this extension." : devices.map((d) => `${deviceLabel(d)}: ${!d.readable ? d.error : d.keys.length ? d.keys.map((key) => `${key.name} ${key.sort} = ${keyText(key)}`).join(", ") : "no buttons set, all follow the template or the phone"}.`).join("\n");
+      return success(data, { devices: devices.length }, `${text}${all.length > 1 && !device ? "\nThere is more than one phone: ask which one before changing buttons." : ""}`);
     } catch (error) { return failure(error); }
   });
 
-  server.registerTool("plan_set_extension_buttons", {
-    title: "Plan complete extension phone-button configuration",
-    description: "Plan a complete replacement of one phone's button/DSS-key configuration. Every slot that must remain configured must be supplied. This planner records the current profile and blocks stale application.",
+  server.registerTool("plan_change_extension_buttons", {
+    title: "Plan changing some buttons on one phone",
+    description: "Plan changing one or a few buttons on one phone of an extension; every other button stays as it is. PREFERRED for requests like 'make button 3 a line key' or 'put 2007 on button 5'. button is the number shown on the PBX page within its section (the first section when not given, e.g. VPK; expansion modules have their own, e.g. EXT). type: private (a line key), extension (BLF), speed, park, hunt, queue, flag, vm, dnd, none, or template to follow the template again. If the extension has more than one phone, this returns the list: ask the person which one and pass it as device. Applies with apply_vodia_change.",
     inputSchema: {
       account: z.string().min(3).describe("Account in extension@tenant-domain form"),
-      mac: z.string().min(12).max(32),
+      device: z.string().max(32).optional().describe("MAC address (or IPEI) of the phone. Needed when the extension has more than one"),
+      changes: z.array(z.object({ button: z.number().int().positive(), section: z.string().max(32).optional(), type: z.string().min(1).max(32), value: z.string().max(256).optional().describe("The extension or number the button is for"), label: z.string().max(256).optional(), identity: z.string().max(8).optional() })).min(1).max(100),
+      reason: z.string().min(3).max(500),
+    },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ account, device: wanted, changes, reason }) => {
+    audit("plan_change_extension_buttons", { actor, account, buttonCount: changes.length, reason });
+    try {
+      const device = pickDevice(await buttonDevices(account), wanted);
+      const { keys, rows } = changeKeys(device, changes);
+      const plan = await planButtons({ account, device, body: saveBody(device, keys), rows, reason });
+      return success({ ...publicPlan(plan, redactSensitive), phone: deviceLabel(device), buttonChanges: rows }, { expiresAt: plan.expiresAt }, `Planned for ${deviceLabel(device)}: ${rows.map((row) => `${row.button} from ${row.before} to ${row.after}`).join("; ")}. The other ${keys.length - rows.filter((row) => row.after !== "Use template").length} set buttons stay.`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
+  server.registerTool("plan_set_extension_buttons", {
+    title: "Plan replacing all buttons on one phone",
+    description: "Plan a complete replacement of one phone's button/DSS-key configuration. Every slot that must remain configured must be supplied: a button left out is erased. To change only some buttons use plan_change_extension_buttons. This planner records the current buttons and blocks stale application.",
+    inputSchema: {
+      account: z.string().min(3).describe("Account in extension@tenant-domain form"),
+      mac: z.string().min(10).max(32),
       template: z.union([z.string().max(128), z.number().int().nonnegative()]).optional(),
       buttons: z.array(buttonSchema).max(256),
-      modes: z.record(z.string(), z.array(z.string().max(64)).max(64)).optional(),
       replace_all: z.literal(true).describe("Must be true to acknowledge that POST replaces the complete phone-button profile."),
       reason: z.string().min(3).max(500),
     },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
-  }, async ({ account, mac, template, buttons, modes, replace_all, reason }) => {
+  }, async ({ account, mac, template, buttons, replace_all, reason }) => {
     audit("plan_set_extension_buttons", { actor, account, mac, template, buttonCount: buttons.length, replace_all, reason });
     try {
-      const { domain } = accountParts(account);
-      enforceTenant({ domain });
-      const normalizedMac = normalizeMac(mac);
-      const current = await callOperation("get_rest_user_account_buttons", { pathParams: { account } });
-      const matched = buttonProfileForMac(current.data, normalizedMac);
-      if (Array.isArray(current.data) && current.data.length && !matched) {
-        throw new Error(`MAC '${normalizedMac}' is not present in the button profiles returned for '${account}'.`);
-      }
-      const resolvedModes = modes ?? matched?.configuration?.modes ?? {};
-      const normalizedButtons = buttons.map(normalizeButton);
-      const body = {
-        mac: normalizedMac,
-        template: String(template ?? matched?.profile?.template ?? "0"),
-        buttons: JSON.stringify({ buttons: normalizedButtons, modes: resolvedModes }),
-      };
-      const plan = await makePlan({
-        operationId: "post_rest_user_account_buttons",
-        pathParams: { account },
-        body,
-        reason,
-        actor,
-        callOperation,
-        preimageOverride: { available: true, operationId: "get_rest_user_account_buttons", data: current.data },
-        precondition: { type: "button-profile-state", account, expectedHash: stateHash(current.data) },
-        confirmationRequired: `REPLACE BUTTONS ${normalizedMac} ON ${account}`,
-      });
-      return success(publicPlan(plan, redactSensitive), {
-        expiresAt: plan.expiresAt,
-        normalizedMac,
-        buttonCount: normalizedButtons.length,
-        completeReplacement: true,
-        previousDetailsAvailable: Boolean(matched?.configuration),
-      }, "Complete phone-button replacement planned. Verify every slot before applying.");
+      const device = pickDevice(await buttonDevices(account), mac);
+      if (!device.readable) throw new Error(`The buttons of ${deviceLabel(device)} could not be read, so it can't be shown what would be erased. ${device.error || ""}`.trim());
+      const body = saveBody(device, buttons.map(normalizeButton), template);
+      const after = new Map(body.buttons.buttons.map((key) => [key.number, key])), before = new Map(device.keys.map((key) => [key.number, key]));
+      const rows = [...new Set([...before.keys(), ...after.keys()])].map((number) => { const key = after.get(number) || before.get(number); return { button: `${key.name} ${key.sort}`.trim(), before: keyText(before.get(number)), after: keyText(after.get(number)) }; }).filter((row) => row.before !== row.after);
+      const plan = await planButtons({ account, device, body, rows, reason });
+      const erased = rows.filter((row) => row.after === "Use template");
+      return success({ ...publicPlan(plan, redactSensitive), phone: deviceLabel(device), buttonChanges: rows }, { expiresAt: plan.expiresAt, buttonCount: buttons.length, completeReplacement: true },
+        `Complete replacement planned for ${deviceLabel(device)}.${erased.length ? ` THIS ERASES: ${erased.map((row) => `${row.button} (${row.before})`).join(", ")}. Tell the person first.` : ""} Verify every slot before applying.`);
     } catch (error) { return failure(error, "plan"); }
   });
 
@@ -3472,9 +3499,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       } else if (plan.precondition?.type === "mac-device-exists") {
         await requireProvisionedMac(callOperation, plan.precondition.domain, plan.precondition.mac);
       } else if (plan.precondition?.type === "button-profile-state") {
-        const current = await callOperation("get_rest_user_account_buttons", {
-          pathParams: { account: plan.precondition.account },
-        });
+        const current = { data: await buttonState(plan.precondition.account, plan.precondition.mac) };
         if (stateHash(current.data) !== plan.precondition.expectedHash) {
           throw new Error(`Button profile for '${plan.precondition.account}' changed after the plan was created. Nothing was written; create and review a new plan.`);
         }
@@ -3536,9 +3561,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           }).then((current) => ({ available: true, operationId: "get_rest_domain_domain_generated", data: current.data }))
             .catch((error) => ({ available: false, error: error.message || String(error), data: null }))
         : plan.precondition?.type === "button-profile-state"
-          ? await callOperation("get_rest_user_account_buttons", {
-            pathParams: { account: plan.precondition.account },
-          }).then((current) => ({ available: true, operationId: "get_rest_user_account_buttons", data: current.data }))
+          ? await buttonState(plan.precondition.account, plan.precondition.mac).then((data) => ({ available: true, operationId: "get_rest_user_account_buttons", data }))
             .catch((error) => ({ available: false, error: error.message || String(error), data: null }))
         : plan.precondition?.type === "did-list-state"
           ? await callOperation("get_rest_domain_domain_did", {

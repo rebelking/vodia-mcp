@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
+import { compareWrite } from "../admin.js";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
@@ -15,6 +16,11 @@ const PASSWORD = "a long password";
 let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "", dnd: "false", tz: "" };
 const writes = [];
 const phones = {};
+const slot = (group, name, sort) => ({ number: `${name.toLowerCase()}.${sort}`, name, mode: "9", type: "local", sort, group });
+const model = { buttons: [...[1, 2, 3, 4].map((n) => slot(1, "VPK", n)), slot(3, "EXT", 1)], modes: { 9: ["extension", "private", "speed", "none", "local"] } };
+const setKey = (group, name, sort, parameter) => ({ group, mode: "9", name, number: `${name.toLowerCase()}.${sort}`, parameter, sort, type: "extension" });
+const deskPhones = { "144CFF000001": { vendor: "Grandstream", model: "GRP2615PRO", device: model, buttons: { buttons: [setKey(1, "VPK", 2, "2002"), setKey(1, "VPK", 3, "2007"), setKey(3, "EXT", 1, "2017")] } } };
+const buttonWrites = []; let ignoreButtons = false;
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     const at = new URL(req.url, "http://pbx");
@@ -30,6 +36,13 @@ const pbx = createServer((req, res) => {
     }
     if (at.pathname === "/rest/domain/one.example.com/macs" && phones[(at.searchParams.get("adr") || "").toUpperCase()]) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(phones[at.searchParams.get("adr").toUpperCase()])); }
     if (at.pathname === "/rest/domain/one.example.com/macs" && /0011223344FF/i.test((at.searchParams.get("adr") || "").replace(/[^0-9a-f]/gi, ""))) { res.statusCode = 404; return res.end(); }
+    if (decodeURIComponent(at.pathname) === "/rest/user/7000@one.example.com/buttons") {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST") { const sent = JSON.parse(data); buttonWrites.push(sent); if (!ignoreButtons) deskPhones[sent.mac].buttons = sent.buttons; return res.end("true"); }
+      const mac = at.searchParams.get("mac");
+      return res.end(JSON.stringify(mac ? { template: "0", templates: [], ...deskPhones[mac] } : Object.keys(deskPhones).map((address) => ({ address, name: "Extension 7000" }))));
+    }
+    if (at.pathname === "/rest/domain/one.example.com/registrations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ user: "7000", username: "144CFF000001", contact: "<sip:7000@10.0.0.5>" }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
     if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
@@ -352,4 +365,56 @@ test("a time the PBX stores without the leading zero counts as kept", async () =
   assert.equal(comparable("07:00"), comparable("7:00"));
   assert.notEqual(comparable("07:00"), comparable("8:00"));
   assert.equal(comparable("07:00-18:00"), "07:00-18:00", "a range is compared as written");
+});
+
+test("buttons: the real keys are read, one key changes and the rest stay, and the right phone is asked for", async () => {
+  const account = "7000@one.example.com", A = "144CFF000001", B = "805E0C000002", line = { button: 3, type: "line key" };
+  const seen = await call("get_extension_buttons", { account });
+  assert.equal(seen.bad, false, seen.text);
+  assert.match(seen.text, /Grandstream GRP2615PRO.*registered now.*VPK 2 = Extension BLF 2002, VPK 3 = Extension BLF 2007, EXT 1 = Extension BLF 2017/);
+  const apply = async (made) => {
+    const change = { change_id: made.data.changeId, confirmation: made.data.confirmationRequired };
+    await call("apply_vodia_change", change);
+    const item = (await web("/approvals")).waiting.at(-1);
+    await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) });
+    return { item, done: await call("apply_vodia_change", change) };
+  };
+  const made = await call("plan_change_extension_buttons", { account, changes: [line], reason: "line key" });
+  assert.equal(made.bad, false, made.text); assert.match(made.text, /VPK 3 from Extension BLF 2007 to Private line/);
+  const { item, done } = await apply(made);
+  assert.match(JSON.stringify(item), /Private line/); assert.equal(done.bad, false, done.text); assert.match(done.text, /checked afterwards and kept/);
+  const sent = buttonWrites.at(-1);
+  assert.equal(sent.mac, A);
+  assert.deepEqual(sent.buttons.buttons.map((key) => [key.number, key.type, key.parameter]), [["vpk.2", "extension", "2002"], ["vpk.3", "private", undefined], ["ext.1", "extension", "2017"]]);
+  // A save the PBX ignored is said out loud.
+  ignoreButtons = true;
+  assert.match((await apply(await call("plan_change_extension_buttons", { account, changes: [{ button: 1, section: "EXT", type: "speed", value: "2050" }], reason: "test" }))).done.text, /did not take: buttons/);
+  ignoreButtons = false;
+  // Refused in plain words.
+  for (const [change, words] of [[{ button: 9, type: "private" }, /no button 9/], [{ button: 2, type: "park", value: "70" }, /can't be "park".*Private line/], [{ button: 2, type: "blf" }, /needs a value/], [{ button: 2, section: "XX", type: "private" }, /no "XX" section/]]) {
+    const no = await call("plan_change_extension_buttons", { account, changes: [change], reason: "test" }); assert.ok(no.bad); assert.match(no.text, words);
+  }
+  // Two phones: never guessed, even when only one is registered.
+  deskPhones[B] = { vendor: "Yealink", model: "SIP-T58W", device: model, buttons: { buttons: [] } };
+  const which = await call("plan_change_extension_buttons", { account, changes: [line], reason: "test" });
+  assert.ok(which.bad); assert.match(which.text, /2 devices.*Ask the person which one.*registered now.*Yealink SIP-T58W.*not registered/);
+  const other = await call("plan_change_extension_buttons", { account, device: "80:5e:0c:00:00:02", changes: [line], reason: "test" });
+  assert.equal(other.bad, false, other.text); await apply(other); assert.equal(buttonWrites.at(-1).mac, B);
+  // Changed on the PBX in between: nothing is written.
+  const stale = await call("plan_change_extension_buttons", { account, device: A, changes: [{ button: 4, type: "private" }], reason: "test" });
+  deskPhones[A].buttons = { buttons: [setKey(1, "VPK", 2, "2099")] }; const count = buttonWrites.length;
+  assert.match((await apply(stale)).done.text, /changed after the plan/); assert.equal(buttonWrites.length, count);
+  // Keys that can't be read are never overwritten.
+  delete deskPhones[A].buttons; delete deskPhones[A].device;
+  const blind = await call("plan_change_extension_buttons", { account, device: A, changes: [line], reason: "test" });
+  assert.ok(blind.bad); assert.match(blind.text, /could not be read, so nothing is changed/);
+  const all = await call("plan_set_extension_buttons", { account, mac: B, buttons: [], replace_all: true, reason: "test" });
+  assert.match(all.text, /THIS ERASES: VPK 3 \(Private line\)/);
+});
+
+test("a list of rows is really compared after a write", () => {
+  const rows = [{ id: "12", preference: "5" }, { id: "29", preference: "10" }];
+  assert.equal(compareWrite({ dps: rows }, { dps: [{ id: "29", preference: "10", x: "" }, { id: "12", preference: "5" }] }).allApplied, true);
+  assert.equal(compareWrite({ dps: rows }, { dps: [{ id: "29", preference: "10" }, { id: "12", preference: "30" }] }).allApplied, false);
+  assert.equal(compareWrite({ dps: rows }, { dps: [rows[0]] }).allApplied, false);
 });
