@@ -23,7 +23,13 @@ export const VOICE_AGENT_TEMPLATES = [
 
 // OpenAI Realtime voices.
 export const OPENAI_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"];
-export const OPENAI_MODELS = ["gpt-realtime", "gpt-realtime-mini"];
+export const OPENAI_MODELS = ["gpt-realtime-2.1", "gpt-realtime-2.1-mini"];
+// OpenAI turns these off (gpt-realtime and gpt-realtime-mini on January 20, 2027; gpt-realtime-2 on June 1, 2027).
+const RETIRED_MODELS = { "gpt-realtime": "gpt-realtime-2.1", "gpt-realtime-2025-08-28": "gpt-realtime-2.1", "gpt-realtime-mini": "gpt-realtime-2.1-mini", "gpt-realtime-mini-2025-10-06": "gpt-realtime-2.1-mini", "gpt-realtime-mini-2025-12-15": "gpt-realtime-2.1-mini", "gpt-realtime-2": "gpt-realtime-2.1" };
+// The replacement for a model OpenAI is turning off, or "" when the model is fine or not known.
+export const replacementModel = (model) => RETIRED_MODELS[String(model || "")] || "";
+// A call OpenAI does not pick up is dropped after about 15 seconds (seen on a real PBX), so a person has to get it before that.
+export const LONGEST_WAIT = 12;
 
 const SHARED_RULES = "Keep every answer short and natural for a phone call: one or two sentences, no lists, no web links. Never make up prices, availability or policies you were not given; offer to transfer instead. If the caller asks for a person or a department, transfer them. Before ending a call, say a short goodbye.";
 
@@ -68,7 +74,7 @@ export function normalizeAgentConfig(input = {}) {
   const instructions = text(input.instructions, 12_000);
   if (!greeting) throw new Error("Write the greeting the agent says when it answers.");
   if (!instructions) throw new Error("Write the agent's instructions: what the business does and what the agent should handle.");
-  const model = OPENAI_MODELS.includes(input.model) ? input.model : "gpt-realtime";
+  const model = OPENAI_MODELS.includes(input.model) ? input.model : replacementModel(input.model) || OPENAI_MODELS[0];
   const voice = OPENAI_VOICES.includes(input.voice) ? input.voice : "marin";
   const transfers = [];
   for (const item of input.transfers || []) {
@@ -82,7 +88,7 @@ export function normalizeAgentConfig(input = {}) {
   if (transfers.length > 30) throw new Error("Use at most 30 transfer destinations.");
   const fallback = text(input.fallback, 32);
   if (fallback && !/^[\w*#+.@-]{1,32}$/.test(fallback)) throw new Error("The fallback destination should be an extension number.");
-  const fallbackSeconds = Math.max(10, Math.min(Number(input.fallback_seconds ?? input.fallbackSeconds ?? 30) || 30, 600));
+  const fallbackSeconds = Math.max(5, Math.min(Number(input.fallback_seconds ?? input.fallbackSeconds ?? 10) || 10, LONGEST_WAIT));
   const details = [...new Set((input.details || []).map((item) => text(item, 40)).filter(Boolean))].slice(0, 15);
   const webhook = text(input.webhook, 500);
   if (webhook && !/^https:\/\/[^\s"'<>]+$/.test(webhook)) throw new Error("The webhook must be an https:// address.");
@@ -129,10 +135,25 @@ var instructions = ${JSON.stringify(agentInstructions(config))}
 var tools = ${JSON.stringify(tools, null, 2)}
 var details = {}
 var finished = false
+var accepted = false // the call was taken once; OpenAI can send the same message again
+var opened = false   // the AI is connected
+var spoke = false    // the AI finished at least one answer
+var handed = false   // the caller was passed on or the call was ended
 
-// If OpenAI does not pick up the call in time, hand the caller to a person.
+// When the AI cannot take the call, say why in the log and hand the caller to a person.
+function handOver(reason) {
+  if (handed) return
+  console.log('Voice agent problem: ' + reason)
+  if (!agent.fallback) return
+  handed = true
+  clearTimeout(timer)
+  sendDetails('fallback: ' + reason)
+  call.transfer(agent.fallback)
+}
+
+// OpenAI drops a call that is not picked up after about 15 seconds, so this has to be sooner.
 var timer = setTimeout(function() {
-  if (agent.fallback) call.transfer(agent.fallback)
+  handOver('OpenAI did not pick up in ' + agent.fallbackSeconds + ' seconds (webhook, project or key)')
 }, agent.fallbackSeconds * 1000)
 
 function destinationFor(name) {
@@ -158,8 +179,12 @@ function sendDetails(outcome) {
 
 call.http(onhttp)
 function onhttp(args) {
-  var body = JSON.parse(args.body)
+  var body = {}
+  try { body = JSON.parse(args.body) } catch (e) { return }
   if (body.type == 'realtime.call.incoming') {
+    if (accepted || handed) return
+    accepted = true
+    console.log('OpenAI webhook received')
     var callid = body.data.call_id
     system.http({
       method: 'POST',
@@ -176,6 +201,7 @@ function onhttp(args) {
       }),
       callback: function(code, response, headers) {
         console.log('OpenAI accept answered ' + code)
+        if (Number(code) >= 400) return handOver('OpenAI refused the call, ' + code + ' ' + String(response || '').slice(0, 300))
         connected(code, response, headers, callid)
       }
     })
@@ -195,26 +221,47 @@ function connected(code, response, headers, callid) {
   ])
 
   ws.on('open', function() {
+    opened = true
     clearTimeout(timer)
     ws.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', instructions: instructions, tools: tools, tool_choice: 'auto' } }))
     ws.send(JSON.stringify({ type: 'response.create', response: { instructions: 'Greet the caller with: ' + agent.greeting } }))
   })
-  ws.on('close', function() { console.log('Websocket closed'); sendDetails('closed') })
+  ws.on('close', function() { 
+    console.log('Websocket closed')
+    if (!opened) return handOver('the connection to OpenAI could not be opened')
+    sendDetails('closed')
+  })
 
   ws.on('message', function(message) {
-    var evt = JSON.parse(message)
+    var evt = {}
+    try { evt = JSON.parse(message) } catch (e) { return }
+    if (evt.type === 'error') console.log('OpenAI error: ' + JSON.stringify(evt.error || {}).slice(0, 300))
+    if (evt.type === 'response.done' && evt.response) {
+      if (evt.response.status === 'completed') spoke = true
+      // No credit left shows up here: OpenAI connects, then every answer fails.
+      if (evt.response.status === 'failed') {
+        var why = JSON.stringify(evt.response.status_details || {}).slice(0, 300)
+        if (spoke) console.log('OpenAI answer failed: ' + why)
+        else handOver('OpenAI could not answer, ' + why)
+      }
+    }
     if (evt.type !== 'response.output_item.done' || !evt.item || evt.item.type !== 'function_call') return
     var args = {}
     try { args = JSON.parse(evt.item.arguments || '{}') } catch (e) {}
     if (evt.item.name === 'transfer_call') {
       var number = destinationFor(args.destination)
+      if (!number) return reply(ws, evt.item.call_id, { transferred: false, reason: 'There is no such destination. Ask the caller where to transfer them.' })
+      if (handed) return
+      handed = true
       console.log('Transfer to ' + number)
       sendDetails('transferred to ' + number)
-      if (number) call.transfer(number)
+      call.transfer(number)
     } else if (evt.item.name === 'save_caller_details') {
       for (var key in args) details[key] = args[key]
       reply(ws, evt.item.call_id, { saved: true })
     } else if (evt.item.name === 'end_call') {
+      if (handed) return
+      handed = true
       sendDetails('ended')
       setTimeout(function() { call.hangup() }, 4000)
     }

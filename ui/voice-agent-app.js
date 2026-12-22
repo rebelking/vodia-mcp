@@ -7,7 +7,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 const $ = (id) => document.getElementById(id);
 const app = new App({ name: "Vodia Voice Agent Builder", version: "1.0.0" }, {}, { autoResize: true });
 let data = null, pending = null, busy = false, step = "template";
-const v = { template: "ai-voice-agent", companyType: "", company: "", agent: "", name: "", voice: "marin", model: "gpt-realtime", greeting: "", instructions: "", transfers: [], fallback: "", fallbackSeconds: 30, details: [], webhook: "", keyFrom: "saved", exists: false };
+const v = { template: "ai-voice-agent", companyType: "", company: "", agent: "", name: "", voice: "marin", model: "gpt-realtime-2.1", greeting: "", instructions: "", transfers: [], fallback: "", fallbackSeconds: 10, details: [], webhook: "", keyFrom: "saved", exists: false };
 
 const payload = (result) => { const sc = result?.structuredContent; return sc && typeof sc === "object" ? (sc.data && typeof sc.data === "object" ? sc.data : sc) : {}; };
 const textOf = (result) => (result?.content || []).map((item) => item?.text || "").join("\n");
@@ -130,7 +130,7 @@ function draw() {
     transfersBox(),
     head("5", "If something goes wrong"),
     select("Fallback destination", v.fallback, [["", "None"], ...targets().map((acc) => [acc.number, accountLabel(acc)])], (value) => { v.fallback = value; check(); }),
-    select("Hand over if the AI hasn't answered after", v.fallbackSeconds, [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"]], (value) => { v.fallbackSeconds = Number(value); }),
+    select("Hand over if the AI hasn't answered after", v.fallbackSeconds, [[5, "5 seconds"], [8, "8 seconds"], [10, "10 seconds"], [12, "12 seconds"]], (value) => { v.fallbackSeconds = Number(value); }),
     head("6", "Details to collect", "Comma separated. The agent saves them during the call; add a webhook to receive them."),
     (() => { const box = el("input", { value: v.details.join(", "), disabled: busy, placeholder: "name, phone number, reason for calling" }); box.addEventListener("input", () => { v.details = box.value.split(",").map((s) => s.trim()).filter(Boolean); }); return el("div", { className: "f full" }, el("label", {}, "Details"), box); })(),
     input("webhook", "Webhook for collected details (optional)", { full: true, placeholder: "https://\u2026" }),
@@ -208,8 +208,8 @@ app.ontoolresult = (result) => {
   const p = d.prefill || {}, e = d.editing?.settings || {};
   Object.assign(v, {
     agent: d.editing?.agent || p.agent || d.suggestedNumber, name: p.name || e.name || "", company: p.company || e.company || "", companyType: p.company_type || e.companyType || "",
-    greeting: p.greeting || e.greeting || "", instructions: p.instructions || e.instructions || "", voice: p.voice || e.voice || "marin", model: e.model || "gpt-realtime",
-    transfers: (p.transfers || e.transfers || []).map((row) => ({ ...row })), fallback: p.fallback || e.fallback || "", fallbackSeconds: e.fallbackSeconds || 30,
+    greeting: p.greeting || e.greeting || "", instructions: p.instructions || e.instructions || "", voice: p.voice || e.voice || "marin", model: e.model || "gpt-realtime-2.1",
+    transfers: (p.transfers || e.transfers || []).map((row) => ({ ...row })), fallback: p.fallback || e.fallback || "", fallbackSeconds: Math.min(e.fallbackSeconds || 10, 12),
     details: p.details || e.details || [], webhook: e.webhook || "", keyFrom: d.keys?.openai?.saved ? "saved" : (d.keyFromAgents[0] || "saved"),
   });
   step = d.editing || p.greeting || p.company_type ? "build" : "template";

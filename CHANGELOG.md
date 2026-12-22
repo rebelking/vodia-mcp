@@ -1,3 +1,10 @@
+## December 22, 2026 — Voice agents: new OpenAI models and a fallback that works (test branch setup-updates)
+
+- New agents use **gpt-realtime-2.1** (or 2.1-mini). OpenAI turns off gpt-realtime and gpt-realtime-mini on January 20, 2027. Editing an old agent in the builder moves it over, and get_voice_agent warns about agents still on an old model.
+- The fallback now comes after 10 seconds, 12 at most. It was 30, but OpenAI drops a call nobody picks up after about 15, so callers were cut off instead of reaching a person.
+- The caller also goes straight to the fallback when OpenAI refuses the call, the connection can't be opened, or the first answer fails (for example no credit left). The reason is written to the PBX log.
+- OpenAI sending the same call message twice no longer answers it twice.
+
 ## December 22, 2026 — Open the file a phone was sent (test branch setup-updates)
 
 - New read-only tool **get_phone_config_file**: opens the settings file the PBX sent to a phone, like the eye icon in Device Management. Ask "is the label for button 3 in the file 2039 got?". It can show only the lines around a word and says plainly when something is not in the file.

@@ -14,7 +14,7 @@ import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "
 import { CONNECTOR_VERSION } from "./version.js";
 import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose, droppedTogether } from "./diagnose-v1.js";
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
-import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
+import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
@@ -1859,6 +1859,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const data = redactSensitive({ agent: account, accountSettings: settings, hasScript: Boolean(content), scriptHasKey: Boolean(keyInScript(content)), madeByBuilder: read.madeByBuilder, ai: read.settings });
       const route = content && (read.madeByBuilder || read.settings.provider === "openai") ? await openAiRoute(domain, agent, read.settings.dial) : null;
       if (route) data.openaiRoute = route;
+      const newer = replacementModel(read.settings.model);
+      if (newer) data.warnings = [`OpenAI is turning off ${read.settings.model}. Move this agent to ${newer}: plan_voice_agent for an agent made with the builder, or change the model in its script.`];
+      if (Number(read.settings.fallbackSeconds) > 14) data.warnings = [...(data.warnings || []), `The fallback waits ${read.settings.fallbackSeconds} seconds, but OpenAI drops a call that is not picked up after about 15 seconds, so the caller may never reach it. Use 12 or less.`];
       return success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`);
     } catch (error) { return failure(error, "read"); }
   });
@@ -1871,7 +1874,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       greeting: z.string().min(1).max(600), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
       model: z.string().max(40).optional(), voice: z.string().max(20).optional(),
       transfers: z.array(z.object({ name: z.string().max(60), number: z.string().max(32) })).max(30).default([]),
-      fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(10).max(600).default(30),
+      fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(5).max(600).default(10).describe("Seconds to wait for OpenAI before the caller goes to the fallback. At most 12 is used: OpenAI drops a call that is not picked up after about 15 seconds"),
       details: z.array(z.string().max(40)).max(15).default([]), webhook: z.string().max(500).optional(), end_call: z.boolean().default(true), dial: z.string().max(40).optional(),
       key_from: z.string().max(32).default("saved").describe("'saved' for the key on the setup page, or another voice agent's number to reuse its key"),
       reason: z.string().min(3).max(500),

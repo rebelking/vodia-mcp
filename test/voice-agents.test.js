@@ -204,3 +204,46 @@ test("the builder, the plan and the check all say when an agent can't reach Open
   assert.equal((await call("check_voice_agent_route", { ...D, agent: "800" })).data.openaiRoute.status, "ok");
   assert.equal(dialplan.dps.find((row) => row.id === "29").preference, "10");
 });
+
+// Runs a built script against a pretend PBX and OpenAI, and gives back what it did.
+function runScript(input = {}) {
+  const seen = { log: [], transfers: [], hangups: 0, dialled: [], requests: [], sent: [], timers: [], sockets: [] };
+  const { script } = buildAgentScript({ greeting: "Hello", instructions: "Help", fallback: "100", transfers: [{ name: "Front desk", number: "140" }], ...input });
+  let hook; const later = (fn, ms) => { const timer = { fn, ms, on: true }; seen.timers.push(timer); return timer; };
+  const call = { callid: "1", http: (fn) => { hook = fn; }, dial: (name) => seen.dialled.push(name), transfer: (to) => seen.transfers.push(to), hangup: () => { seen.hangups += 1; } };
+  class Websocket { constructor(url) { this.url = url; this.on_ = {}; seen.sockets.push(this); } header() {} on(name, fn) { this.on_[name] = fn; } send(text) { seen.sent.push(JSON.parse(text)); } connect() {} }
+  new Function("call", "system", "Websocket", "setTimeout", "clearTimeout", "console", script)(call, { http: (request) => seen.requests.push(request) }, Websocket, later, (timer) => { if (timer) timer.on = false; }, { log: (text) => seen.log.push(String(text)) });
+  const event = (body) => hook({ body: JSON.stringify(body) });
+  return { seen, ring: () => event({ type: "realtime.call.incoming", data: { call_id: "rtc_1" } }), say: (evt) => seen.sockets[0].on_.message(JSON.stringify(evt)), fire: () => seen.timers.filter((timer) => timer.on).forEach((timer) => { timer.on = false; timer.fn(); }) };
+}
+
+test("a caller always reaches a person when OpenAI can't take the call", () => {
+  const silent = runScript({ fallback_seconds: 30 });                       // no webhook at all
+  assert.ok(silent.seen.timers[0].ms <= 12_000); silent.fire(); assert.deepEqual(silent.seen.transfers, ["100"]);
+  silent.ring(); assert.equal(silent.seen.requests.length, 0);              // too late: the caller is already with a person
+
+  const refused = runScript(); refused.ring(); refused.seen.requests[0].callback(401, '{"error":"bad key"}');
+  assert.deepEqual(refused.seen.transfers, ["100"]); assert.equal(refused.seen.sockets.length, 0); assert.match(refused.seen.log.join(), /refused the call, 401/);
+  refused.fire(); assert.equal(refused.seen.transfers.length, 1);
+
+  const closed = runScript(); closed.ring(); closed.seen.requests[0].callback(200, ""); closed.seen.sockets[0].on_.close();
+  assert.deepEqual(closed.seen.transfers, ["100"]);
+
+  const broke = runScript(); broke.ring(); broke.seen.requests[0].callback(200, ""); broke.seen.sockets[0].on_.open();
+  broke.say({ type: "response.done", response: { status: "failed", status_details: { error: { code: "insufficient_quota" } } } });
+  assert.deepEqual(broke.seen.transfers, ["100"]); assert.match(broke.seen.log.join(), /insufficient_quota/);
+});
+
+test("a working call is taken once, answered, and transferred once", () => {
+  const ok = runScript(); ok.ring(); ok.ring();
+  assert.equal(ok.seen.requests.length, 1); assert.equal(JSON.parse(ok.seen.requests[0].body).model, "gpt-realtime-2.1");
+  ok.seen.requests[0].callback(200, ""); ok.seen.sockets[0].on_.open(); ok.fire(); assert.deepEqual(ok.seen.transfers, []);
+  ok.say({ type: "response.done", response: { status: "completed" } }); ok.say({ type: "response.done", response: { status: "failed" } }); assert.deepEqual(ok.seen.transfers, []);
+  const move = { type: "response.output_item.done", item: { type: "function_call", name: "transfer_call", call_id: "c", arguments: '{"destination":"Front desk"}' } };
+  ok.say(move); ok.say(move); ok.seen.sockets[0].on_.close(); assert.deepEqual(ok.seen.transfers, ["140"]);
+});
+
+test("models OpenAI is turning off are replaced", () => {
+  const made = (model) => normalizeAgentConfig({ greeting: "Hi", instructions: "Help", model }).model;
+  assert.equal(made("gpt-realtime"), "gpt-realtime-2.1"); assert.equal(made("gpt-realtime-mini"), "gpt-realtime-2.1-mini"); assert.equal(made(), "gpt-realtime-2.1"); assert.equal(made("gpt-realtime-2.1-mini"), "gpt-realtime-2.1-mini");
+});
