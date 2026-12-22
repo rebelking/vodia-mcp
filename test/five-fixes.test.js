@@ -27,7 +27,7 @@ const pbx = createServer((req, res) => {
     if (path === "/rest/system/config") return json(config);
     if (path === "/rest/system/domains") return json(domains);
     if (path === "/rest/system/status") return json({ version: "70.10 (Debian64)" });
-    if (path === "/rest/system/certs") return json({ 1: { id: 1, type: "domain", subject: "*.example.com", cert: certs["leaf.pem"] + certs["int.pem"], key: certs["leaf.key"] }, 2: { id: 2, type: "domain", subject: "gone.example.org", cert: certs["leaf.pem"], key: certs["other.key"] } });
+    if (path === "/rest/system/certs") return json({ 1: { id: 1, type: "domain", subject: "*.example.com", public: certs["leaf.pem"] + certs["int.pem"], private: certs["leaf.key"] }, 2: { id: 2, type: "domain", subject: "gone.example.org", public: certs["leaf.pem"], private: certs["other.key"] } });
     const list = /^\/rest\/domain\/([^/]+)\/users$/.exec(path);
     if (list) { if (usersFail) { res.statusCode = 500; return res.end("no"); } return json((users[list[1]] || []).map((name) => ({ name, usertype: "extensions" }))); }
     const one = /^\/rest\/domain\/([^/]+)\/user_settings\/([^/]+)$/.exec(path);
@@ -69,6 +69,9 @@ test("the certificate check runs, compares the keys, and no key or PEM comes bac
   assert.equal(seen.bad, false, seen.text);
   assert.deepEqual(seen.data.checks.map((c) => c.host).sort(), ["one.example.com", "two.example.com"]);
   assert.match(seen.text, /2 names checked/);
+  assert.doesNotMatch(seen.text, /no certificate on the PBX/);
+  assert.ok(seen.data.checks.every((c) => c.cert?.commonName === "*.example.com" && c.cert.keyMatchesCert === true));
+  assert.equal(seen.data.certificateList.withCertificateText, 2);
   assert.doesNotMatch(seen.all, /BEGIN|PRIVATE KEY/);
   assert.doesNotMatch(auditLog(), /BEGIN|PRIVATE KEY/);
 });

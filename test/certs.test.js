@@ -77,3 +77,44 @@ test("a certificate to import is checked first: missing intermediate, password o
   assert.doesNotMatch(JSON.stringify(good), /PRIVATE|BEGIN/);
   assert.match(checkUpload({ certificate: "MII" + "A".repeat(400) }).problems.join(), /PEM text/);
 });
+
+import { applyLive, listShape, certTextOf } from "../certs-v1.js";
+const tenant = tenantsOf([{ name: "pbx.example.com" }]);
+const liveOk = { reached: true, status: "ok", problems: [], warnings: [] };
+
+test("the certificate is found whatever the field is called, also inside a wrapper or as bare base64", () => {
+  const pem = f("leaf.pem") + f("int.pem"), bare = f("leaf.pem").replace(/-----[^-]+-----|\s/g, "");
+  for (const row of [{ public: pem, private: f("leaf.key") }, { cert: pem, key: f("leaf.key") }, { data: { chain: pem, pk: f("leaf.key") } }]) {
+    for (const list of [[{ id: 1, type: "domain", subject: "x", ...row }], { 1: { id: 1, type: "domain", subject: "x", ...row } }, { certs: [{ id: 1, type: "domain", subject: "x", ...row }] }]) {
+      const [cert] = serverCerts(list, opts);
+      assert.equal(cert.leaf.commonName, "*.example.com"); assert.equal(cert.keyMatchesCert, true);
+      assert.equal(checkTenants(tenant, [cert])[0].status, "warn"); // expires in 20 days
+    }
+  }
+  assert.ok(certTextOf({ public: bare }));
+  assert.equal(certTextOf({ private: f("leaf.key"), other: f("leaf.key").replace(/-----[^-]+-----|\s/g, "") }), "");
+});
+
+test("a list without certificate text never says there is no certificate", () => {
+  const list = { 1: { id: 1, type: "domain", subject: "pbx.example.com" }, 2: { id: 2, type: "domain", subject: "gone.example.org" }, 3: { id: 3, type: "client", subject: "Some Root" } };
+  const certs = serverCerts(list, opts), check = () => checkTenants(tenant, certs)[0];
+  assert.equal(applyLive(check(), liveOk).status, "ok"); assert.deepEqual(check().problems, []);
+  const offline = applyLive(check(), { reached: false, status: "fail", problems: ["pbx.example.com has no DNS record"] });
+  assert.equal(offline.status, "warn"); assert.deepEqual(offline.problems, []); assert.match(offline.warnings.join(), /no DNS record.*could not check/);
+  assert.equal(applyLive(check()).status, "warn");
+  assert.equal(applyLive(check(), { reached: true, status: "fail", problems: ["expired"], warnings: [] }).status, "fail");
+  assert.deepEqual(leftovers(tenant, certs).map((c) => c.subject), ["gone.example.org"]);
+  for (const unknown of [{}, [], { 1: "a", 2: "b" }]) { const c = applyLive(checkTenants(tenant, serverCerts(unknown, opts))[0], liveOk); assert.equal(c.status, "ok"); assert.deepEqual(c.problems, []); }
+});
+
+test("a name that is really missing from a readable list still fails, unless a good certificate is served", () => {
+  const certs = serverCerts([{ id: 1, type: "domain", subject: "x", public: f("leaf.pem") + f("int.pem") }], opts), other = tenantsOf([{ name: "pbx.other.net" }]);
+  assert.equal(applyLive(checkTenants(other, certs)[0], { reached: false, status: "fail", problems: ["no DNS record"] }).status, "fail");
+  const served = applyLive(checkTenants(other, certs)[0], liveOk);
+  assert.equal(served.status, "warn"); assert.deepEqual(served.problems, []);
+});
+
+test("the shape of the list holds field names and counts, never a value", () => {
+  const shape = listShape([{ id: 7, type: "domain", subject: "secret.example.com", public: f("leaf.pem"), private: f("leaf.key") }]);
+  assert.deepEqual(shape, { rows: 1, withCertificateText: 1, fields: { id: 1, type: 1, subject: 1, public: 1, private: 1 }, types: { domain: 1 } });
+});

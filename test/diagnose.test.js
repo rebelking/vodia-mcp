@@ -79,7 +79,7 @@ test("a daytime drop does not hide the nightly pattern, and the nightly reboot i
   assert.equal(reboot.weight, 0); assert.match(reboot.headline, /12:01 AM tenant time \(05:01 UTC\)/); assert.match(reboot.proof, /2 of 2 other phones/);
   assert.equal(on.nightlyReboot, true);
   const real = on.findings.find((f) => /dropped 1 other time /.test(f.headline));
-  assert.ok(real, "the daytime drop is still reported"); assert.equal(real.weight, 3); assert.match(real.headline, /2\.4 h/); assert.doesNotMatch(real.proof, /05:01/);
+  assert.ok(real, "the daytime drop is still reported"); assert.equal(real.weight, 2); assert.match(real.headline, /2\.4 h/); assert.doesNotMatch(real.proof, /05:01/);
 });
 
 test("only nightly reboot drops: no fault found; with the setting off or unknown the PBX is not named", () => {
@@ -171,4 +171,16 @@ test("the diagnosis tool reads reboot_phones and the other phones before it blam
   assert.equal(seen.data.nightlyReboot, true); assert.match(seen.text, /No fault found/);
   assert.deepEqual(seen.data.history.nightly.otherPhones, { checked: 1, together: 1 });
   assert.doesNotMatch(JSON.stringify(seen.data) + seen.text, /do-not-show/);
+});
+
+test("one unexplained drop is low confidence; a second one, or a changed address, is not", () => {
+  const regs = readRegistrations([{ user: "2022", contact: "<sip:2022@192.168.1.22:34451;transport=Tcp>", adr: "tcp:96.1.2.3:34451", ua: "snom" }], "2022");
+  const ask = (rows) => diagnose({ symptom: "registration_drops", extension: "2022", registrations: regs, history: readRegistrationHistory(rows, 1797990000), rebootPhones: true, others: { checked: 1, together: 1 } });
+  const one = ask(nightsPlusDay());
+  assert.equal(one.confidence, "low"); assert.match(one.headline, /One unexplained drop/); assert.doesNotMatch(one.headline, /not the Vodia PBX/);
+  assert.match(one.findings[0].fix, /unplugged/);
+  const again = (adr) => [...nightsPlusDay(), { time: 1797900000, registered: false, adr: "tcp:96.1.2.3:34093" }, { time: 1797903000, registered: true, adr }];
+  const two = ask(again("tcp:96.1.2.3:34093"));
+  assert.equal(two.confidence, "high"); assert.match(two.headline, /customer network/);
+  assert.notEqual(ask(again("tcp:96.9.9.9:34093")).confidence, "low");
 });

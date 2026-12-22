@@ -136,6 +136,7 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
   const findings = [];
   const add = (where, weight, headline, proof, source, fix) => findings.push({ where, weight, headline, proof, source, fix });
   const regs = registrations;
+  let oneDrop = false;
   let expected = false;
 
   // Registration
@@ -170,10 +171,13 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
       }
     }
     if (lost.length) {
+      // One drop with the same address says nothing about where it went wrong: an unplugged phone looks the same.
+      oneDrop = lost.length === 1 && history.publicIps.length <= 1;
       const longest = lost.reduce((most, d) => Math.max(most, d.seconds), 0);
-      add(history.publicIps.length > 1 ? "internet" : "customer network", symptom === "registration_drops" ? 3 : 1, `Registration dropped ${lost.length}${nightly ? " other" : ""} time${lost.length === 1 ? "" : "s"} in ${history.days} days, the longest for ${minutes(longest)}.`,
+      add(history.publicIps.length > 1 ? "internet" : "customer network", symptom !== "registration_drops" ? 1 : oneDrop ? 2 : 3, `Registration dropped ${lost.length}${nightly ? " other" : ""} time${lost.length === 1 ? "" : "s"} in ${history.days} days, the longest for ${minutes(longest)}.`,
         lost.slice(-4).map((d) => `${when(d.at)}: gone ${d.back ? `for ${minutes(d.seconds)}` : "and not back yet"}`).join("; "), "Registration history",
-        history.publicIps.length > 1 ? "The customer's public IP changed between registrations; their internet connection or router restarted." : "The phone stopped refreshing its registration while its address stayed the same: power, the local network or the router's NAT table.");
+        history.publicIps.length > 1 ? "The customer's public IP changed between registrations; their internet connection or router restarted." : oneDrop ? "One drop is not a pattern: the phone may have been unplugged, restarted or moved. Ask what happened at that time, and look again if it comes back."
+          : "The phone stopped refreshing its registration while its address stayed the same: power, the local network or the router's NAT table.");
     }
     if (history.publicIps.length > 1) add("internet", 1, `The customer's public IP changed ${history.publicIps.length - 1} time${history.publicIps.length === 2 ? "" : "s"}.`, history.publicIps.join(" \u2192 "), "Registration history", "A changing public IP drops every phone at once. A static IP or a stable connection fixes it.");
   }
@@ -220,9 +224,12 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
   // Only the planned nightly reboot, plus general notes such as "behind NAT": there is no fault to place.
   const noFault = expected && !findings.some((f) => f.weight > 1);
   const verdict = top === 0 || noFault ? "unknown" : where;
-  const confidence = verdict === "unknown" ? "none" : top >= 4 && top >= second * 2 ? "high" : top >= 2 && top > second ? "medium" : "low";
+  // Nothing but one drop, plus general notes such as "behind NAT".
+  const thin = oneDrop && symptom === "registration_drops" && findings.filter((f) => f.weight > 1).length === 1;
+  const confidence = verdict === "unknown" ? "none" : thin ? "low" : top >= 4 && top >= second * 2 ? "high" : top >= 2 && top > second ? "medium" : "low";
   const name = SEGMENTS.find((s) => s.id === verdict)?.name || (noFault ? "No fault found" : "Not clear yet");
   const headline = noFault ? "No fault found: the only drops are at the time of the PBX's nightly phone reboot." : verdict === "unknown" ? "Not enough evidence yet to say where the problem is."
+    : thin ? "One unexplained drop: it could be the phone or the customer network, and it is too little to say which."
     : `Most likely the ${name.toLowerCase()}${verdict === "pbx" ? "" : ", not the Vodia PBX"}.`;
   const needMore = [];
   if (!calls.some((c) => c.pcap) && ["one_way_audio", "dropped_calls"].includes(symptom)) needMore.push("Turn on packet capture for this extension, make a test call that shows the problem, and run the check again. The capture proves where the audio goes.");

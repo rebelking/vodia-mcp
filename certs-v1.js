@@ -1,6 +1,7 @@
 // Certificate check for the Vodia PBX: is each tenant's certificate set up and imported correctly?
 //
-// The PBX's /rest/system/certs list only gives id, subject, type and the PEM. Everything else is worked out
+// The PBX's /rest/system/certs list gives id, subject and type, and the PEM when the version includes it (the
+// API's own example calls that field "public"). It is found by its content, not its name. Everything else is worked out
 // here from the PEM itself (node:crypto X509Certificate), and, when asked, from a live TLS handshake to each
 // tenant name, which shows what phones and browsers actually get.
 //
@@ -115,8 +116,41 @@ export function keyMatches(leaf, privatePem) {
   } catch { return null; }
 }
 
+// The certificate text of one row, whatever the field is called: PEM, or the same data in base64 without the BEGIN line.
+const textsOf = (value, depth = 0) => typeof value === "string" ? [value] : value && typeof value === "object" && depth < 3 ? Object.values(value).flatMap((v) => textsOf(v, depth + 1)) : [];
+export function certTextOf(row) {
+  const texts = textsOf(row).map((t) => t.replace(/\\r/g, "").replace(/\\n/g, "\n"));
+  const blocks = [...new Set(texts.flatMap(pemBlocks))];
+  if (blocks.length) return blocks.join("\n");
+  for (const t of texts) {
+    const flat = t.replace(/\s+/g, "");
+    if (flat.length < 200 || !/^MII[A-Za-z0-9+/]+=*$/.test(flat)) continue;
+    const pem = `-----BEGIN CERTIFICATE-----\n${flat.match(/.{1,64}/g).join("\n")}\n-----END CERTIFICATE-----`;
+    if (parsePem(pem).length) return pem; // a bare private key does not parse as a certificate
+  }
+  return "";
+}
+// The rows of the list: an array, a numbered object, or either of those inside a wrapper such as { certs: [...] }.
+export function certRows(list) {
+  const isRow = (v) => v && typeof v === "object" && !Array.isArray(v) && ("subject" in v || "type" in v || Boolean(certTextOf(v)));
+  const values = Array.isArray(list) ? list : Object.values(list || {});
+  const rows = values.filter(isRow);
+  if (rows.length) return rows;
+  for (const v of values) if (v && typeof v === "object") { const inner = Object.values(v).filter(isRow); if (inner.length) return inner; }
+  return [];
+}
+// What the list looks like, to find out why it could not be read: counts and field names only, never a value.
+export function listShape(list) {
+  const rows = certRows(list), fields = {};
+  for (const row of rows) for (const k of Object.keys(row)) if (/^[A-Za-z_][\w-]{0,30}$/.test(k)) fields[k] = (fields[k] || 0) + 1;
+  const types = {};
+  for (const row of rows) { const t = /^[a-z]{1,12}$/i.test(String(row.type || "")) ? String(row.type).toLowerCase() : "other"; types[t] = (types[t] || 0) + 1; }
+  return { rows: rows.length, withCertificateText: rows.filter((r) => certTextOf(r)).length, fields, types };
+}
+const hostOf = (subject) => { const s = (cnOf(subject) || String(subject || "")).trim().toLowerCase(); return /^(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) ? s : ""; };
+
 const PRIVATE_FIELDS = ["key", "private_key", "privatekey", "pk", "private"];
-const privateOf = (entry) => { for (const f of PRIVATE_FIELDS) if (typeof entry?.[f] === "string" && entry[f].includes("PRIVATE KEY")) return entry[f]; const c = String(entry?.cert || ""); return /PRIVATE KEY-----/.test(c) ? c : null; };
+const privateOf = (entry) => { for (const f of PRIVATE_FIELDS) if (typeof entry?.[f] === "string" && entry[f].includes("PRIVATE KEY")) return entry[f]; return textsOf(entry).find((t) => /PRIVATE KEY-----/.test(t)) || null; };
 
 // Tenants with their names (name + aliases) from /rest/system/domains.
 export function tenantsOf(domains) {
@@ -126,10 +160,12 @@ export function tenantsOf(domains) {
 
 // The PBX's certificates that are not CAs it trusts (server, domain and default certificates), described.
 export function serverCerts(list, options) {
-  const rows = Array.isArray(list) ? list : Object.values(list || {});
-  return rows.filter((row) => row && !/^(client|ca|root|trusted)$/i.test(String(row.type || "")) && pemBlocks(row.cert).length)
+  return certRows(list).filter((row) => !/^(client|ca|root|trusted)$/i.test(String(row.type || "")))
     .map((row) => {
-      const d = describeBundle(row.cert, options);
+      const text = certTextOf(row);
+      // Listed, but without its text: only the name is known.
+      if (!text) return { id: row.id ?? null, type: String(row.type || ""), subject: String(row.subject || ""), listedFor: hostOf(row.subject), problems: [], warnings: [] };
+      const d = describeBundle(text, options);
       if (d._leaf) {
         const match = keyMatches(d._leaf, privateOf(row));
         if (match === false) { d.problems.push("the private key on the PBX does not belong to this certificate; import the matching key"); d.ok = false; }
@@ -150,6 +186,23 @@ export function pickFor(host, certs) {
     || byType("default")[0] || null;
 }
 
+const NO_CERT = "no certificate on the PBX for this name";
+// What is really served settles it. A good live certificate overrules a list that does not show it, and a name that
+// could be checked neither way is "could not check", never "no certificate".
+export function applyLive(check, web) {
+  const c = check;
+  if (web?.reached && web.status === "fail") { c.status = "fail"; c.problems.push(...web.problems.map((p) => `live: ${p}`)); }
+  else if (web?.reached) {
+    if (c.problems.length === 1 && c.problems[0] === NO_CERT) { c.problems = []; c.warnings.push("the PBX's certificate list has none for this name, yet a valid one is served on port 443; a proxy or load balancer in front may be answering"); c.status = "warn"; }
+    if (web.status === "warn") { c.warnings.push(...web.warnings.map((w) => `live: ${w}`)); if (c.status === "ok") c.status = "warn"; }
+  } else {
+    if (web) c.warnings.push(`live: ${web.problems[0]}`);
+    if (c.unverified) c.warnings.push(`could not check: ${c.unverified}`);
+    if (c.status === "ok" && (web || c.unverified)) c.status = "warn";
+  }
+  return c;
+}
+
 // One check per tenant name. Returns { host, tenant, status, cert, problems, warnings }.
 export function checkTenants(tenants, certs, { only } = {}) {
   const out = [];
@@ -158,7 +211,17 @@ export function checkTenants(tenants, certs, { only } = {}) {
     for (const host of tenant.names) {
       const cert = pickFor(host, certs);
       const problems = [], warnings = [];
-      if (!cert) problems.push("no certificate on the PBX for this name");
+      // A row for this name without its text beats a default certificate, but not one that covers the name.
+      const listed = certs.find((c) => c.listedFor && covers(c.listedFor, host));
+      if (listed && !cert?.leaf.names.some((n) => covers(n, host))) {
+        out.push({ host, tenant: tenant.name, status: "ok", problems, warnings, cert: { id: listed.id, type: listed.type, listedFor: listed.listedFor }, unverified: "the PBX lists a certificate for this name but not its contents, so its dates, chain and key can only be checked live" });
+        continue;
+      }
+      if (!cert && (!certs.length || certs.some((c) => !c.leaf))) {
+        out.push({ host, tenant: tenant.name, status: "ok", problems, warnings, cert: null, unverified: "no certificate for this name could be found in the PBX's list, but the list could not be read in full" });
+        continue;
+      }
+      if (!cert) problems.push(NO_CERT);
       else {
         if (!cert.leaf.names.some((n) => covers(n, host))) problems.push(`the certificate the PBX would use does not cover this name: ${whyNotCovered(cert.leaf.names, host)}`);
         problems.push(...cert.problems); warnings.push(...cert.warnings);
@@ -174,8 +237,10 @@ const stripLeaf = ({ commonName, names, wildcard, issuer, validTo, daysLeft, key
 
 // Certificates of type "domain" for names no tenant has any more.
 export function leftovers(tenants, certs) {
-  const all = new Set(tenants.flatMap((t) => t.names));
-  return certs.filter((c) => c.type.toLowerCase() === "domain" && c.leaf && !c.leaf.names.some((n) => [...all].some((h) => covers(n, h)))).map((c) => ({ id: c.id, subject: c.subject, names: c.leaf.names.slice(0, 5), validTo: c.leaf.validTo }));
+  const all = [...new Set(tenants.flatMap((t) => t.names))];
+  const names = (c) => c.leaf ? c.leaf.names : c.listedFor ? [c.listedFor] : [];
+  return certs.filter((c) => c.type.toLowerCase() === "domain" && names(c).length && !names(c).some((n) => all.some((h) => covers(n, h))))
+    .map((c) => ({ id: c.id, subject: c.subject, names: names(c).slice(0, 5), validTo: c.leaf?.validTo || null }));
 }
 
 // What a client really gets: a TLS handshake with the name as SNI. Only for tenant names from the PBX's own list.

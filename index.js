@@ -67,7 +67,7 @@ import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v
 import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
-import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, WARN_DAYS } from "./certs-v1.js";
+import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
 import { rateCall, summarize as summarizeQuality, LIMITS as QUALITY_LIMITS } from "./quality-v1.js";
@@ -6406,12 +6406,10 @@ server.registerTool(
         for (const c of checks) {
           c.live = results.filter((r) => r.host === c.host).map(({ host, ...r }) => r);
           const web = c.live.find((r) => r.port === 443);
-          // What is really served wins over what the list says.
-          if (web?.reached && web.status === "fail") { c.status = "fail"; c.problems.push(...web.problems.map((p) => `live: ${p}`)); }
-          else if (web?.reached && web.status === "warn" && c.status === "ok") c.status = "warn";
-          if (web && !web.reached) c.warnings.push(`live: ${web.problems[0]}`), c.status = c.status === "ok" ? "warn" : c.status;
+          applyLive(c, web);
         }
-      }
+      } else for (const c of checks) applyLive(c);
+      const shape = listShape(certList);
       const acme = {
         directory: config?.acme_url || null,
         on: Boolean(config?.acme_url),
@@ -6420,6 +6418,8 @@ server.registerTool(
         logging: config?.log_event_acme ?? null,
       };
       const notes = [];
+      if (!shape.rows) notes.push("The PBX's certificate list came back empty or in a form this version does not know, so the results come from the live check only.");
+      else if (!shape.withCertificateText) notes.push("The PBX lists its certificates by name without their contents, so dates and chains come from the live check, and private keys could not be compared.");
       if (!acme.on) notes.push("Let's Encrypt (ACME) is off, so certificates are not issued or renewed by the PBX.");
       if (acme.on && !acme.dnsProvider) notes.push("No DNS provider is set for ACME, so renewal uses HTTP on port 80, which must be reachable from the internet.");
       if (acme.on && (acme.logging === 0 || acme.logging === "0")) notes.push("ACME logging is off, so a failed renewal leaves nothing in the log.");
@@ -6428,7 +6428,7 @@ server.registerTool(
       const count = (s) => checks.filter((c) => c.status === s).length;
       const summary = `${checks.length} name${checks.length === 1 ? "" : "s"} checked on PBX ${status?.version || "?"}: ${count("ok")} ok, ${count("warn")} warning, ${count("fail")} failing.${extra.length ? ` ${extra.length} certificate${extra.length === 1 ? " is" : "s are"} left over from tenants that no longer exist.` : ""}`;
       const bad = checks.filter((c) => c.status !== "ok").slice(0, 12).map((c) => `${c.host}: ${[...c.problems, ...c.warnings].slice(0, 3).join("; ")}`);
-      return success({ summary, pbxVersion: status?.version || null, acme, notes, checks, leftovers: extra }, {}, `${summary}${notes.length ? ` ${notes.join(" ")}` : ""}${bad.length ? ` Needs attention: ${bad.join(" | ")}` : " Every name has a good certificate."}`);
+      return success({ summary, pbxVersion: status?.version || null, acme, notes, checks, leftovers: extra, certificateList: shape }, {}, `${summary}${notes.length ? ` ${notes.join(" ")}` : ""}${bad.length ? ` Needs attention: ${bad.join(" | ")}` : " Every name has a good certificate."}`);
     } catch (error) { return failure(error); }
   }
 );
