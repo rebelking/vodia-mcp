@@ -80,6 +80,34 @@ function keyBox() {
     el("div", { className: "hint" }, "The key is never shown here or in the chat. It goes into the script only when the approved change is sent to the PBX. Save or change keys in Vodia MCP setup, AI voice agents."));
 }
 
+// Whether calls can get from the PBX to OpenAI, with a button for each thing that is in the way.
+function routeBox() {
+  const route = data.openaiRoute;
+  if (!route) return null;
+  if (route.status !== "problem") return el("div", { className: "full hint" }, route.status === "ok" ? `\u2713 ${route.summary}` : route.summary);
+  return el("div", { className: "full" }, el("div", { className: "status bad" }, "This agent can't reach OpenAI yet."),
+    route.problems.map((row) => {
+      const button = el("button", { type: "button", className: "small", disabled: busy || Boolean(pending) }, row.fixLabel);
+      button.addEventListener("click", () => fixRoute(row));
+      return el("div", {}, el("div", { className: "hint" }, row.text), row.ask ? el("div", { className: "hint" }, `${row.ask} Ask in the chat to add it.`) : button);
+    }));
+}
+async function fixRoute(row) {
+  busy = true; draw();
+  try {
+    const made = await app.callServerTool({ name: row.fix.tool, arguments: row.fix.arguments });
+    if (made.isError) { say("bad", textOf(made) || "The fix could not be planned."); return; }
+    pending = planOf(made, "route", data.apply.applyTool);
+    if (!pending.changeId || !pending.confirmation) { say("bad", "The plan came back without an id. Nothing was changed."); pending = null; return; }
+    say("wait", `${row.fixLabel}\u2026`);
+  } catch (error) { say("bad", String(error?.message || error)); pending = null; } finally { busy = false; draw(); }
+  if (pending) await finish();
+}
+async function checkRoute() {
+  const args = { domain: data.domain, ...(v.exists ? { agent: v.agent.trim() } : {}) };
+  try { const again = payload(await app.callServerTool({ name: "check_voice_agent_route", arguments: args })).openaiRoute; if (again) data.openaiRoute = again; } catch {}
+}
+
 function draw() {
   if (!data) return;
   $("back").hidden = step !== "build" || Boolean(data.editing);
@@ -106,7 +134,7 @@ function draw() {
     head("6", "Details to collect", "Comma separated. The agent saves them during the call; add a webhook to receive them."),
     (() => { const box = el("input", { value: v.details.join(", "), disabled: busy, placeholder: "name, phone number, reason for calling" }); box.addEventListener("input", () => { v.details = box.value.split(",").map((s) => s.trim()).filter(Boolean); }); return el("div", { className: "f full" }, el("label", {}, "Details"), box); })(),
     input("webhook", "Webhook for collected details (optional)", { full: true, placeholder: "https://\u2026" }),
-    head("7", "AI provider"), keyBox());
+    head("7", "AI provider"), keyBox(), routeBox());
   check();
 }
 
@@ -138,7 +166,8 @@ async function finish() {
     if (/NOT DONE YET/.test(out)) { pending.link = (/https?:\/\/\S+\/approve#\S+/.exec(out) || [])[0] || pending.link; say("wait", "Waiting for approval. Approve it on the Vodia MCP page, then press \u201cI approved it\u201d."); return; }
     if (done.isError) { say("bad", out || "The change did not go through."); pending = null; return; }
     if (pending.stage === "account") { pending = null; busy = false; v.exists = true; data.agents.push({ number: v.agent.trim(), name: v.name.trim(), type: "ivrnodes" }); return await planScript(); }
-    say("good", `Done: voice agent ${v.agent.trim()} (${v.name.trim()}) is set up. Call ${v.agent.trim()} to try it.`);
+    if (pending.stage === "route") { pending = null; await checkRoute(); busy = false; draw(); say(data.openaiRoute?.status === "ok" ? "good" : "wait", data.openaiRoute?.summary || "Done."); return; }
+    say("good", `Done: voice agent ${v.agent.trim()} (${v.name.trim()}) is set up. ${data.openaiRoute?.status === "problem" ? "It can't reach OpenAI yet: fix that under AI provider below." : `Call ${v.agent.trim()} to try it.`}`);
     try { await app.updateModelContext({ content: [{ type: "text", text: `The person set up voice agent ${v.agent.trim()} "${v.name.trim()}" on ${data.domain} with the voice agent builder card. It is saved. Transfers: ${v.transfers.map((r) => `${r.name} -> ${r.number}`).join(", ") || "none"}.` }] }); } catch {}
     pending = null;
   } catch (error) { say("bad", String(error?.message || error)); } finally { busy = false; check(); }

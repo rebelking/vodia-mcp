@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER, normalizeAgentConfig } from "../voice-agents-v1.js";
+import { checkOpenAiRoute } from "../voice-route-v1.js";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-agent-")), port = 38100 + (process.pid % 800), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
@@ -20,11 +21,18 @@ const users = [
 ];
 const scripts = { "501": { content: `'use strict'\nvar secret = "${OLD_KEY}"\ncall.dial('openai')\n` } };
 const posted = [];
+const trunks = [{ id: "3", name: "Carrier", disabled: "false", registrar: "sip.example.net" }, { id: "5", name: "OpenAI", disabled: "false", proxy: "sip:sip.api.openai.com;transport=tls", registrar: "sip.api.openai.com" }];
+const rule = (id, preference, trunk, pattern, dis = "false") => ({ id, preference, trunk, pattern, replacement: "", cmc: "", sf: "", dis });
+const dialplan = { name: "Default", global: false, glob: "", dnc: true, starcodes: "", internal: true, dps: [rule("12", "5", "5", "openai"), rule("29", "10", "3", "*")] };
 const pbx = createServer((req, res) => {
   const parts = []; req.on("data", (part) => parts.push(part)); req.on("end", () => {
     const at = new URL(req.url, "http://pbx"), path = decodeURIComponent(at.pathname);
     res.setHeader("content-type", "application/json");
     if (path === "/rest/domain/one.example.com/users") return res.end(JSON.stringify(users));
+    if (path === "/rest/domain/one.example.com/domain_trunks" && req.method === "GET") return res.end(JSON.stringify(trunks));
+    if (path === "/rest/domain/one.example.com/dialplans") return res.end(JSON.stringify([{ name: "Default", value: "1" }, { name: "Other", value: "2" }]));
+    if (path === "/rest/domain/one.example.com/settings") return res.end(JSON.stringify({ default_dialplan: "1" }));
+    if (path === "/rest/domain/one.example.com/edit_dialplan" && at.searchParams.get("dialplan") === "1") { if (req.method === "POST") Object.assign(dialplan, JSON.parse(Buffer.concat(parts).toString())); return res.end(JSON.stringify(dialplan)); }
     const script = /^\/rest\/ivrnode\/(\d+)@one\.example\.com\/webtempl$/.exec(path);
     if (script && req.method === "POST") { const body = JSON.parse(Buffer.concat(parts).toString()); posted.push({ agent: script[1], name: at.searchParams.get("name"), body }); scripts[script[1]] = { content: body.content }; return res.end("{}"); }
     if (script) { if (!scripts[script[1]]) { res.statusCode = 404; return res.end("{}"); } return res.end(JSON.stringify(scripts[script[1]])); }
@@ -152,4 +160,47 @@ test("a new agent can reuse another agent's key without anyone seeing it", async
   assert.equal(done.bad, false, done.text);
   assert.equal(JSON.stringify(done).includes(OLD_KEY), false);
   assert.ok(posted.at(-1).body.content.includes(`var secret = "${OLD_KEY}"`));
+});
+
+test("the route check finds a trunk that is off, a catch-all that comes first, and a missing rule, with a fix that works", () => {
+  const check = (dps, list = trunks) => checkOpenAiRoute({ domain: "a.com", trunks: list, plan: { id: "1", name: "Default", data: { ...dialplan, dps } } });
+  const fixed = (route) => check(route.problems[0].fix.arguments.changes.dps);
+  assert.equal(check([rule("12", "5", "5", "openai"), rule("29", "10", "3", "*")]).status, "ok");
+  // As found on a real tenant: the catch-all to the carrier took the call.
+  const order = check([rule("9", "20", "+", "119"), rule("12", "30", "5", "openai"), rule("29", "10", "3", "*")]);
+  assert.deepEqual(order.problems.map((row) => row.code), ["rule-order"]); assert.match(order.summary, /"\*" to Carrier \(preference 10\)/);
+  const dps = order.problems[0].fix.arguments.changes.dps;
+  assert.deepEqual(dps.map((row) => [row.id, row.preference]), [["9", "20"], ["12", "5"], ["29", "10"]]); assert.equal(fixed(order).status, "ok");
+  // No room before it: the others move up together and keep their order.
+  const tight = check([rule("12", "3", "5", "openai"), rule("29", "0", "3", "*"), rule("30", "1", "3", "9*")]);
+  assert.equal(fixed(tight).status, "ok"); assert.deepEqual(tight.problems[0].fix.arguments.changes.dps.map((row) => row.preference), ["5", "10", "11"]);
+  assert.equal(check([rule("12", "10", "5", "openai"), rule("29", "10", "3", "*")]).problems[0].code, "rule-order");   // a tie is not safe
+  const none = check([rule("29", "10", "3", "*")]);
+  assert.equal(none.problems[0].code, "no-rule"); assert.equal(fixed(none).status, "ok");
+  const off = check([rule("12", "30", "5", "openai", "true"), rule("29", "10", "3", "*")]);
+  assert.equal(off.problems[0].code, "rule-off"); assert.equal(fixed(off).status, "ok"); assert.equal(off.problems[0].fix.arguments.changes.dps.length, 2);
+  assert.equal(check([rule("12", "30", "5", "openai"), rule("29", "10", "3", "9*")]).status, "ok");                   // 9* doesn't take "openai"
+  const offTrunk = check([rule("12", "5", "5", "openai")], [{ ...trunks[1], disabled: "true" }]);
+  assert.deepEqual(offTrunk.problems[0].fix, { tool: "plan_set_sip_trunk_enabled", arguments: { domain: "a.com", trunk_id: "5", enabled: true, reason: "Voice agents need the OpenAI trunk OpenAI" } });
+  assert.equal(check([], [trunks[0]]).problems[0].code, "no-trunk");
+  assert.equal(checkOpenAiRoute({ domain: "a.com", trunks, plan: null }).status, "unknown");
+  assert.equal(checkOpenAiRoute({ domain: "a.com", trunks: null, plan: null }).status, "unknown");
+});
+
+test("the builder, the plan and the check all say when an agent can't reach OpenAI, and the offered fix clears it", async () => {
+  const D = { domain: "one.example.com" };
+  assert.equal((await call("show_voice_agent_builder", D)).data.openaiRoute.status, "ok");
+  dialplan.dps = [rule("12", "30", "5", "openai"), rule("29", "10", "3", "*")]; trunks[1].disabled = "true";
+  const shown = await call("show_voice_agent_builder", D);
+  assert.deepEqual(shown.data.openaiRoute.problems.map((row) => row.code), ["trunk-off", "rule-order"]); assert.match(shown.text, /CAN'T REACH OPENAI YET/);
+  const planned = await call("plan_voice_agent", { ...D, agent: "800", ...hotel, key_from: "501", reason: "test" });
+  assert.equal(planned.bad, false, planned.text); assert.match(planned.text, /turned off/); assert.match(planned.text, /takes the call/);
+  trunks[1].disabled = "false";
+  const checked = await call("check_voice_agent_route", { ...D, agent: "800" });
+  assert.equal(checked.bad, false, checked.text);
+  const { tool, arguments: args } = checked.data.openaiRoute.problems[0].fix;
+  const made = await call(tool, args); assert.equal(made.bad, false, made.text);
+  const { done } = await approveAndApply(made); assert.equal(done.bad, false, done.text);
+  assert.equal((await call("check_voice_agent_route", { ...D, agent: "800" })).data.openaiRoute.status, "ok");
+  assert.equal(dialplan.dps.find((row) => row.id === "29").preference, "10");
 });

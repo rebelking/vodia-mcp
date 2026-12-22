@@ -1,3 +1,9 @@
+## December 22, 2026 — Voice agents: check the way to OpenAI (test branch setup-updates)
+
+- The voice agent builder now checks that calls can reach OpenAI: the OpenAI trunk exists and is on, the dial plan sends "openai" to it, and no earlier rule (such as a catch-all * to the normal carrier) takes the call first. Before, the agent was saved without a word and calls to it ended at once.
+- Each problem has a button on the card that fixes it, through the normal approval. Only the OpenAI rule moves; other rules keep their place, or move up together when there is no room before them.
+- New read-only tool **check_voice_agent_route**: ask "why doesn't agent 800 answer?". `get_voice_agent` and `plan_voice_agent` say it too.
+
 ## December 22, 2026 — Names on voice agents and other accounts (test branch setup-updates)
 
 - Fixed: a new voice agent could end up with no display name. When the name was sent as `name`, the PBX accepted it and silently dropped it, because voice agents keep it in `display`. The MCP now puts it in the right field for voice agents, auto attendants, ring groups, queues, paging groups, service flags, calling cards, conference rooms and park orbits, for new and existing accounts.

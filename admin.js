@@ -15,6 +15,7 @@ import { CONNECTOR_VERSION } from "./version.js";
 import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose, droppedTogether } from "./diagnose-v1.js";
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
 import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
+import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { aiKeyStatus, getAiKey } from "./ai-keys-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
@@ -1765,6 +1766,39 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     return (Array.isArray(rows) ? rows : []).filter((row) => !row.disabled).map((row) => ({ number: String(row.name ?? (row.alias || [])[0] ?? ""), name: String(row.displayname || "").trim(), type: String(row.usertype || "") })).filter((row) => row.number);
   };
 
+  // Whether an agent (or a new one, which follows the tenant's default dial plan) can reach OpenAI. Never throws:
+  // a part that can't be read is "unknown" and doesn't stop the builder.
+  const openAiRoute = async (domain, agent, dial) => {
+    const read = async (operationId, args) => { try { return (await callOperation(operationId, args)).data; } catch { return null; } };
+    const [trunkRows, planRows, settings, account] = await Promise.all([
+      read("get_rest_domain_domain_domain_trunks", { pathParams: { domain } }),
+      read("get_rest_domain_domain_dialplans", { pathParams: { domain } }),
+      read("get_rest_domain_domain_settings", { pathParams: { domain } }),
+      agent ? read("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: String(agent).trim() } }) : null,
+    ]);
+    const plans = Array.isArray(planRows) ? planRows : [];
+    const id = String(account?.dial_plan || settings?.default_dialplan || (plans.length === 1 ? plans[0].value : "") || "").trim();
+    const data = id ? await read("get_rest_domain_domain_edit_dialplan", { pathParams: { domain }, queryParams: { dialplan: id } }) : null;
+    const plan = data && Array.isArray(data.dps) ? { id, name: data.name || plans.find((row) => String(row.value) === id)?.name || id, data } : null;
+    return checkOpenAiRoute({ domain, dial: dial || "openai", trunks: Array.isArray(trunkRows) ? trunkRows : null, plan });
+  };
+
+  server.registerTool("check_voice_agent_route", {
+    title: "Check that a voice agent can reach OpenAI",
+    description: "Check why a voice agent doesn't answer, or whether it is ready to: is there an OpenAI trunk and is it on, does the dial plan the agent uses send its dial name (default openai) to that trunk, and does an earlier rule such as a catch-all * take the call first. Each problem comes with the exact plan tool and arguments that fix it; offer the fix, never apply it unasked. Leave agent out to check for a new agent. Read-only.",
+    inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32).optional(), dial: z.string().min(1).max(40).optional() },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, agent, dial }) => {
+    audit("check_voice_agent_route", { actor, domain, agent });
+    try {
+      enforceTenant({ domain });
+      const named = dial || (agent ? readAgentScript(await readAgentContent(agentAccount(domain, agent))).settings.dial : "") || "openai";
+      const route = await openAiRoute(domain, agent, named);
+      return success({ openaiRoute: route }, {}, route.status === "ok" ? route.summary : routeText(route).trim());
+    } catch (error) { return failure(error, "voice agent route check"); }
+  });
+
   server.registerTool("show_voice_agent_builder", {
     title: "Show the voice agent builder card",
     description: "Show a card for creating or editing an AI voice agent (a Vodia voice agent account plus its ivrnode.js script) together with the person. It shows Vodia's voice agent templates, starting points by kind of business, the tenant's real extensions for transfers, the voices and whether an AI provider key is saved. The person describes the business and edits the greeting, instructions, transfers and fallback; the card then plans the change with plan_voice_agent and it goes through the normal approval. Use it whenever someone wants to create or change a voice agent. Pass what they already said as prefill (agent number, name, company, company_type, greeting, instructions, transfers). To edit an existing agent, pass its number as prefill.agent. In apps without cards, ask in words and call plan_voice_agent. Read-only.",
@@ -1796,10 +1830,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         domain, templates: VOICE_AGENT_TEMPLATES, presets: COMPANY_PRESETS.map(({ id, name, transfers, details }) => ({ id, name, transfers, details })),
         presetText: Object.fromEntries(COMPANY_PRESETS.map((item) => [item.id, presetFor(item.id, "{company}")])),
         voices: OPENAI_VOICES, models: OPENAI_MODELS, accounts: accounts.filter((row) => row.type !== "ivrnodes" || true), agents, suggestedNumber: suggested,
+        openaiRoute: await openAiRoute(domain, editing?.agent, editing?.settings?.dial),
         keys: aiKeyStatus(), keyFromAgents: agents.map((row) => row.number), prefill: prefill || {}, editing,
         apply: { planTool: "plan_voice_agent", applyTool: "apply_vodia_change", batchPlanTool: "plan_account_batch", batchApplyTool: "apply_account_batch" },
       };
-      return success(data, { domain, agents: agents.length }, "The voice agent builder card is shown. Wait for the person to fill it in and press Create agent. If no card is shown, ask what the business does, the agent's number and name, the greeting, who it can transfer to and the fallback extension, then call plan_voice_agent.");
+      return success(data, { domain, agents: agents.length }, "The voice agent builder card is shown. Wait for the person to fill it in and press Create agent. If no card is shown, ask what the business does, the agent's number and name, the greeting, who it can transfer to and the fallback extension, then call plan_voice_agent." + routeText(data.openaiRoute));
     } catch (error) { return failure(error, "voice agent builder"); }
   });
 
@@ -1818,13 +1853,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const content = await readAgentContent(account);
       const read = readAgentScript(content);
       const data = redactSensitive({ agent: account, accountSettings: settings, hasScript: Boolean(content), scriptHasKey: Boolean(keyInScript(content)), madeByBuilder: read.madeByBuilder, ai: read.settings });
-      return success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`);
+      const route = content && (read.madeByBuilder || read.settings.provider === "openai") ? await openAiRoute(domain, agent, read.settings.dial) : null;
+      if (route) data.openaiRoute = route;
+      return success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`);
     } catch (error) { return failure(error, "read"); }
   });
 
   server.registerTool("plan_voice_agent", {
     title: "Plan a voice agent's AI script",
-    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, built from Vodia's AI Assistant template (OpenAI Realtime over SIP) with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes), with its name in display. Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup.",
+    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, built from Vodia's AI Assistant template (OpenAI Realtime over SIP) with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes), with its name in display. Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup; the answer says when one is missing, off or in the wrong order, with the fix.",
     inputSchema: {
       domain: z.string().min(1), agent: z.string().min(1).max(32), name: z.string().max(80).optional(), company: z.string().max(80).optional(), company_type: z.string().max(40).optional(),
       greeting: z.string().min(1).max(600), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
@@ -1880,7 +1917,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         { name: "AI key", after: keySource.saved ? "the OpenAI key saved on the Vodia MCP setup page (added when sent)" : `the key already in ${keySource.fromAccount} (copied when sent)` },
       ];
       const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
-      return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent.`);
+      const route = await openAiRoute(domain, agent, config.dial);
+      return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary, openaiRoute: route }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent.${routeText(route)}`);
     } catch (error) { return failure(error, "plan"); }
   });
 
