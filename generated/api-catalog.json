@@ -4690,6 +4690,15 @@
           "type": "string",
           "enum": null,
           "example": "000E08D48286"
+        },
+        {
+          "name": "id",
+          "in": "query",
+          "required": false,
+          "description": "Number of one file in the history. Gives the text of that file as it was sent to the phone, with passwords hidden.",
+          "type": "string",
+          "enum": null,
+          "example": null
         }
       ],
       "requestBody": null,

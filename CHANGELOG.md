@@ -1,3 +1,8 @@
+## December 22, 2026 — Open the file a phone was sent (test branch setup-updates)
+
+- New read-only tool **get_phone_config_file**: opens the settings file the PBX sent to a phone, like the eye icon in Device Management. Ask "is the label for button 3 in the file 2039 got?". It can show only the lines around a word and says plainly when something is not in the file.
+- Passwords in these files (web login, SIP, LDAP, provisioning) are hidden where the answer comes in, for every tool, in the formats of Grandstream, Yealink, snom, Polycom and Fanvil. Values that only look like a password are hidden too.
+
 ## December 22, 2026 — Phone buttons (test branch setup-updates)
 
 - Fixed: `get_extension_buttons` always came back empty. The PBX first gives only the list of phones; the buttons of each phone need a second read with its MAC address, as the PBX's own Buttons page does. It now shows every phone of the extension, vendor and model, which are registered now, and what each button does.

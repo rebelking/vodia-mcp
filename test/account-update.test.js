@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 import { compareWrite } from "../admin.js";
+import { cleanPhoneFile } from "../phone-file-v1.js";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
@@ -21,6 +22,28 @@ const model = { buttons: [...[1, 2, 3, 4].map((n) => slot(1, "VPK", n)), slot(3,
 const setKey = (group, name, sort, parameter) => ({ group, mode: "9", name, number: `${name.toLowerCase()}.${sort}`, parameter, sort, type: "extension" });
 const deskPhones = { "144CFF000001": { vendor: "Grandstream", model: "GRP2615PRO", device: model, buttons: { buttons: [setKey(1, "VPK", 2, "2002"), setKey(1, "VPK", 3, "2007"), setKey(3, "EXT", 1, "2017")] } } };
 const buttonWrites = []; let ignoreButtons = false;
+const FILE_MAC = "144CFF0000AA";
+const PHONE_FILE = `<gs_provision version="1"><config version="2">
+<item name="account.1.sip.accountDisplay">Sofia Webb</item>
+<item name="account.1.sip.subscriber.userid">${FILE_MAC}</item>
+<item name="account.1.sip.subscriber.password">9f8e7d6c5b4a</item>
+<item name="users.admin.password">4711</item>
+<item name="account.1.call.dialplanBypass">MOH</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="pks.vpk.3">
+  <part name="keyMode">Line</part>
+</item>
+<item name="pks.vpk.4">
+  <part name="account">Account1</part>
+  <part name="description">lparker</part>
+</item>
+</config></gs_provision>`;
+phones[FILE_MAC] = { address: FILE_MAC, extensions: ["7000"], vendor: "Grandstream", model: "GRP2615PRO" };
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     const at = new URL(req.url, "http://pbx");
@@ -41,6 +64,12 @@ const pbx = createServer((req, res) => {
       if (req.method === "POST") { const sent = JSON.parse(data); buttonWrites.push(sent); if (!ignoreButtons) deskPhones[sent.mac].buttons = sent.buttons; return res.end("true"); }
       const mac = at.searchParams.get("mac");
       return res.end(JSON.stringify(mac ? { template: "0", templates: [], ...deskPhones[mac] } : Object.keys(deskPhones).map((address) => ({ address, name: "Extension 7000" }))));
+    }
+    if (at.pathname === "/rest/domain/one.example.com/generated" && at.searchParams.get("mac") === FILE_MAC) {
+      if (at.searchParams.get("id") === "1") { res.setHeader("content-type", "application/xml"); return res.end(PHONE_FILE); }
+      if (at.searchParams.get("id") === "2") { res.setHeader("content-type", "image/png"); return res.end(Buffer.from([137, 80, 0, 1])); }
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ count: 2, pairing: 0, history: [{ id: 1, header: "Authorization: Basic c2VjcmV0", when: "1797951884.5", filename: "cfg.xml", encoding: "xml", size: 300 }, { id: 2, when: "1797951890.5", filename: "logo.png", encoding: "image", size: 4 }] }));
     }
     if (at.pathname === "/rest/domain/one.example.com/registrations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ user: "7000", username: "144CFF000001", contact: "<sip:7000@10.0.0.5>" }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
@@ -419,4 +448,25 @@ test("a list of rows is really compared after a write", () => {
   assert.equal(compareWrite({ dps: rows }, { dps: [{ id: "29", preference: "10", x: "" }, { id: "12", preference: "5" }] }).allApplied, true);
   assert.equal(compareWrite({ dps: rows }, { dps: [{ id: "29", preference: "10" }, { id: "12", preference: "30" }] }).allApplied, false);
   assert.equal(compareWrite({ dps: rows }, { dps: [rows[0]] }).allApplied, false);
+});
+
+test("a phone's settings file can be opened and searched, and its passwords never come out, by any reader", async () => {
+  const D = { domain: "one.example.com", mac: FILE_MAC };
+  const all = await call("get_phone_config_file", D);
+  assert.equal(all.bad, false, all.text); assert.equal(all.data.file.id, 1);        // the newest settings file, not the picture
+  assert.match(all.data.text, /Sofia Webb/); assert.match(all.data.text, new RegExp(FILE_MAC)); assert.match(all.data.text, /Account1/); assert.match(all.data.text, /dialplanBypass">MOH/);
+  const label = await call("get_phone_config_file", { ...D, find: "2039: Sofia" }); assert.match(label.text, /is NOT in this file/);
+  const key = await call("get_phone_config_file", { ...D, find: "vpk.3" }); assert.equal(key.data.hits, 1); assert.match(key.data.text, /keyMode">Line/); assert.doesNotMatch(key.data.text, /Sofia/);
+  const image = await call("get_phone_config_file", { ...D, file: 2 }); assert.ok(image.bad); assert.match(image.text, /not a text file/);
+  const none = await call("get_phone_config_file", { ...D, file: 9 }); assert.match(none.text, /no file 9/);
+  const general = await call("read_vodia_api", { operation_id: "get_rest_domain_domain_generated", path_params: { domain: D.domain }, query_params: { mac: FILE_MAC, id: "1" } });
+  assert.equal(general.bad, false, general.text);
+  for (const answer of [all, key, general]) assert.doesNotMatch(JSON.stringify(answer), /9f8e7d6c5b4a|4711|c2VjcmV0/);
+});
+
+test("passwords are hidden in the file formats of other phones too", () => {
+  const file = `account.1.password = Abc12345x\naccount.1.user_name = 2039\naccount.1.label = Sofia Webb\nstatic.auto_provision.server.url = https://user:Geheim77@pbx.example.com/prov\nP34 = 12345\nP270=Sofia\n<user_pass idx="1" perm="">s3cr3tword</user_pass>\n<user_name idx="1">2039</user_name>\nreg.1.auth.password="qwertz" reg.1.label="2039"\nSIP1 Register Pswd       :k3J9xQ2mZ7\nnetwork.vlan = 120`;
+  const out = cleanPhoneFile(file);
+  for (const secret of ["Abc12345x", "Geheim77", "12345", "s3cr3tword", "qwertz", "k3J9xQ2mZ7"]) assert.ok(!out.includes(secret), secret);
+  for (const kept of ["user_name = 2039", "Sofia Webb", "pbx.example.com/prov", "P270=Sofia", '<user_name idx="1">2039', 'reg.1.label="2039"', "vlan = 120"]) assert.ok(out.includes(kept), kept);
 });

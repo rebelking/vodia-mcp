@@ -66,6 +66,7 @@ import { registerMspAuthzTools } from "./msp-authz-v1.js";
 import { registerMspCustomerConnectionTools } from "./msp-customer-connections-v1.js";
 import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
+import { cleanPhoneFile } from "./phone-file-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
 import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
 import { assertPlainRead } from "./read-guard-v1.js";
@@ -2103,6 +2104,14 @@ async function readOperation(operation, pathParams, queryParams) {
 
   const body = await readLimitedBody(response);
   const contentType = response.headers.get("content-type") || "application/octet-stream";
+  // One file a phone was sent: passwords are taken out here, so no reader ever returns them.
+  if (response.ok && operationId === "get_rest_domain_domain_generated" && queryParams.id !== undefined) {
+    const isText = !body.includes(0) && !/image|audio|octet/i.test(contentType);
+    return {
+      data: isText ? { contentType, size: body.length, text: cleanPhoneFile(body.toString("utf8"), queryParams.mac) } : { contentType, size: body.length, text: null },
+      meta: { operationId, method: "GET", path: operation.path, summary: operation.summary, vodiaApiVersion: catalog.vodiaApiVersion },
+    };
+  }
   if (!response.ok) {
     const diagnostic = /^text\//i.test(contentType) || /json/i.test(contentType)
       ? body.toString("utf8").slice(0, 400)
