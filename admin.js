@@ -15,6 +15,7 @@ import { CONNECTOR_VERSION } from "./version.js";
 import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose, droppedTogether } from "./diagnose-v1.js";
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
 import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
+import { testAgentCalls, checkAgentScript } from "./voice-test-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
@@ -1787,6 +1788,14 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     return checkOpenAiRoute({ domain, dial: dial || "openai", trunks: Array.isArray(trunkRows) ? trunkRows : null, plan });
   };
 
+  // Extensions in the list with no phone registered. Queues and ring groups are skipped; empty when it can't be read.
+  const phonesOffline = async (domain, accounts, numbers) => {
+    let rows; try { rows = (await callOperation("get_rest_domain_domain_registrations", { pathParams: { domain } })).data; } catch { return []; }
+    if (!Array.isArray(rows)) return [];
+    const online = new Set(rows.map((row) => String(row.user ?? "")));
+    return [...new Set(numbers.filter(Boolean).map(String))].filter((number) => accounts.some((row) => row.number === number && row.type === "extensions") && !online.has(number));
+  };
+
   server.registerTool("check_voice_agent_route", {
     title: "Check that a voice agent can reach OpenAI",
     description: "Check why a voice agent doesn't answer, or whether it is ready to: is there an OpenAI trunk and is it on, does the dial plan the agent uses send its dial name (default openai) to that trunk, and does an earlier rule such as a catch-all * take the call first. Each problem comes with the exact plan tool and arguments that fix it; offer the fix, never apply it unasked. Leave agent out to check for a new agent. Read-only.",
@@ -1810,7 +1819,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       domain: z.string().min(1),
       prefill: z.object({
         agent: z.string().max(32).optional(), name: z.string().max(80).optional(), company: z.string().max(80).optional(), company_type: z.string().max(40).optional(),
-        greeting: z.string().max(600).optional(), instructions: z.string().max(12_000).optional(), voice: z.string().max(20).optional(),
+        greeting: z.string().max(600).optional(), greeting_es: z.string().max(600).optional(), instructions: z.string().max(12_000).optional(), voice: z.string().max(20).optional(),
         transfers: z.array(z.object({ name: z.string().max(60), number: z.string().max(32) })).max(30).optional(), fallback: z.string().max(32).optional(), details: z.array(z.string().max(40)).max(15).optional(),
       }).optional(),
     },
@@ -1866,14 +1875,46 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     } catch (error) { return failure(error, "read"); }
   });
 
+  server.registerTool("test_voice_agent", {
+    title: "Test a voice agent without calling it",
+    description: "Test a voice agent that is on the PBX, before anyone calls it. Reads its script for known mistakes: a model OpenAI is turning off, a syntax error, callers able to reach any outside number, caller data in the log. For an agent made with the builder it also plays whole calls against a pretend PBX and OpenAI: OpenAI not picking up, a bad key, no credit, the connection dropping, transfers, goodbye. It says whether calls can reach OpenAI. No real call is made and nothing changes, so it can't judge the voice or the wording: still make a real test call. Use it after creating or changing an agent, or when someone asks if an agent is safe to use. Read-only.",
+    inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, agent }) => {
+    audit("test_voice_agent", { actor, domain, agent });
+    try {
+      enforceTenant({ domain });
+      const account = agentAccount(domain, agent), content = await readAgentContent(account);
+      if (!content) return success({ agent: account, hasScript: false }, {}, `Voice agent ${account} has no script, so there is nothing to test. It works as a plain keypad menu.`);
+      const read = readAgentScript(content), mistakes = checkAgentScript(content);
+      let calls = null, current = null;
+      if (read.madeByBuilder) {
+        // The script on the PBX is never run here. The same settings are built again and that script is tested.
+        const fresh = buildAgentScript(read.settings).script, bare = (text) => text.replace(/^var secret\s*=.*$/m, "").trim();
+        current = bare(fresh) === bare(content.replace(/\r\n/g, "\n"));
+        calls = testAgentCalls(read.settings);
+      }
+      const route = read.settings.provider && read.settings.provider !== "openai" ? null : await openAiRoute(domain, agent, read.settings.dial);
+      const failed = (calls || []).filter((row) => !row.ok);
+      const lines = [
+        ...(calls ? [`${calls.length - failed.length} of ${calls.length} test calls passed.${failed.length ? ` Failed: ${failed.map((row) => `${row.name} (${row.detail})`).join("; ")}.` : ""}`] : ["This agent wasn't made with the builder, so its script was read but no test calls were played."]),
+        ...(current === false ? ["The script on the PBX is older than this builder or was edited by hand, so the test calls show what it would do after an update. Plan it again with plan_voice_agent to update it."] : []),
+        ...(mistakes.length ? [`Found in the script on the PBX: ${mistakes.map((row) => `${row.line ? `line ${row.line}: ` : ""}${row.message}`).join(" ")}`] : ["No known mistakes in the script on the PBX."]),
+      ];
+      return success(redactSensitive({ agent: account, hasScript: true, madeByBuilder: read.madeByBuilder, scriptIsCurrent: current, testCalls: calls, mistakes, openaiRoute: route }), {}, `${lines.join(" ")}${routeText(route)}`);
+    } catch (error) { return failure(error, "voice agent test"); }
+  });
+
   server.registerTool("plan_voice_agent", {
     title: "Plan a voice agent's AI script",
-    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, built from Vodia's AI Assistant template (OpenAI Realtime over SIP) with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes), with its name in display. Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup; the answer says when one is missing, off or in the wrong order, with the fix.",
+    description: "Plan writing an AI voice agent script (ivrnode.js) to an existing voice agent account, for OpenAI Realtime over SIP, with the admin's greeting, instructions, voice, transfers, fallback, details to collect and optional webhook. The agent can transfer only to the listed destinations. Before planning, whole test calls are played against a pretend PBX and OpenAI; the answer says how many passed. Set a fallback whenever there is one, best a ring group or queue that someone answers. The OpenAI key is never passed here: it comes from the key saved on the Vodia MCP setup page (key_from 'saved') or is copied from another voice agent's script on this tenant (key_from the agent's number), and is filled in only when the approved change is sent. Create the account first with plan_account_batch (type ivrnodes), with its name in display. Planning makes no PBX changes; apply with apply_vodia_change. The PBX needs an OpenAI trunk and dial plan entry named like the dial setting (default openai), as in Vodia's OpenAI setup; the answer says when one is missing, off or in the wrong order, with the fix.",
     inputSchema: {
       domain: z.string().min(1), agent: z.string().min(1).max(32), name: z.string().max(80).optional(), company: z.string().max(80).optional(), company_type: z.string().max(40).optional(),
-      greeting: z.string().min(1).max(600), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
+      greeting: z.string().min(1).max(600), greeting_es: z.string().max(600).optional().describe("Spanish greeting. Setting it lets the agent speak Spanish too"), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
       model: z.string().max(40).optional(), voice: z.string().max(20).optional(),
       transfers: z.array(z.object({ name: z.string().max(60), number: z.string().max(32) })).max(30).default([]),
+      transfer_mode: z.enum(["direct", "screened"]).default("direct").describe("screened: the AI calls the employee first, says who is calling and connects only if they accept. For extensions, not queues or ring groups with voicemail; needs PBX version 70"),
       fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(5).max(600).default(10).describe("Seconds to wait for OpenAI before the caller goes to the fallback. At most 12 is used: OpenAI drops a call that is not picked up after about 15 seconds"),
       details: z.array(z.string().max(40)).max(15).default([]), webhook: z.string().max(500).optional(), end_call: z.boolean().default(true), dial: z.string().max(40).optional(),
       key_from: z.string().max(32).default("saved").describe("'saved' for the key on the setup page, or another voice agent's number to reuse its key"),
@@ -1905,6 +1946,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         keySource = { provider: "openai", fromAccount: agentAccount(domain, from) };
       }
       const { script, config } = buildAgentScript(args);
+      const calls = testAgentCalls(args), failed = calls.filter((row) => !row.ok);
       const body = { content: script, comment: `Voice agent builder: ${config.name}` };
       const plan = await makePlan({ operationId: "post_rest_ivrnode_account_webtempl", pathParams: { account }, queryParams: { name: "ivrnode.js" }, body, reason, actor, callOperation });
       plan.secretFill = keySource;
@@ -1912,11 +1954,13 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const pieces = (text, size = 3500) => { const out = []; for (let at = 0; at < text.length; at += size) out.push(text.slice(at, at + size)); return out; };
       const oldScript = plan.preimage?.available ? String(plan.preimage.data?.content || "") : "";
       plan.approvalRows = [
-        { name: "script", after: `ivrnode.js from Vodia's AI Assistant template (OpenAI Realtime over SIP), ${script.split("\n").length} lines`, ...(oldScript ? { before: `the current script, ${oldScript.split("\n").length} lines (it is replaced)` } : {}) },
+        { name: "script", after: `ivrnode.js for OpenAI Realtime over SIP, ${script.split("\n").length} lines`, ...(oldScript ? { before: `the current script, ${oldScript.split("\n").length} lines (it is replaced)` } : {}) },
         { name: "agent name", after: config.name }, { name: "model", after: config.model }, { name: "voice", after: config.voice },
         { name: "greeting", after: config.greeting },
+        ...(config.greetingEs ? [{ name: "Spanish greeting", after: config.greetingEs }] : []),
         ...pieces(config.instructions).map((part, index, all) => ({ name: all.length > 1 ? `instructions (part ${index + 1})` : "instructions", after: part })),
         ...config.transfers.map((row) => ({ name: `transfer: ${row.name}`, after: row.number })),
+        ...(config.transferMode === "screened" ? [{ name: "transfers", after: "the employee is asked first" }] : []),
         { name: "fallback", after: config.fallback ? `${config.fallback} after ${config.fallbackSeconds} seconds` : "none" },
         ...(config.details.length ? [{ name: "details to collect", after: config.details.join(", ") }] : []),
         ...(config.webhook ? [{ name: "webhook", after: config.webhook }] : []),
@@ -1925,7 +1969,12 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       ];
       const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
       const route = await openAiRoute(domain, agent, config.dial);
-      return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary, openaiRoute: route }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent.${routeText(route)}`);
+      const offline = await phonesOffline(domain, accounts, [config.fallback, ...config.transfers.map((row) => row.number)]);
+      const notes = [
+        ...(failed.length ? [`${failed.length} of ${calls.length} test calls failed: ${failed.map((row) => `${row.name} (${row.detail})`).join("; ")}.`] : [`All ${calls.length} test calls passed.`]),
+        ...(offline.length ? [`No phone is registered right now on ${offline.join(", ")}${offline.includes(config.fallback) ? `, and ${config.fallback} is the fallback` : ""}. Callers sent there may not reach anyone.`] : []),
+      ];
+      return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary, testCalls: calls, phonesOffline: offline, openaiRoute: route }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent. ${notes.join(" ")}${routeText(route)}`);
     } catch (error) { return failure(error, "plan"); }
   });
 

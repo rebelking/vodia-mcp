@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 // Voice agent builder: Vodia's voice agent templates, company starting points, and the script writer.
 // A Vodia voice agent is an "ivrnode" account. Its AI part is the JavaScript file ivrnode.js on that account.
 // Scripts made here keep the shape of Vodia's "AI Assistant" template (OpenAI Realtime over SIP), with every
@@ -69,9 +71,11 @@ export function normalizeAgentConfig(input = {}) {
   const text = (value, max) => String(value ?? "").replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === "\n" ? "\n" : " ")).trim().slice(0, max);
   const provider = input.provider || "openai";
   if (provider !== "openai") throw new Error("Only OpenAI agents can be built so far. Gemini and Grok come next.");
-  const name = text(input.name, 80) || "Voice agent";
+  const name = text(input.name, 80).replace(/\s+/g, " ") || "Voice agent"; // one line: it is also a comment in the script
   const greeting = text(input.greeting, 600);
+  const greetingEs = text(input.greeting_es ?? input.greetingEs, 600);
   const instructions = text(input.instructions, 12_000);
+  const transferMode = (input.transfer_mode ?? input.transferMode) === "screened" ? "screened" : "direct";
   if (!greeting) throw new Error("Write the greeting the agent says when it answers.");
   if (!instructions) throw new Error("Write the agent's instructions: what the business does and what the agent should handle.");
   const model = OPENAI_MODELS.includes(input.model) ? input.model : replacementModel(input.model) || OPENAI_MODELS[0];
@@ -95,183 +99,46 @@ export function normalizeAgentConfig(input = {}) {
   const endCall = input.end_call ?? input.endCall ?? true;
   const dial = text(input.dial, 40) || "openai";
   if (!/^[\w.+-]{1,40}$/.test(dial)) throw new Error("The OpenAI dial name should be letters and numbers, like openai.");
-  return { template: "ai-voice-agent", provider, name, company: text(input.company, 80), companyType: text(input.company_type ?? input.companyType, 40), greeting, instructions, model, voice, transfers, fallback, fallbackSeconds, details, webhook, endCall: Boolean(endCall), dial };
+  return { template: "ai-voice-agent", provider, name, company: text(input.company, 80), companyType: text(input.company_type ?? input.companyType, 40), greeting, greetingEs, instructions, model, voice, transfers, transferMode, fallback, fallbackSeconds, details, webhook, endCall: Boolean(endCall), dial };
 }
 
 // Everything the AI is told, made from the admin's choices.
 export function agentInstructions(config) {
   const parts = [config.instructions];
-  if (config.transfers.length) {
-    parts.push(`You can transfer the caller to: ${config.transfers.map((row) => row.name).join(", ")}. When the caller asks for one of these, or asks for a person, department or to be connected, call the function transfer_call with the destination's name exactly as listed. If the caller gives an extension number, use the number.${config.fallback ? " If nothing in the list fits, use the name \"fallback\"." : ""} Tell the caller you are transferring them before you call the function.`);
-  }
-  if (config.details.length) parts.push(`Collect these details when they are relevant: ${config.details.join(", ")}. Save them with the function save_caller_details as soon as you have them.`);
-  if (config.endCall) parts.push("When the caller is done and has said goodbye, say a short goodbye, then call the function end_call.");
+  if (config.transfers.length) parts.push(`# Transfers\nYou can transfer the caller only to: ${config.transfers.map((row) => row.name).join(", ")}. When the caller asks for one of these, a person or a department, call the function transfer_call with the name exactly as listed.${config.fallback ? " If nothing in the list fits, use the name \"fallback\"." : ""} Never promise a transfer to anywhere else or to a number the caller gives.`);
+  if (config.details.length) parts.push(`# Details\nCollect these when they are relevant, one at a time: ${config.details.join(", ")}. Read phone numbers back digit by digit. Save them with the function save_caller_details as soon as you have them.`);
+  parts.push("# Unclear audio\nIgnore background noise and side conversations. If you did not understand, ask once in different words. Never guess names, numbers or addresses.");
+  if (config.greetingEs) parts.push("# Language\nSpeak English or Spanish. When the caller asks for the other one or clearly speaks it, call the function set_language. Don't switch because of an accent or a single word.");
+  if (config.endCall) parts.push("# Ending\nWhen the caller is done, say a short goodbye, then call the function end_call.");
   return parts.join("\n\n");
 }
 
-// The ivrnode.js script. The key stays a placeholder until the approved change is sent to the PBX.
+const ENGINE = readFileSync(new URL("./runtime/voice-agent-engine.js", import.meta.url), "utf8").replace(/^(\/\/.*\n)+\n/, "");
+// U+2028 and U+2029 end a line inside strings in older JavaScript engines.
+const js = (value, indent) => JSON.stringify(value, null, indent).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+// The ivrnode.js script: the key, the agent's settings and instructions, then the engine every agent shares.
+// The key stays a placeholder until the approved change is sent to the PBX.
 export function buildAgentScript(input) {
   const config = normalizeAgentConfig(input);
   const settings = {
     name: config.name, company: config.company, companyType: config.companyType, model: config.model, voice: config.voice,
-    greeting: config.greeting, instructions: config.instructions, transfers: config.transfers, fallback: config.fallback,
+    greeting: config.greeting, greetingEs: config.greetingEs, instructions: config.instructions, transfers: config.transfers, transferMode: config.transferMode, fallback: config.fallback,
     fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook, endCall: config.endCall, dial: config.dial,
   };
-  const tools = [];
-  if (config.transfers.length || config.fallback) tools.push({ type: "function", name: "transfer_call", description: "Transfers the caller to a person or department", parameters: { type: "object", properties: { destination: { type: "string", description: "The destination's name from the list, or an extension number the caller gave" } }, required: ["destination"] } });
-  if (config.details.length) tools.push({ type: "function", name: "save_caller_details", description: "Saves details the caller gave", parameters: { type: "object", properties: Object.fromEntries(config.details.map((name) => [name.replace(/[^\w]+/g, "_").toLowerCase(), { type: "string", description: name }])), required: [] } });
-  if (config.endCall) tools.push({ type: "function", name: "end_call", description: "Hangs up after the goodbye", parameters: { type: "object", properties: {}, required: [] } });
   const script = `// ${config.name}: OpenAI integration through SIP
-// Made with the Vodia MCP voice agent builder from the AI Assistant template
+// Made with the Vodia MCP voice agent builder
 'use strict'
 
 var secret = "${KEY_PLACEHOLDER}"
 
 ${SETTINGS_START}
-var agent = ${JSON.stringify(settings, null, 2)}
+var agent = ${js(settings, 2)}
 ${SETTINGS_END}
 
-var instructions = ${JSON.stringify(agentInstructions(config))}
-var tools = ${JSON.stringify(tools, null, 2)}
-var details = {}
-var finished = false
-var accepted = false // the call was taken once; OpenAI can send the same message again
-var opened = false   // the AI is connected
-var spoke = false    // the AI finished at least one answer
-var handed = false   // the caller was passed on or the call was ended
+var instructions = ${js(agentInstructions(config))}
 
-// When the AI cannot take the call, say why in the log and hand the caller to a person.
-function handOver(reason) {
-  if (handed) return
-  console.log('Voice agent problem: ' + reason)
-  if (!agent.fallback) return
-  handed = true
-  clearTimeout(timer)
-  sendDetails('fallback: ' + reason)
-  call.transfer(agent.fallback)
-}
-
-// OpenAI drops a call that is not picked up after about 15 seconds, so this has to be sooner.
-var timer = setTimeout(function() {
-  handOver('OpenAI did not pick up in ' + agent.fallbackSeconds + ' seconds (webhook, project or key)')
-}, agent.fallbackSeconds * 1000)
-
-function destinationFor(name) {
-  var wanted = String(name || '').trim().toLowerCase()
-  for (var i = 0; i < agent.transfers.length; i++) {
-    if (agent.transfers[i].name.toLowerCase() == wanted) return agent.transfers[i].number
-  }
-  if (/^[0-9*#+]{2,32}$/.test(wanted)) return wanted
-  return agent.fallback
-}
-
-function sendDetails(outcome) {
-  if (!agent.webhook || finished) return
-  finished = true
-  system.http({
-    method: 'POST',
-    url: agent.webhook,
-    header: [{ name: 'Content-Type', value: 'application/json' }],
-    body: JSON.stringify({ agent: agent.name, callid: call.callid, outcome: outcome, details: details }),
-    callback: function(code) { console.log('Webhook answered ' + code) }
-  })
-}
-
-call.http(onhttp)
-function onhttp(args) {
-  var body = {}
-  try { body = JSON.parse(args.body) } catch (e) { return }
-  if (body.type == 'realtime.call.incoming') {
-    if (accepted || handed) return
-    accepted = true
-    console.log('OpenAI webhook received')
-    var callid = body.data.call_id
-    system.http({
-      method: 'POST',
-      url: 'https://api.openai.com/v1/realtime/calls/' + callid + '/accept',
-      header: [
-        { name: 'Authorization', value: 'Bearer ' + secret, secret: true },
-        { name: 'Content-Type', value: 'application/json' }
-      ],
-      body: JSON.stringify({
-        type: 'realtime',
-        model: agent.model,
-        instructions: instructions,
-        audio: { output: { voice: agent.voice } }
-      }),
-      callback: function(code, response, headers) {
-        console.log('OpenAI accept answered ' + code)
-        if (Number(code) >= 400) return handOver('OpenAI refused the call, ' + code + ' ' + String(response || '').slice(0, 300))
-        connected(code, response, headers, callid)
-      }
-    })
-  }
-}
-
-function reply(ws, callId, output) {
-  ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(output) } }))
-  setTimeout(function() { ws.send(JSON.stringify({ type: 'response.create' })) }, 100)
-}
-
-function connected(code, response, headers, callid) {
-  var ws = new Websocket('wss://api.openai.com/v1/realtime?call_id=' + callid)
-  ws.header([
-    { name: 'Authorization', value: 'Bearer ' + secret, secret: true },
-    { name: 'User-Agent', value: 'Vodia-PBX' }
-  ])
-
-  ws.on('open', function() {
-    opened = true
-    clearTimeout(timer)
-    ws.send(JSON.stringify({ type: 'session.update', session: { type: 'realtime', instructions: instructions, tools: tools, tool_choice: 'auto' } }))
-    ws.send(JSON.stringify({ type: 'response.create', response: { instructions: 'Greet the caller with: ' + agent.greeting } }))
-  })
-  ws.on('close', function() { 
-    console.log('Websocket closed')
-    if (!opened) return handOver('the connection to OpenAI could not be opened')
-    sendDetails('closed')
-  })
-
-  ws.on('message', function(message) {
-    var evt = {}
-    try { evt = JSON.parse(message) } catch (e) { return }
-    if (evt.type === 'error') console.log('OpenAI error: ' + JSON.stringify(evt.error || {}).slice(0, 300))
-    if (evt.type === 'response.done' && evt.response) {
-      if (evt.response.status === 'completed') spoke = true
-      // No credit left shows up here: OpenAI connects, then every answer fails.
-      if (evt.response.status === 'failed') {
-        var why = JSON.stringify(evt.response.status_details || {}).slice(0, 300)
-        if (spoke) console.log('OpenAI answer failed: ' + why)
-        else handOver('OpenAI could not answer, ' + why)
-      }
-    }
-    if (evt.type !== 'response.output_item.done' || !evt.item || evt.item.type !== 'function_call') return
-    var args = {}
-    try { args = JSON.parse(evt.item.arguments || '{}') } catch (e) {}
-    if (evt.item.name === 'transfer_call') {
-      var number = destinationFor(args.destination)
-      if (!number) return reply(ws, evt.item.call_id, { transferred: false, reason: 'There is no such destination. Ask the caller where to transfer them.' })
-      if (handed) return
-      handed = true
-      console.log('Transfer to ' + number)
-      sendDetails('transferred to ' + number)
-      call.transfer(number)
-    } else if (evt.item.name === 'save_caller_details') {
-      for (var key in args) details[key] = args[key]
-      reply(ws, evt.item.call_id, { saved: true })
-    } else if (evt.item.name === 'end_call') {
-      if (handed) return
-      handed = true
-      sendDetails('ended')
-      setTimeout(function() { call.hangup() }, 4000)
-    }
-  })
-
-  ws.connect()
-}
-
-call.dial(agent.dial)
-`;
+${ENGINE}`;
   return { script, config };
 }
 

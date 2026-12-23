@@ -37,6 +37,7 @@ const pbx = createServer((req, res) => {
     if (script && req.method === "POST") { const body = JSON.parse(Buffer.concat(parts).toString()); posted.push({ agent: script[1], name: at.searchParams.get("name"), body }); scripts[script[1]] = { content: body.content }; return res.end("{}"); }
     if (script) { if (!scripts[script[1]]) { res.statusCode = 404; return res.end("{}"); } return res.end(JSON.stringify(scripts[script[1]])); }
     if (/^\/rest\/ivrnode\/\d+@one\.example\.com\/settings$/.test(path)) return res.end(JSON.stringify({ language: "en", timeout: "30" }));
+    if (path === "/rest/domain/one.example.com/registrations") return res.end(JSON.stringify([{ id: 1, user: "100" }]));
     res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: "one.example.com" } } : {}));
   });
 });
@@ -162,6 +163,25 @@ test("a new agent can reuse another agent's key without anyone seeing it", async
   assert.ok(posted.at(-1).body.content.includes(`var secret = "${OLD_KEY}"`));
 });
 
+test("planning and test_voice_agent say how the test calls went, without running or showing the PBX's script", async () => {
+  const D = { domain: "one.example.com" };
+  const made = await call("plan_voice_agent", { ...D, agent: "800", ...hotel, fallback: "140", key_from: "501", reason: "test" });
+  assert.equal(made.bad, false, made.text);
+  assert.match(made.text, /All \d+ test calls passed/); assert.match(made.text, /No phone is registered right now on 140, and 140 is the fallback/);
+  assert.deepEqual(made.data.phonesOffline, ["140"], "the ring group 500 is not a phone");
+  const good = await call("test_voice_agent", { ...D, agent: "800" });
+  assert.equal(good.bad, false, good.text); assert.equal(good.data.scriptIsCurrent, true, good.text); assert.deepEqual(good.data.mistakes, []);
+  assert.ok(good.data.testCalls.length > 9 && good.data.testCalls.every((row) => row.ok));
+  assert.equal(JSON.stringify(good).includes(OLD_KEY), false);
+  const kept = scripts["800"].content;
+  scripts["800"] = { content: kept + "\nglobalThis.process && process.exit(1)\nthrow new Error('ran')\n" };
+  const edited = await call("test_voice_agent", { ...D, agent: "800" });
+  assert.equal(edited.bad, false, edited.text); assert.equal(edited.data.scriptIsCurrent, false); assert.match(edited.text, /edited by hand/);
+  scripts["800"] = { content: kept };
+  const other = await call("test_voice_agent", { ...D, agent: "501" });
+  assert.equal(other.bad, false, other.text); assert.equal(other.data.testCalls, null); assert.match(other.text, /wasn't made with the builder/);
+});
+
 test("the route check finds a trunk that is off, a catch-all that comes first, and a missing rule, with a fix that works", () => {
   const check = (dps, list = trunks) => checkOpenAiRoute({ domain: "a.com", trunks: list, plan: { id: "1", name: "Default", data: { ...dialplan, dps } } });
   const fixed = (route) => check(route.problems[0].fix.arguments.changes.dps);
@@ -240,7 +260,8 @@ test("a working call is taken once, answered, and transferred once", () => {
   ok.seen.requests[0].callback(200, ""); ok.seen.sockets[0].on_.open(); ok.fire(); assert.deepEqual(ok.seen.transfers, []);
   ok.say({ type: "response.done", response: { status: "completed" } }); ok.say({ type: "response.done", response: { status: "failed" } }); assert.deepEqual(ok.seen.transfers, []);
   const move = { type: "response.output_item.done", item: { type: "function_call", name: "transfer_call", call_id: "c", arguments: '{"destination":"Front desk"}' } };
-  ok.say(move); ok.say(move); ok.seen.sockets[0].on_.close(); assert.deepEqual(ok.seen.transfers, ["140"]);
+  ok.say(move); ok.say(move); assert.deepEqual(ok.seen.transfers, [], "the caller hears the sentence first");
+  ok.fire(); ok.seen.sockets[0].on_.close(); ok.fire(); assert.deepEqual(ok.seen.transfers, ["140"]);
 });
 
 test("models OpenAI is turning off are replaced", () => {

@@ -1,3 +1,17 @@
+## December 23, 2026 — Voice agents: a sturdier script, tested before it is saved (test branch setup-updates)
+
+- **Every new or updated agent is tested first.** Planning an agent plays whole calls against a pretend PBX and OpenAI: OpenAI not picking up, a bad key, no credit, the connection dropping, a long call, transfers, goodbye. The answer and the card say how many passed. No real call is made, so still make one yourself.
+- New read-only tool **test_voice_agent**: ask "is agent 555 safe to use?". It reads any agent's script for known mistakes (a model OpenAI is turning off, a syntax error, callers able to reach outside numbers, caller data in the log). A script from the PBX is never run on this server.
+- **Callers can only be transferred to the destinations you list.** Before, the agent dialed any number a caller gave it, including international ones. To let callers reach an extension, add it to the list.
+- If OpenAI drops out in the middle of a call, the caller goes to the fallback instead of hearing silence. Without a fallback the call is ended.
+- The caller hears the whole "I'm transferring you" or goodbye before it happens, instead of after a fixed wait.
+- The agent no longer asks OpenAI for a second answer while the first is still being spoken, which OpenAI refuses.
+- **Spanish:** add a Spanish greeting and the agent speaks both languages. It starts in Spanish when the PBX language for the call is Spanish.
+- **Ask the employee first:** the agent can call the employee, say who is calling and connect only if they accept. Needs PBX version 70.
+- Planning says when no phone is registered on the fallback or a transfer extension.
+- Fixed: a line break in an agent's name could put code into the script.
+- Agents already on the PBX keep their old script until you update them in the builder.
+
 ## December 22, 2026 — Serial number for Grandstream phones (test branch setup-updates)
 
 - Adding a phone also accepts a serial number for Grandstream. It stays required for Yealink. The extension must always be chosen.

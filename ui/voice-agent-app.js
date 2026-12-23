@@ -6,8 +6,8 @@ import { App } from "@modelcontextprotocol/ext-apps";
 
 const $ = (id) => document.getElementById(id);
 const app = new App({ name: "Vodia Voice Agent Builder", version: "1.0.0" }, {}, { autoResize: true });
-let data = null, pending = null, busy = false, step = "template";
-const v = { template: "ai-voice-agent", companyType: "", company: "", agent: "", name: "", voice: "marin", model: "gpt-realtime-2.1", greeting: "", instructions: "", transfers: [], fallback: "", fallbackSeconds: 10, details: [], webhook: "", keyFrom: "saved", exists: false };
+let data = null, pending = null, busy = false, step = "template", outcome = "";
+const v = { template: "ai-voice-agent", companyType: "", company: "", agent: "", name: "", voice: "marin", model: "gpt-realtime-2.1", greeting: "", greetingEs: "", transferMode: "direct", instructions: "", transfers: [], fallback: "", fallbackSeconds: 10, details: [], webhook: "", keyFrom: "saved", exists: false };
 
 const payload = (result) => { const sc = result?.structuredContent; return sc && typeof sc === "object" ? (sc.data && typeof sc.data === "object" ? sc.data : sc) : {}; };
 const textOf = (result) => (result?.content || []).map((item) => item?.text || "").join("\n");
@@ -125,9 +125,11 @@ function draw() {
     select("Model", v.model, data.models.map((name) => [name, name]), (value) => { v.model = value; }),
     head("3", "Greeting and personality"),
     input("greeting", "What it says when it answers", { full: true, placeholder: "Thank you for calling\u2026" }),
+    input("greetingEs", "Spanish greeting (optional)", { full: true, placeholder: "Gracias por llamar\u2026" }, "With a Spanish greeting the agent speaks both languages."),
     input("instructions", "Instructions: what the business does, what to handle, tone, rules", { full: true, rows: 8 }),
-    head("4", "Who it can transfer to", "Pick from the tenant's real extensions, ring groups and queues."),
+    head("4", "Who it can transfer to", "Pick from the tenant's real extensions, ring groups and queues. Callers can't be sent anywhere else."),
     transfersBox(),
+    select("How to transfer", v.transferMode, [["direct", "Connect the caller right away"], ["screened", "Ask the employee first, then connect"]], (value) => { v.transferMode = value; }, true),
     head("5", "If something goes wrong"),
     select("Fallback destination", v.fallback, [["", "None"], ...targets().map((acc) => [acc.number, accountLabel(acc)])], (value) => { v.fallback = value; check(); }),
     select("Hand over if the AI hasn't answered after", v.fallbackSeconds, [[5, "5 seconds"], [8, "8 seconds"], [10, "10 seconds"], [12, "12 seconds"]], (value) => { v.fallbackSeconds = Number(value); }),
@@ -156,7 +158,7 @@ function check() {
 }
 
 const planOf = (made, stage, applyTool) => { const plan = payload(made); return { stage, applyTool, changeId: plan.changeId, confirmation: plan.confirmationRequired || plan.requiredConfirmation }; };
-const scriptArgs = () => ({ domain: data.domain, agent: v.agent.trim(), name: v.name.trim() || "Voice agent", company: v.company.trim(), company_type: v.companyType, greeting: v.greeting.trim(), instructions: v.instructions.trim(), voice: v.voice, model: v.model, transfers: v.transfers.map((row) => ({ name: row.name.trim(), number: row.number })), ...(v.fallback ? { fallback: v.fallback } : {}), fallback_seconds: v.fallbackSeconds, details: v.details, ...(v.webhook.trim() ? { webhook: v.webhook.trim() } : {}), key_from: v.keyFrom, reason: `${v.exists ? "Updated" : "Created"} with the voice agent builder card` });
+const scriptArgs = () => ({ domain: data.domain, agent: v.agent.trim(), name: v.name.trim() || "Voice agent", company: v.company.trim(), company_type: v.companyType, greeting: v.greeting.trim(), ...(v.greetingEs.trim() ? { greeting_es: v.greetingEs.trim() } : {}), transfer_mode: v.transferMode, instructions: v.instructions.trim(), voice: v.voice, model: v.model, transfers: v.transfers.map((row) => ({ name: row.name.trim(), number: row.number })), ...(v.fallback ? { fallback: v.fallback } : {}), fallback_seconds: v.fallbackSeconds, details: v.details, ...(v.webhook.trim() ? { webhook: v.webhook.trim() } : {}), key_from: v.keyFrom, reason: `${v.exists ? "Updated" : "Created"} with the voice agent builder card` });
 
 async function finish() {
   busy = true; check();
@@ -167,7 +169,7 @@ async function finish() {
     if (done.isError) { say("bad", out || "The change did not go through."); pending = null; return; }
     if (pending.stage === "account") { pending = null; busy = false; v.exists = true; data.agents.push({ number: v.agent.trim(), name: v.name.trim(), type: "ivrnodes" }); return await planScript(); }
     if (pending.stage === "route") { pending = null; await checkRoute(); busy = false; draw(); say(data.openaiRoute?.status === "ok" ? "good" : "wait", data.openaiRoute?.summary || "Done."); return; }
-    say("good", `Done: voice agent ${v.agent.trim()} (${v.name.trim()}) is set up. ${data.openaiRoute?.status === "problem" ? "It can't reach OpenAI yet: fix that under AI provider below." : `Call ${v.agent.trim()} to try it.`}`);
+    say("good", `Done: voice agent ${v.agent.trim()} (${v.name.trim()}) is set up. ${data.openaiRoute?.status === "problem" ? "It can't reach OpenAI yet: fix that under AI provider below." : `Call ${v.agent.trim()} to try it.`}${outcome}`);
     try { await app.updateModelContext({ content: [{ type: "text", text: `The person set up voice agent ${v.agent.trim()} "${v.name.trim()}" on ${data.domain} with the voice agent builder card. It is saved. Transfers: ${v.transfers.map((r) => `${r.name} -> ${r.number}`).join(", ") || "none"}.` }] }); } catch {}
     pending = null;
   } catch (error) { say("bad", String(error?.message || error)); } finally { busy = false; check(); }
@@ -178,6 +180,8 @@ async function planScript() {
     const made = await app.callServerTool({ name: data.apply.planTool, arguments: scriptArgs() });
     if (made.isError) { say("bad", textOf(made) || "The agent could not be planned."); return; }
     pending = planOf(made, "script", data.apply.applyTool);
+    const tested = payload(made), passed = (tested.testCalls || []).filter((row) => row.ok).length, offline = tested.phonesOffline || [];
+    outcome = `${tested.testCalls ? ` ${passed} of ${tested.testCalls.length} test calls passed.` : ""}${offline.length ? ` No phone is registered right now on ${offline.join(", ")}.` : ""}`;
     if (!pending.changeId || !pending.confirmation) { say("bad", "The plan came back without an id. Nothing was changed."); pending = null; return; }
     say("wait", "Saving the agent's script\u2026");
   } catch (error) { say("bad", String(error?.message || error)); pending = null; } finally { busy = false; check(); }
@@ -208,7 +212,7 @@ app.ontoolresult = (result) => {
   const p = d.prefill || {}, e = d.editing?.settings || {};
   Object.assign(v, {
     agent: d.editing?.agent || p.agent || d.suggestedNumber, name: p.name || e.name || "", company: p.company || e.company || "", companyType: p.company_type || e.companyType || "",
-    greeting: p.greeting || e.greeting || "", instructions: p.instructions || e.instructions || "", voice: p.voice || e.voice || "marin", model: e.model || "gpt-realtime-2.1",
+    greeting: p.greeting || e.greeting || "", greetingEs: p.greeting_es || e.greetingEs || "", transferMode: e.transferMode || "direct", instructions: p.instructions || e.instructions || "", voice: p.voice || e.voice || "marin", model: e.model || "gpt-realtime-2.1",
     transfers: (p.transfers || e.transfers || []).map((row) => ({ ...row })), fallback: p.fallback || e.fallback || "", fallbackSeconds: Math.min(e.fallbackSeconds || 10, 12),
     details: p.details || e.details || [], webhook: e.webhook || "", keyFrom: d.keys?.openai?.saved ? "saved" : (d.keyFromAgents[0] || "saved"),
   });
