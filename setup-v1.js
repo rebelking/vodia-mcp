@@ -19,7 +19,9 @@ import QRCode from "qrcode";
 import { createPush } from "./push-v1.js";
 import { setAiKeyStore, aiKeyStatus, saveAiKey, removeAiKey, tenantAiKeys } from "./ai-keys-v1.js";
 import { redactSensitive } from "./redact.js";
-import { approvalSnapshot, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
+import { checkUpload, majorOf } from "./certs-v1.js";
+import { reachOf, noDns } from "./openai-setup-v1.js";
+import { approvalSnapshot, byPerson, NotApproved, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "setup");
 const LINK_DAYS = 7;
@@ -63,7 +65,7 @@ export function serverSetupLink(auth, address) {
   return `${auth.config.publicBase}/join#${token}`;
 }
 
-export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, tenantNames }) {
+export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, putCertificateOnPbx, waitForCertificate, tenantNames }) {
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
@@ -706,6 +708,34 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     try { removeAiKey(provider, req.body?.tenant); } catch (error) { throw new Problem(error.status || 422, error.message); }
     log("setup_ai_key_removed", who, { provider, tenant: String(req.body?.tenant || "") });
     return { keys: aiKeyStatus(), tenants: tenantAiKeys() };
+  });
+  // A certificate a person already has, for example from certbot. The files go from this page to the PBX. The private key
+  // is only held while the request runs: it is not kept, not logged, not sent back, and never goes through an AI app.
+  const lookAtCertificate = async (req) => {
+    const { domain } = await tenant(req.body?.domain), certificate = String(req.body?.certificate || ""), privateKey = String(req.body?.privateKey || "");
+    if (!domain || !String(req.body?.domain || "").trim()) throw new Problem(422, "Choose a tenant.");
+    if (!certificate.trim() || !privateKey.trim()) throw new Problem(422, "Choose both files: the certificate (fullchain.pem) and the private key (privkey.pem).");
+    if (certificate.length > 60_000 || privateKey.length > 20_000) throw new Problem(422, "These files are too big to be a certificate and a key.");
+    const status = await pbxRead("get_rest_system_status", {}).catch(() => ({}));
+    const result = checkUpload({ certificate, privateKey, host: domain, pbxMajor: majorOf(status?.version) });
+    const problems = [...result.problems], warnings = [...result.warnings];
+    // Certbot makes ECDSA keys unless it is told otherwise. Vodia's guide says TLS then fails on the PBX.
+    if (result.certificate?.key?.type === "ECDSA") problems.push("it has an ECDSA key, and the PBX needs RSA. Make it again with certbot and add --key-type rsa --rsa-key-size 2048");
+    const reach = await reachOf(domain).catch(() => null);
+    if (noDns(reach)) warnings.push(`${domain} has no DNS record, so nobody can use this address until it has one`);
+    return { domain, certificate, privateKey, view: { domain, status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, names: result.certificate?.names || [], issuer: result.certificate?.issuer || "", until: result.certificate?.validTo || null, hasDns: !noDns(reach) } };
+  };
+  route("get", "/certificates", "admin", async () => ({ tenants: (await tenant("")).names }));
+  route("post", "/certificates/check", "admin", async (req) => { limit(req, "certificate-check", 60); return (await lookAtCertificate(req)).view; });
+  route("post", "/certificates", "admin", async (req, _res, who) => {
+    limit(req, "certificate", 40);
+    const { domain, certificate, privateKey, view } = await lookAtCertificate(req);
+    if (view.problems.length) throw new Problem(422, `Not sent to the PBX: ${view.problems.join("; ")}.`);
+    extra.prove(req, who, `certificate:${domain}`);
+    try { await byPerson(who.user.email, "setup_certificate", () => putCertificateOnPbx({ certificate, privateKey })); }
+    catch (error) { throw new Problem(error instanceof NotApproved ? 409 : 502, error instanceof NotApproved ? "Changes are turned off on this server. Turn them on under Changes and approvals first." : error.message); }
+    log("setup_certificate_applied", who, { domain, issuer: view.issuer, until: view.until });
+    return { ...view, ok: true, live: view.hasDns ? await waitForCertificate(domain, 3) : { good: false, problem: "it has no DNS record" } };
   });
   // A QR code for the phone app: it only holds this server's setup page address.
   let appQr = null;

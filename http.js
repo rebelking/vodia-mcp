@@ -22,7 +22,7 @@ import {
   getRecentActivity,
   getRuntimeInfo,
 } from "./index.js";
-import { apiCatalog, retrieveCallPcap, tenantAllowed } from "./admin.js";
+import { apiCatalog, putCertificateOnPbx, retrieveCallPcap, tenantAllowed, waitForCertificate } from "./admin.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { installSetup } from "./setup-v1.js";
 import {
@@ -193,7 +193,7 @@ app.use("/admin", express.static(resolve(projectRoot, "public"), {
   maxAge: "5m",
 }));
 app.get("/", (_req, res) => res.redirect(302, authService ? "/setup" : "/admin/"));
-if (authService) installSetup(app, { auth: authService, audit, express, callOperation, retrieveCallPcap, tenantNames: (data) => extractVisibleTenantNames(data).filter(tenantAllowed) });
+if (authService) installSetup(app, { auth: authService, audit, express, callOperation, retrieveCallPcap, putCertificateOnPbx, waitForCertificate, tenantNames: (data) => extractVisibleTenantNames(data).filter(tenantAllowed) });
 
 app.get("/api/integrations/cloudflare", requireAdmin, (_req, res) => {
   try { res.json(getCloudflareIntegrationStatus()); }

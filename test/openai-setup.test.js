@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { makeCerts } from "./certs-helper.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pretendAcme } from "./acme-helper.js";
@@ -80,7 +81,7 @@ async function rpc(method, params) {
   const reply = await fetch(base + "/mcp-admin", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${admin}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
   const raw = await reply.text(); return JSON.parse(raw.startsWith("{") ? raw : raw.split("\n").find((l) => l.startsWith("data: ")).slice(6)).result;
 }
-const everything = [];
+const files = makeCerts(), everything = [];
 const call = async (name, args) => { const result = await rpc("tools/call", { name, arguments: args }); everything.push(JSON.stringify(result)); return { bad: Boolean(result.isError), text: result.content.map((i) => i.text).join("\n"), data: result.structuredContent?.data }; };
 const check = async () => { const out = await call("check_openai_setup", { domain: D }); assert.equal(out.bad, false, out.text); return { ...out, setup: out.data.openaiSetup, step: Object.fromEntries(out.data.openaiSetup.steps.map((row) => [row.id, row])) }; };
 async function doFix(row, extra = {}) {
@@ -97,6 +98,7 @@ test.before(async () => {
   process.env.VODIA_MCP_OPENAI_API = `http://127.0.0.1:${openai.address().port}/v1`;
   env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token", VODIA_ADMIN_PROFILE: "full", VODIA_MCP_ACME_DIRECTORY: acme.url(), VODIA_MCP_ACME_POLL_MS: "1", PBX_BASE_URL: "https://203.0.113.5", VODIA_MCP_CLOUDFLARE_API: `http://127.0.0.1:${cloudflare.address().port}/client/v4`, VODIA_MCP_DNS_PROPAGATION_TIMEOUT_MS: "1", VODIA_MCP_DNS_PROPAGATION_RESOLVERS: "127.0.0.1", VODIA_MCP_OPENAI_API: process.env.VODIA_MCP_OPENAI_API,
     VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p", VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
+  writeFileSync(join(dir, "ca.pem"), files["ca.pem"]); env.NODE_EXTRA_CA_CERTS = join(dir, "ca.pem");
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((d) => setTimeout(d, 100)); }
   admin = /"(?:token|pat|value)":\s*"([^"]+)"/.exec(cli("create-pat", "--user-id", JSON.parse(cli("create-admin", "--email", "owner@example.com", "--name", "Owner")).id, "--name", "t", "--scopes", "mcp:read,mcp:admin"))[1];
@@ -137,7 +139,7 @@ test("a new customer goes from nothing to ready, one approved step at a time", a
   const off = await call("plan_tenant_certificate", { domain: D }); assert.ok(off.bad); assert.match(off.text, /"System-wide changes" switch is off/);
   await web("/permissions", { name: "system", on: true, proof: proof(PASSWORD) });
   pbxCerts.refuse = true; const refused = await doFix(now.step.name); pbxCerts.refuse = false;
-  assert.ok(refused.done.bad); assert.match(refused.done.text, /PBX did not take it \(HTTP 403\)/);
+  assert.ok(refused.done.bad); assert.match(refused.done.text, /PBX did not take the certificate \(HTTP 403\)/);
   const cert = await doFix(now.step.name); assert.equal(cert.done.bad, false, cert.done.text); assert.match(cert.done.text, /opens with a valid certificate/);
   assert.ok(JSON.stringify(cert.item).includes(`_acme-challenge.${D}`), "the approval page shows the temporary record");
   assert.equal(pbxCerts.length, 1); assert.equal(pbxCerts[0].type, "domain"); assert.match(pbxCerts[0].public, /BEGIN CERTIFICATE/); assert.match(pbxCerts[0].private, /BEGIN PRIVATE KEY/);
@@ -238,4 +240,23 @@ test("a refused key, another project, an empty address setting and an unknown te
 test("the builder card shows the same steps, and no key or signing secret ever reaches the AI app", async () => {
   const shown = await call("show_voice_agent_builder", { domain: D }); assert.equal(shown.data.openaiSetup.steps.length, 6);
   const all = everything.join("\n"); for (const secret of [SHARED, OWN, SECRET, "cf-secret-token"]) assert.ok(!all.includes(secret));
+});
+
+test("a certificate made with certbot goes from the setup page to the PBX, checked first", async () => {
+  const good = { domain: D, certificate: files["leaf.pem"] + files["int.pem"], privateKey: files["leaf.key"] }, before = pbxCerts.length;
+  assert.deepEqual((await web("/certificates")).tenants, [D]);
+  const seen = await web("/certificates/check", good); assert.deepEqual(seen.problems, []); assert.equal(seen.status, "warn", "it ends within 30 days");
+  assert.match((await web("/certificates/check", { ...good, certificate: files["leaf.pem"] })).problems.join(), /intermediate/, "cert.pem instead of fullchain.pem");
+  for (const [bad, why] of [[{ privateKey: files["other.key"] }, /does not belong to this certificate/], [{ privateKey: files["leaf-enc.key"] }, /protected by a password/], [{ domain: "nobody.example.com" }, /not on this PBX/], [{ privateKey: "" }, /both files/], [{ domain: "" }, /Choose a tenant/]]) {
+    const no = await web("/certificates", { ...good, ...bad, proof: proof(PASSWORD) }); assert.match(no.error, why);
+  }
+  const ec = join(dir, "ec"); execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", `${ec}.key`, "-out", `${ec}.pem`, "-days", "60", "-subj", `/CN=${D}`, "-addext", `subjectAltName=DNS:${D}`], { stdio: "ignore" });
+  const { readFileSync } = await import("node:fs");
+  assert.match((await web("/certificates/check", { domain: D, certificate: readFileSync(`${ec}.pem`, "utf8"), privateKey: readFileSync(`${ec}.key`, "utf8") })).problems.join(), /--key-type rsa/);
+  assert.equal((await web("/certificates", good)).reason, "confirm", "a person proves it is them"); assert.equal(pbxCerts.length, before, "nothing was sent so far");
+  ai.reach = NO_DNS; assert.match((await web("/certificates/check", good)).warnings.join(), /no DNS record/); ai.reach = GOOD;
+  pbxCerts.refuse = true; const refused = await web("/certificates", { ...good, proof: proof(PASSWORD) }); pbxCerts.refuse = false;
+  assert.match(refused.error, /did not take the certificate \(HTTP 403\)/); assert.ok(!JSON.stringify(refused).includes("PRIVATE KEY"));
+  const done = await web("/certificates", { ...good, proof: proof(PASSWORD) }); assert.equal(done.ok, true, JSON.stringify(done)); assert.equal(done.live.good, true);
+  assert.deepEqual(pbxCerts.at(-1), { type: "domain", public: good.certificate, private: good.privateKey }); assert.ok(!JSON.stringify(done).includes("PRIVATE KEY"));
 });

@@ -448,6 +448,7 @@ function setupPage(state, link) {
     ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
     ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
     ...(state.admin ? [["voice", "AI voice agents", () => [aiKeysCard()]]] : []),
+    ...(state.admin ? [["certificates", "Certificates", () => [certificatesCard()]]] : []),
     ["phone", "Phone app", () => [phoneCard()]],
     ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
     ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
@@ -498,6 +499,32 @@ function notificationsBox() {
   }
   paint().catch((error) => spot.replaceChildren(note("bad", error.message || "Could not set up notifications.")));
   return box;
+}
+// A certificate someone already has, such as one from certbot: checked here, then sent straight to the PBX.
+function certificatesCard() {
+  const spot = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Loading\u2026"));
+  const paint = ({ tenants }) => {
+    const id = "c" + ++ids, box = h("div", { className: "stack" });
+    const tenant = h("select", { id, required: true }, h("option", { value: "" }, "Choose a tenant"), ...tenants.map((name) => h("option", { value: name }, name)));
+    const cert = field("Certificate", { type: "file", accept: ".pem,.crt,.cer,.txt" }, "From certbot: fullchain.pem, not cert.pem."), key = field("Private key", { type: "file", accept: ".pem,.key,.txt" }, "From certbot: privkey.pem. Not kept here.");
+    const files = async () => {
+      if (!tenant.value) throw new Error("Choose a tenant.");
+      if (!cert.input.files[0] || !key.input.files[0]) throw new Error("Choose both files.");
+      return { domain: tenant.value, certificate: await cert.input.files[0].text(), privateKey: await key.input.files[0].text() };
+    };
+    const list = (rows) => h("ul", {}, ...rows.map((row) => h("li", {}, row)));
+    const found = (seen) => [seen.problems.length ? note("bad", h("b", {}, "Don't use this one yet."), list(seen.problems)) : note("good", `Good for ${seen.domain}${seen.until ? ` until ${new Date(seen.until).toLocaleDateString()}` : ""}${seen.issuer ? `, from ${seen.issuer}` : ""}.`), seen.warnings.length && note("note", h("b", {}, "Good to know:"), list(seen.warnings))].filter(Boolean);
+    const look = h("button", { type: "button" }, "Only check");
+    look.addEventListener("click", () => run(look, box, "Checking\u2026", async () => box.replaceChildren(...found(await api("/certificates/check", await files())))));
+    spot.replaceChildren(form([h("div", {}, h("label", { htmlFor: id }, "Tenant"), tenant), h("div", { className: "row" }, cert.box, key.box)], "Put it on the PBX", "Sending\u2026", async () => {
+      box.replaceChildren();
+      const done = await sure("/certificates", await files()); key.input.value = ""; cert.input.value = "";
+      box.replaceChildren(note(done.live.good ? "good" : "note", done.live.good ? `Done. https://${done.domain} opens with a valid certificate.` : `The PBX took the certificate, but https://${done.domain} doesn't show it yet: ${done.live.problem}. Look again in a few minutes. The PBX may need a restart.`), ...(done.warnings.length ? [note("note", list(done.warnings))] : []));
+    }, look), box);
+  };
+  api("/certificates").then(paint).catch((error) => spot.replaceChildren(note("bad", error.message)));
+  return section("+", "", "Certificates", "Put a certificate you already have on the PBX, for example one made with certbot. The files are checked first: the right tenant, not expired, complete, and a key that belongs to it.", null,
+    h("div", { className: "stack" }, note("note", "Is the tenant's domain in Cloudflare? Then you don't need files. Ask your AI app: \u201cGet a certificate for customer.example.com\u201d."), spot));
 }
 // AI provider keys for voice agents: typed once here, kept on this server, never shown again or sent to the AI app.
 function aiKeysCard() {
@@ -670,6 +697,7 @@ const ICONS = {
   watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   pbx: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h3"/><circle cx="16" cy="16" r="1.2"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
+  certificates: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 8h6M7 11h4"/><circle cx="16" cy="14" r="3"/><path d="M14.5 16.5V21l1.5-1 1.5 1v-4.5"/>',
   changes: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
   email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',

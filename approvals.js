@@ -81,6 +81,8 @@ export function requireApproved() {
 }
 // Puts back a temporary setting from an approved change, even if changes were turned off since.
 export const finishing = (work) => { const before = approvedWork.getStore(); if (!before) throw new NotApproved("Blocked: no person approved this change."); return approvedWork.run({ ...before, finishing: true }, work); };
+// A person doing something on the signed-in setup page, after proving it is them. AI apps can't reach that page.
+export const byPerson = (approvedBy, name, work) => approvedWork.run({ name, approval: { asked: true, approvedBy, at: new Date().toISOString(), appliedOn: "the setup page" } }, work);
 export const approved = (client) => { requireApproved(); return client; };
 
 // --- What a person sees before approving. Built from the saved plan, never from the AI's words. ---

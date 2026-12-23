@@ -1,3 +1,11 @@
+## December 23, 2026 — Put your own certificate on the PBX, for example from certbot (test branch setup-updates)
+
+- New page **Certificates** on the setup page: choose the tenant, `fullchain.pem` and `privkey.pem`, and send them to the PBX. For domains that are not in Cloudflare, or a certificate you already have.
+- The files are checked first, and nothing is sent when something is wrong: another tenant, expired, missing intermediate (cert.pem instead of fullchain.pem), a key that doesn't belong to it or has a password, a key type the PBX can't use (certbot's default ECDSA). It also says so when the tenant has no DNS record.
+- You confirm with your passkey or password. The private key goes straight to the PBX: it is not kept, not logged, and never goes through the AI app.
+- Afterwards it opens the tenant's address to see whether the PBX uses the certificate.
+- The OpenAI setup points to this page when Cloudflare doesn't cover the tenant.
+
 ## December 23, 2026 — Cloudflare saved on the setup page now works (test branch setup-updates)
 
 - Fixed: the Cloudflare token saved on the **AWS, Microsoft 365 and Cloudflare** page showed "Configured", but the DNS and certificate tools said "Cloudflare is not configured". They read another place. Now they use the token from that page, at once, without a restart. No need to enter it again.

@@ -17,6 +17,7 @@
 // Nothing secret is returned: no PEM, no private key, only what is printed on the certificate.
 import { X509Certificate, createPrivateKey, createPublicKey } from "node:crypto";
 import { rootCertificates, connect } from "node:tls";
+import { readFileSync } from "node:fs";
 import { Resolver } from "node:dns/promises";
 
 export const WARN_DAYS = 30;
@@ -63,7 +64,9 @@ export function keyOf(x509) {
 }
 
 const isSelfSigned = (x) => { try { return x.issuer === x.subject && x.verify(x.publicKey); } catch { return false; } };
-const ROOTS = (() => { const list = []; for (const pem of rootCertificates) { try { list.push(new X509Certificate(pem)); } catch {} } return list; })();
+const ROOTS = (() => { const list = []; // A company's own CA counts too, given to Node the usual way.
+  let own = []; try { if (process.env.NODE_EXTRA_CA_CERTS) own = pemBlocks(readFileSync(process.env.NODE_EXTRA_CA_CERTS, "utf8")); } catch {}
+  for (const pem of [...rootCertificates, ...own]) { try { list.push(new X509Certificate(pem)); } catch {} } return list; })();
 // Is the last certificate of the chain signed by a root everyone trusts (or a root itself)?
 function endsAtRoot(last, extra = []) {
   const roots = extra.length ? [...ROOTS, ...extra] : ROOTS;

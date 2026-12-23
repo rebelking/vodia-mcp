@@ -81,3 +81,5 @@ label.check input[type=checkbox], label.check input[type=radio] { width: 18px; h
 .phone-steps { align-items: stretch; } .phone-steps .card { flex: 1; min-width: 220px; margin: 0; padding: 18px; } .phone-steps ol { margin: 8px 0 0; padding-left: 20px; }
 .debug-preview { max-height: 260px; overflow: auto; font-size: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; white-space: pre-wrap; word-break: break-all; }
 .pair-code { font: 700 34px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 4px; color: var(--ink); padding: 10px 0; }
+
+input[type="file"] { padding-top: 10px; padding-bottom: 10px; height: auto; }

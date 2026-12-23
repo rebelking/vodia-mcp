@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
 import { containsRedacted, isSensitiveKey } from "./redact.js";
-import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
+import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, NotApproved, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
 import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
 import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, RESTART_TYPES, restartChoices, restartNote, restartNow, sameVersion, scheduleRestart } from "./pbx-maintenance-v1.js";
@@ -3848,6 +3848,22 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
 }
 
+// Puts a certificate with its private key on the PBX. An error never repeats what was sent: it holds the key.
+export async function putCertificateOnPbx({ certificate, privateKey }) {
+  try { await rawRequest(operationsById.get("post_rest_system_certs"), { body: { type: "domain", public: certificate, private: privateKey } }); }
+  catch (error) {
+    if (error instanceof NotApproved) throw error;
+    const code = /HTTP \d{3}/.exec(String(error?.message))?.[0];
+    throw new Error(`The PBX did not take the certificate${code ? ` (${code})` : ""}.${/40[13]/.test(code || "") ? " The PBX login of this server needs system administrator rights." : ""}`);
+  }
+}
+// Whether the tenant's address really opens with a good certificate now. The PBX can need a moment.
+export async function waitForCertificate(domain, tries = 6) {
+  let seen = null;
+  for (let i = 0; i < tries; i += 1) { seen = await reachOf(domain).catch(() => null); if (seen?.reached && seen.status !== "fail") break; await sleep(Number(process.env.VODIA_MCP_ACME_POLL_MS || 3000)); }
+  return { good: Boolean(seen?.reached && seen.status !== "fail"), problem: (seen?.problems || [])[0] || "could not be checked" };
+}
+
 // Plans for snapshot restores and deletes, software updates and restarts. Each has its own apply tool.
 const maintenancePlans = keepPlans(new Map(), (plan) => ({
   title: plan.title,
@@ -4161,15 +4177,11 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
           const id = await createSavedCloudflareProofRecord({ name: record, value });
           return () => deleteSavedCloudflareDnsRecordById({ recordId: id, expectedName: record }).catch(() => { left = record; });
         } });
-        // An error never repeats what was sent: it holds the private key.
-        try { await rawRequest(operationsById.get("post_rest_system_certs"), { body: { type: "domain", public: made.certificate, private: made.privateKey } }); }
-        catch (error) { throw new Error(`The certificate was made, but the PBX did not take it${/HTTP \d{3}/.exec(String(error?.message))?.[0] ? ` (${/HTTP \d{3}/.exec(String(error.message))[0]})` : ""}. The PBX login of this server needs system administrator rights.`); }
-        let seen = null;
-        for (let i = 0; i < 6; i += 1) { seen = await reachOf(plan.domain).catch(() => null); if (seen?.reached && seen.status !== "fail") break; await sleep(Number(process.env.VODIA_MCP_ACME_POLL_MS || 3000)); }
-        const good = Boolean(seen?.reached && seen.status !== "fail"), day = made.expires.slice(0, 10);
-        rows.push({ label: "Certificate", before: plan.rows[1].after, after: `${made.issuer}, until ${day}`, status: "ok" }, { label: `https://${plan.domain}`, after: good ? "opens with a valid certificate" : "not using it yet", status: good ? "ok" : "unchecked", ...(good ? {} : { note: (seen?.problems || [])[0] || "Could not be checked." }) });
+        await putCertificateOnPbx(made);
+        const { good, problem } = await waitForCertificate(plan.domain), day = made.expires.slice(0, 10);
+        rows.push({ label: "Certificate", before: plan.rows[1].after, after: `${made.issuer}, until ${day}`, status: "ok" }, { label: `https://${plan.domain}`, after: good ? "opens with a valid certificate" : "not using it yet", status: good ? "ok" : "unchecked", ...(good ? {} : { note: problem }) });
         if (left) rows.push({ label: "Check record in Cloudflare", after: "still there", status: "bad", note: `Remove the TXT record ${left} by hand.` });
-        text = `${plan.domain} has a Let's Encrypt certificate until ${day}. ${good ? "The PBX uses it: the address opens with a valid certificate." : `The PBX took it, but the address does not show it yet (${(seen?.problems || [])[0] || "could not be checked"}). Check again with check_certificates in a few minutes; the PBX may need a restart.`}${left ? ` The TXT record ${left} could not be removed from Cloudflare; remove it by hand.` : ""}`;
+        text = `${plan.domain} has a Let's Encrypt certificate until ${day}. ${good ? "The PBX uses it: the address opens with a valid certificate." : `The PBX took it, but the address does not show it yet (${problem}). Check again with check_certificates in a few minutes; the PBX may need a restart.`}${left ? ` The TXT record ${left} could not be removed from Cloudflare; remove it by hand.` : ""}`;
       } else if (plan.kind === "snapshot" && plan.mcp && plan.action === "delete") {
         const gone = removeSnapshot(plan.snapshotId);
         rows.push({ label: `Snapshot ${plan.snapshotId}`, before: "kept", after: gone ? "deleted" : "already gone", status: "ok" });
