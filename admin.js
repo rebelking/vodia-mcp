@@ -21,7 +21,8 @@ import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
 import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
-import { getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
+import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
+import { issueCertificate } from "./acme-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
@@ -4101,10 +4102,37 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan"); }
   });
 
+  server.registerTool("plan_tenant_certificate", {
+    title: "Plan a Let's Encrypt certificate for a tenant",
+    description: "Plan getting a Let's Encrypt certificate for a tenant and putting it on the PBX. Use it when check_certificates or check_openai_setup says the tenant has no valid certificate of its own, for example because the PBX tried before the DNS record existed, or because port 80 is closed. The name is proven with a temporary DNS record in the connected Cloudflare domain, so the PBX is not stopped and nothing is installed on it. Needs a DNS record for the tenant and Cloudflare connected on the setup page. The private key never leaves the server and the PBX. Set renew to replace a certificate that is still good. Never ask for certificate files or keys in the chat. Apply with apply_maintenance_change; it can take two minutes.",
+    inputSchema: { domain: z.string().min(1).max(253), renew: z.boolean().default(false), reason: z.string().min(3).max(500).default("The tenant needs a valid certificate") },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  }, async ({ domain, renew, reason }) => {
+    audit("plan_tenant_certificate", { actor, domain, renew, reason });
+    try {
+      const name = domain.trim().toLowerCase();
+      if (!tenantAllowed(name)) throw new Error(`Tenant '${name}' is outside this server's allowed tenants.`);
+      const names = tenantNamesOf((await callOperation("get_rest_system_domains", {})).data).map((row) => String(row).toLowerCase());
+      if (!names.includes(name)) throw new Error(`There is no tenant ${name} on this PBX.`);
+      if (!isPublicName(name)) throw new Error(`Let's Encrypt only gives certificates for public names, and "${name}" is not one.`);
+      const cloudflare = getCloudflareIntegrationStatus(), zone = String(cloudflare?.domain || "").toLowerCase();
+      if (!cloudflare?.configured || !zone) throw new Error("Cloudflare is not connected. A person connects it on the setup page. Nothing was planned.");
+      if (!name.endsWith(`.${zone}`) && name !== zone) throw new Error(`The connected Cloudflare domain is ${zone}, which doesn't cover ${name}. Nothing was planned.`);
+      const seen = await reachOf(name).catch(() => null);
+      if (noDns(seen)) throw new Error(`${name} has no DNS record yet. Make it first with cloudflare_plan_create_dns_record. Nothing was planned.`);
+      if (seen?.reached && seen.status === "ok" && !renew) throw new Error(`${name} already has a valid certificate${seen.served?.validTo ? ` until ${String(seen.served.validTo).slice(0, 10)}` : ""}. Nothing was planned. Set renew to replace it anyway.`);
+      const plan = savePlan({ kind: "certificate", tool: "plan_tenant_certificate", title: "Get a Let's Encrypt certificate and put it on the PBX", where: name, about: "The PBX keeps running.",
+        rows: [{ name: "certificate for", after: name }, { name: "now", after: seen?.reached ? (seen.problems || [])[0] || "a valid certificate, replaced early" : "could not be checked" }, { name: "DNS in Cloudflare", after: `a TXT record _acme-challenge.${name}, removed again right after` }, { name: "Let's Encrypt terms", after: "accepted for this certificate" }, { name: "valid for", after: "about 90 days" }],
+        reason, path: "/rest/system/certs", risk: "critical", needs: ["system"], domain: name, zone, requiredConfirmation: `GET CERTIFICATE FOR ${name}` });
+      return planOut(plan, `Planned: a Let's Encrypt certificate for ${name}. Nothing has changed yet.`);
+    } catch (error) { return failure(error, "plan certificate"); }
+  });
+
   server.registerTool("apply_maintenance_change", {
     _meta: receiptMeta,
     title: "Apply a snapshot, software update or restart plan",
-    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart or plan_openai_webhook, with its exact confirmation.",
+    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook or plan_tenant_certificate, with its exact confirmation.",
     inputSchema: { change_id: z.string().min(1).max(200), confirmation: z.string().min(1).max(512) },
     outputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -4126,6 +4154,22 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         const made = await setUpWebhook(key, { url: plan.url, name: webhookName(plan.domain) });
         rows.push({ label: `OpenAI webhook to ${plan.url}`, after: made.did, status: "ok" }, { label: "Sample call message", after: made.answered ? `HTTP ${made.answered}` : "not checked", status: made.reach === "ok" ? "ok" : "unchecked", note: made.note });
         text = `OpenAI webhook ${made.did}: calls go to ${plan.url}. ${made.note}`;
+      } else if (plan.kind === "certificate") {
+        if (String(getCloudflareIntegrationStatus()?.domain || "").toLowerCase() !== plan.zone) throw new Error("The connected Cloudflare domain changed after the plan was made. Nothing was changed. Plan it again.");
+        let left = null;
+        const made = await issueCertificate(plan.domain, { zone: plan.zone, putTxt: async (record, value) => {
+          const id = await createSavedCloudflareProofRecord({ name: record, value });
+          return () => deleteSavedCloudflareDnsRecordById({ recordId: id, expectedName: record }).catch(() => { left = record; });
+        } });
+        // An error never repeats what was sent: it holds the private key.
+        try { await rawRequest(operationsById.get("post_rest_system_certs"), { body: { type: "domain", public: made.certificate, private: made.privateKey } }); }
+        catch (error) { throw new Error(`The certificate was made, but the PBX did not take it${/HTTP \d{3}/.exec(String(error?.message))?.[0] ? ` (${/HTTP \d{3}/.exec(String(error.message))[0]})` : ""}. The PBX login of this server needs system administrator rights.`); }
+        let seen = null;
+        for (let i = 0; i < 6; i += 1) { seen = await reachOf(plan.domain).catch(() => null); if (seen?.reached && seen.status !== "fail") break; await sleep(Number(process.env.VODIA_MCP_ACME_POLL_MS || 3000)); }
+        const good = Boolean(seen?.reached && seen.status !== "fail"), day = made.expires.slice(0, 10);
+        rows.push({ label: "Certificate", before: plan.rows[1].after, after: `${made.issuer}, until ${day}`, status: "ok" }, { label: `https://${plan.domain}`, after: good ? "opens with a valid certificate" : "not using it yet", status: good ? "ok" : "unchecked", ...(good ? {} : { note: (seen?.problems || [])[0] || "Could not be checked." }) });
+        if (left) rows.push({ label: "Check record in Cloudflare", after: "still there", status: "bad", note: `Remove the TXT record ${left} by hand.` });
+        text = `${plan.domain} has a Let's Encrypt certificate until ${day}. ${good ? "The PBX uses it: the address opens with a valid certificate." : `The PBX took it, but the address does not show it yet (${(seen?.problems || [])[0] || "could not be checked"}). Check again with check_certificates in a few minutes; the PBX may need a restart.`}${left ? ` The TXT record ${left} could not be removed from Cloudflare; remove it by hand.` : ""}`;
       } else if (plan.kind === "snapshot" && plan.mcp && plan.action === "delete") {
         const gone = removeSnapshot(plan.snapshotId);
         rows.push({ label: `Snapshot ${plan.snapshotId}`, before: "kept", after: gone ? "deleted" : "already gone", status: "ok" });

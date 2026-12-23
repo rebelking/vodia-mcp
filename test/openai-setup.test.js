@@ -6,6 +6,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pretendAcme } from "./acme-helper.js";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { openAiSetup, findWebhook, isPublicName, CALL_EVENT } from "../openai-setup-v1.js";
 
@@ -17,7 +18,7 @@ const trunkFull = {};
 // A new customer: no dial plan yet, and no default.
 const settings = { default_dialplan: "", openai_prefix: "grok" };
 let plans = [];
-const agents = [];
+const agents = [], pbxCerts = [];
 const agentSettings = { dial_plan: "" };
 const dialplan = { name: "Default", global: false, glob: "", dnc: true, starcodes: "", internal: true, dps: [{ id: "29", preference: "10", trunk: "3", pattern: "*", replacement: "", cmc: "", sf: "", dis: "false" }] };
 const body = (parts) => { try { return JSON.parse(Buffer.concat(parts).toString() || "{}"); } catch { return {}; } };
@@ -30,6 +31,7 @@ const pbx = createServer((req, res) => {
     if (path === `/rest/domain/${D}/dialplans`) { if (post) { plans.push({ name: body(parts).name, value: "1", inuse: false }); return res.end("1"); } return res.end(JSON.stringify(plans)); }
     if (path === `/rest/domain/${D}/settings`) { if (post) Object.assign(settings, body(parts)); return res.end(JSON.stringify(settings)); }
     if (path === `/rest/domain/${D}/edit_dialplan`) { if (post) Object.assign(dialplan, body(parts)); return res.end(JSON.stringify(new URL(req.url, "http://pbx").searchParams.get("dialplan") === "2" ? { ...dialplan, name: "Sales", dps: [] } : dialplan)); }
+    if (path === "/rest/system/certs" && post) { if (pbxCerts.refuse) { res.statusCode = 403; return res.end(Buffer.concat(parts)); } pbxCerts.push(body(parts)); ai.reach = GOOD; return res.end("true"); }
     if (path === `/rest/domain/${D}/user_settings/800`) return res.end(JSON.stringify(agentSettings));
     if (path === `/rest/domain/${D}/users`) return res.end(JSON.stringify([{ usertype: "extensions", name: "100", alias: ["100"], displayname: "Front Desk" }, ...agents]));
     if (path === `/rest/ivrnode/801@${D}/settings`) return res.end(JSON.stringify({ match: "!1!100!" }));
@@ -64,11 +66,13 @@ const cloudflare = createServer((req, res) => {
     if (path === "/user/tokens/verify") return send({ status: "active" });
     if (path === "/zones") return send([{ id: "z1", name: "example.com", status: "active", account: { name: "Test" } }]);
     if (path === "/zones/z1/dns_records" && req.method === "POST") { const made = { id: `r${cloud.records.length + 1}`, ...body(parts) }; cloud.records.push(made); return send(made); }
+    if (req.method === "DELETE") { cloud.records = cloud.records.filter((row) => !path.endsWith(`/${row.id}`)); return send({}); }
     if (path.startsWith("/zones/z1/dns_records/")) return send(cloud.records.find((row) => path.endsWith(`/${row.id}`)) || null);
     if (path === "/zones/z1/dns_records") return send(cloud.records.filter((row) => !at.searchParams.get("name") || row.name === at.searchParams.get("name")));
     send(null);
   });
 });
+const acme = pretendAcme((name) => cloud.records.filter((row) => row.type === "TXT" && row.name === name).map((row) => row.content.replaceAll('"', "")));
 let env, server, admin, cookie, csrf;
 const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const web = async (path, data) => { const reply = await fetch(base + "/setup-api" + path, { method: data ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, cookie: cookie || "", "x-setup-csrf": csrf || "" }, ...(data ? { body: JSON.stringify(data) } : {}) }); const out = await reply.json(); Object.defineProperty(out, "cookie", { value: reply.headers.get("set-cookie") || "" }); return out; };
@@ -89,9 +93,9 @@ async function doFix(row, extra = {}) {
 }
 
 test.before(async () => {
-  await new Promise((d) => pbx.listen(0, "127.0.0.1", d)); await new Promise((d) => openai.listen(0, "127.0.0.1", d)); await new Promise((d) => cloudflare.listen(0, "127.0.0.1", d));
+  await new Promise((d) => pbx.listen(0, "127.0.0.1", d)); await new Promise((d) => openai.listen(0, "127.0.0.1", d)); await new Promise((d) => cloudflare.listen(0, "127.0.0.1", d)); await acme.listen();
   process.env.VODIA_MCP_OPENAI_API = `http://127.0.0.1:${openai.address().port}/v1`;
-  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token", VODIA_ADMIN_PROFILE: "operator", PBX_BASE_URL: "https://203.0.113.5", VODIA_MCP_CLOUDFLARE_API: `http://127.0.0.1:${cloudflare.address().port}/client/v4`, VODIA_MCP_DNS_PROPAGATION_TIMEOUT_MS: "1", VODIA_MCP_DNS_PROPAGATION_RESOLVERS: "127.0.0.1", VODIA_MCP_OPENAI_API: process.env.VODIA_MCP_OPENAI_API,
+  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token", VODIA_ADMIN_PROFILE: "full", VODIA_MCP_ACME_DIRECTORY: acme.url(), VODIA_MCP_ACME_POLL_MS: "1", PBX_BASE_URL: "https://203.0.113.5", VODIA_MCP_CLOUDFLARE_API: `http://127.0.0.1:${cloudflare.address().port}/client/v4`, VODIA_MCP_DNS_PROPAGATION_TIMEOUT_MS: "1", VODIA_MCP_DNS_PROPAGATION_RESOLVERS: "127.0.0.1", VODIA_MCP_OPENAI_API: process.env.VODIA_MCP_OPENAI_API,
     VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p", VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((d) => setTimeout(d, 100)); }
@@ -99,7 +103,7 @@ test.before(async () => {
   const signedIn = await signInWithCode(web, { email: "owner@example.com", password: PASSWORD }); cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
   await web("/changes", { on: true, proof: proof(PASSWORD) }); await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) });
 });
-test.after(() => { server.kill(); cloudflare.close(); pbx.close(); openai.close(); rmSync(dir, { recursive: true, force: true }); });
+test.after(() => { server.kill(); cloudflare.close(); acme.close(); pbx.close(); openai.close(); rmSync(dir, { recursive: true, force: true }); });
 
 test("a new customer goes from nothing to ready, one approved step at a time", async () => {
   let now = await check();
@@ -125,6 +129,19 @@ test("a new customer goes from nothing to ready, one approved step at a time", a
   assert.ok((await call("cloudflare_plan_create_dns_record", { name: "pbx.other.com" })).bad, "only names in the connected domain");
   ai.reach = { reached: true, status: "fail", problems: ["not trusted: DEPTH_ZERO_SELF_SIGNED_CERT"], warnings: [] };
   now = await check(); assert.equal(now.step.name.status, "todo"); assert.match(now.step.name.text, /certificate is not good/);
+  // The certificate: needs the System-wide switch, proves the name in Cloudflare, and lands on the PBX.
+  assert.equal(now.step.name.fix.tool, "plan_tenant_certificate");
+  const off = await call("plan_tenant_certificate", { domain: D }); assert.ok(off.bad); assert.match(off.text, /"System-wide changes" switch is off/);
+  await web("/permissions", { name: "system", on: true, proof: proof(PASSWORD) });
+  pbxCerts.refuse = true; const refused = await doFix(now.step.name); pbxCerts.refuse = false;
+  assert.ok(refused.done.bad); assert.match(refused.done.text, /PBX did not take it \(HTTP 403\)/);
+  const cert = await doFix(now.step.name); assert.equal(cert.done.bad, false, cert.done.text); assert.match(cert.done.text, /opens with a valid certificate/);
+  assert.ok(JSON.stringify(cert.item).includes(`_acme-challenge.${D}`), "the approval page shows the temporary record");
+  assert.equal(pbxCerts.length, 1); assert.equal(pbxCerts[0].type, "domain"); assert.match(pbxCerts[0].public, /BEGIN CERTIFICATE/); assert.match(pbxCerts[0].private, /BEGIN PRIVATE KEY/);
+  assert.equal(cloud.records.filter((row) => row.type === "TXT").length, 0, "the temporary record is gone");
+  assert.ok(!everything.join("").includes("PRIVATE KEY"), "the key never reaches the AI app, also not in an error");
+  const already = await call("plan_tenant_certificate", { domain: D }); assert.ok(already.bad); assert.match(already.text, /already has a valid certificate/);
+  await web("/permissions", { name: "system", on: false, proof: proof(PASSWORD) });
   ai.reach = { reached: false, status: "fail", problems: ["no answer on port 443 within 6 s"] }; assert.equal((await check()).step.name.status, "unknown", "this server may be the one that is blocked");
   ai.reach = GOOD; now = await check(); assert.equal(now.step.name.status, "ok"); assert.equal(now.step.webhook.status, "todo");
   assert.equal(now.step.trunk.project, PROJECT, "the project ID comes from the key, so nobody has to look it up");

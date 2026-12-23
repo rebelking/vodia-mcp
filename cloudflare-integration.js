@@ -286,6 +286,17 @@ export async function createSavedCloudflareARecord({ name, ipv4, ttl = 1, proxie
 }
 
 
+// The record that proves to Let's Encrypt that the name is ours. Several may exist at once, so others are left alone.
+export async function createSavedCloudflareProofRecord({ name, value } = {}) {
+  const { config, token } = cloudflareSavedRow();
+  const zoneName = normalizeDnsName(config.domain), fqdn = normalizeDnsName(name);
+  if (!fqdn.startsWith("_acme-challenge.") || !fqdn.endsWith(`.${zoneName}`)) throw new Error(`'${fqdn}' is not a certificate check record in '${zoneName}'.`);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(String(value || ""))) throw new Error("That is not a certificate check value.");
+  const made = await cf(`/zones/${encodeURIComponent(config.zoneId)}/dns_records`, token, { method: "POST", body: { type: "TXT", name: fqdn, content: `"${value}"`, ttl: 60, comment: "Let's Encrypt check, removed by the Vodia MCP" } });
+  if (!made?.result?.id) throw new Error("Cloudflare returned no ID for the check record.");
+  return made.result.id;
+}
+
 export async function deleteSavedCloudflareDnsRecordById({ recordId, expectedName = "" } = {}) {
   const { config, token } = cloudflareSavedRow();
   const id = String(recordId || "").trim();

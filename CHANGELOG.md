@@ -1,3 +1,11 @@
+## December 23, 2026 — Get a certificate for a tenant (test branch setup-updates)
+
+- New tool **plan_tenant_certificate**: gets a Let's Encrypt certificate for a tenant and puts it on the PBX. For a tenant that has none, for example because its DNS record was made after the tenant.
+- It does the job of Vodia's manual certbot script, but proves the name with a temporary DNS record in the connected Cloudflare domain. The PBX is not stopped, port 80 can stay closed and nothing is installed on the PBX.
+- The OpenAI setup has a **Get a certificate** button when the tenant's address has no valid certificate.
+- Needs Cloudflare connected and the **System-wide changes** switch. A person approves each one. The private key is made in memory, sent only to the PBX, and never kept or shown.
+- Afterwards it opens the tenant's address to see whether the PBX really uses the certificate. It does not renew by itself: check_certificates warns 30 days before the end.
+
 ## December 23, 2026 — DNS records for tenants that already exist (test branch setup-updates)
 
 - When a tenant has no DNS record, the OpenAI setup now has a **Create the DNS record** button. The MCP makes it in Cloudflare after a person approves it, pointing to the PBX, DNS only. It finds the PBX's address by itself, refuses a name that already has a record, and works only inside the connected domain.
