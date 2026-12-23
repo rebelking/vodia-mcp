@@ -177,6 +177,8 @@ function resolveDestination(wanted) {
   return clean === "fallback" || (clean && clean === agent.fallback) ? agent.fallback : ""
 }
 
+// Asking the employee first needs PBX version 70 (call.control and "resume"). On an older one the caller could
+// be left on hold, so the call is transferred directly instead.
 function startTransfer(callId, args) {
   var number = resolveDestination(args.destination)
   if (!number) {
@@ -184,7 +186,7 @@ function startTransfer(callId, args) {
     speak("Say you cannot connect to that, and offer the departments you can transfer to.")
     return
   }
-  if (agent.transferMode === "screened") return screenedTransfer(callId, number, args.reason)
+  if (agent.transferMode === "screened" && typeof call.control === "function") return screenedTransfer(callId, number, args.reason)
   toolResult(callId, { ok: true })
   speak("Say one short sentence: you are transferring the caller now. Do not call any tool.")
   whenSpoken(5000, function() { transferTo(number, "requested") })

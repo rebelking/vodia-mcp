@@ -7,7 +7,7 @@
 - The caller hears the whole "I'm transferring you" or goodbye before it happens, instead of after a fixed wait.
 - The agent no longer asks OpenAI for a second answer while the first is still being spoken, which OpenAI refuses.
 - **Spanish:** add a Spanish greeting and the agent speaks both languages. It starts in Spanish when the PBX language for the call is Spanish.
-- **Ask the employee first:** the agent can call the employee, say who is calling and connect only if they accept. Needs PBX version 70.
+- **Ask the employee first:** the agent can call the employee, say who is calling and connect only if they accept. Needs PBX version 70; on an older one the caller is transferred directly.
 - Planning says when no phone is registered on the fallback or a transfer extension.
 - Fixed: a line break in an agent's name could put code into the script.
 - Agents already on the PBX keep their old script until you update them in the builder.

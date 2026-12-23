@@ -1914,7 +1914,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       greeting: z.string().min(1).max(600), greeting_es: z.string().max(600).optional().describe("Spanish greeting. Setting it lets the agent speak Spanish too"), instructions: z.string().min(1).max(12_000), provider: z.enum(["openai"]).default("openai"),
       model: z.string().max(40).optional(), voice: z.string().max(20).optional(),
       transfers: z.array(z.object({ name: z.string().max(60), number: z.string().max(32) })).max(30).default([]),
-      transfer_mode: z.enum(["direct", "screened"]).default("direct").describe("screened: the AI calls the employee first, says who is calling and connects only if they accept. For extensions, not queues or ring groups with voicemail; needs PBX version 70"),
+      transfer_mode: z.enum(["direct", "screened"]).default("direct").describe("screened: the AI calls the employee first, says who is calling and connects only if they accept. For extensions, not queues or ring groups with voicemail; needs PBX version 70, and transfers directly on an older one"),
       fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(5).max(600).default(10).describe("Seconds to wait for OpenAI before the caller goes to the fallback. At most 12 is used: OpenAI drops a call that is not picked up after about 15 seconds"),
       details: z.array(z.string().max(40)).max(15).default([]), webhook: z.string().max(500).optional(), end_call: z.boolean().default(true), dial: z.string().max(40).optional(),
       key_from: z.string().max(32).default("saved").describe("'saved' for the key on the setup page, or another voice agent's number to reuse its key"),

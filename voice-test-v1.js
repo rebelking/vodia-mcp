@@ -48,6 +48,7 @@ export function playCall(script, opt = {}) {
       if (!opt.noAnswer) for (const at of [700, 750]) add(() => handler({ body: JSON.stringify({ type: "realtime.call.incoming", data: { call_id: "rtc_test" } }) }), at);
     },
   };
+  if (opt.before70) delete call.control;
   const system = { http(request) {
     if (/\/accept$/.test(request.url)) { r.accepts = (r.accepts || 0) + 1; r.accept = JSON.parse(request.body); add(() => request.callback(opt.accept || 200, "{}"), 300); return; }
     r.http.push(JSON.parse(request.body)); add(() => request.callback(200, "{}"), 400);
@@ -93,6 +94,8 @@ export function testAgentCalls(input) {
       add("The employee says no", no.transfers.some((t) => t.to.action === "resume"), "the caller comes back to the assistant");
       const silent = use("transfer_call", { destination: row.name, reason: "Test" });
       add("The employee doesn't answer", silent.cancelled && silent.transfers.some((t) => t.to.action === "resume"), "the ringing stops and the caller comes back");
+      const old = use("transfer_call", { destination: row.name }, { before70: true });
+      add("A PBX older than version 70", person(old)?.to === row.number, "the caller is transferred directly, never left on hold");
       for (const [tool, action] of [["call_accept", "accept"], ["call_reject", "reject"]]) add(`The employee's side: ${action}`, use(tool, {}, { ivraction: "Test caller" }).transfers.some((t) => t.to.action === action), "ok");
     }
     const outside = use("transfer_call", { destination: OUTSIDE });
