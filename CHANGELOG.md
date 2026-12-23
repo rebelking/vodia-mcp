@@ -1,3 +1,12 @@
+## December 23, 2026 — Set up OpenAI for a customer, step by step (test branch setup-updates)
+
+- New card, tool **check_openai_setup**: ask "Set up OpenAI on customer.example.com". It lists what a tenant needs before a voice agent can answer, in order: the OpenAI key, the webhook, the webhook address on the PBX, the trunk and the dial plan. Each missing step has a button that fixes it through the normal approval. The same steps are in the voice agent builder.
+- The key is really tried with OpenAI: a deleted key or a project without the model shows before the first call does.
+- New tool **plan_openai_webhook**: makes the webhook in OpenAI, so nobody has to copy an address into their dashboard. One that is already there is reused. OpenAI then sends a sample message and you see what the PBX answered. If the key may not do this, the card shows the exact address and event to paste. The signing secret is not kept or shown.
+- The project ID for the trunk is filled in when OpenAI gives it with the key; otherwise you type it on the card. A trunk that uses another project than the key is found.
+- **A key for one tenant:** on the setup page, a customer with their own OpenAI account gets their own key. Other tenants keep using the shared one.
+- Can't be checked: whether the OpenAI account has credit, and the sound of a real call.
+
 ## December 23, 2026 — Voice agents: a sturdier script, tested before it is saved (test branch setup-updates)
 
 - **Every new or updated agent is tested first.** Planning an agent plays whole calls against a pretend PBX and OpenAI: OpenAI not picking up, a bad key, no credit, the connection dropping, a long call, transfers, goodbye. The answer and the card say how many passed. No real call is made, so still make one yourself.

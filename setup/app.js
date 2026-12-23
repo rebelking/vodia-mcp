@@ -502,18 +502,30 @@ function notificationsBox() {
 // AI provider keys for voice agents: typed once here, kept on this server, never shown again or sent to the AI app.
 function aiKeysCard() {
   const spot = h("div", { className: "stack" }, h("p", { className: "muted" }, spinner(), "Loading\u2026"));
-  const paint = (keys) => {
+  // A customer with their own OpenAI account: a key for one tenant, used instead of the shared one.
+  const tenantCard = (tenants) => {
+    const box = h("div", { className: "stack" });
+    const tenant = field("Tenant", { autocomplete: "off", spellcheck: false, placeholder: "customer.example.com" }), key = field("OpenAI API key for this tenant", { type: "password", autocomplete: "off", spellcheck: false, placeholder: "Starts with sk-" });
+    const list = tenants.map((row) => {
+      const remove = h("button", { type: "button" }, "Remove");
+      remove.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paint(await api("/ai-keys/remove", { provider: row.provider, tenant: row.tenant }))));
+      return h("div", { className: "row" }, h("span", {}, `${row.tenant}: ends in ${row.endsWith}`), remove);
+    });
+    return h("div", { className: "card" }, h("p", { className: "muted" }, "A customer with their own OpenAI account gets their own key. Tenants without one use the shared OpenAI key above."), ...list,
+      form([tenant.box, key.box], "Save tenant key", "Saving\u2026", async () => { if (!tenant.input.value.trim()) throw new Error("Type the tenant's name."); const saved = await api("/ai-keys", { provider: "openai", tenant: tenant.input.value, key: key.input.value }); key.input.value = ""; paint(saved); }), box);
+  };
+  const paint = ({ keys, tenants = [] }) => {
     spot.replaceChildren(...Object.entries(keys).map(([id, info]) => {
       const box = h("div", { className: "stack" });
       const key = field(`${info.label} API key`, { type: "password", autocomplete: "off", spellcheck: false, placeholder: info.saved ? `Saved, ends in ${info.endsWith}. Type a new one to replace it.` : info.hint }, info.saved ? `Saved by ${info.changedBy} on ${new Date(info.changedAt).toLocaleString()}.` : "Not saved yet.");
       const remove = info.saved ? h("button", { type: "button" }, "Remove") : null;
-      remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paint((await api("/ai-keys/remove", { provider: id })).keys)));
-      return h("div", { className: "card" }, form([key.box], info.saved ? "Replace key" : "Save key", "Saving\u2026", async () => { const saved = await api("/ai-keys", { provider: id, key: key.input.value }); key.input.value = ""; paint(saved.keys); }, remove), box);
-    }));
+      remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paint(await api("/ai-keys/remove", { provider: id }))));
+      return h("div", { className: "card" }, form([key.box], info.saved ? "Replace key" : "Save key", "Saving\u2026", async () => { const saved = await api("/ai-keys", { provider: id, key: key.input.value }); key.input.value = ""; paint(saved); }, remove), box);
+    }), tenantCard(tenants));
   };
-  api("/ai-keys").then((data) => paint(data.keys)).catch((error) => spot.replaceChildren(note("bad", error.message)));
+  api("/ai-keys").then((data) => paint(data)).catch((error) => spot.replaceChildren(note("bad", error.message)));
   return section("\u{1F399}", "", "AI voice agents", "The AI provider keys your voice agents use. A key is put into an agent's script only when an approved change is sent to the PBX. It is never shown to your AI app, and you can't read it back here.", null,
-    note("note", "Build an agent by asking your AI app, for example: \u201cCreate a voice agent for the hotel front desk on grandmaple.\u201d A builder card opens where you fill it in together."), spot);
+    note("note", "Build an agent by asking your AI app, for example: \u201cCreate a voice agent for the hotel front desk on grandmaple.\u201d A builder card opens where you fill it in together. For a new customer, first ask \u201cSet up OpenAI on grandmaple\u201d: it shows what is still missing and fixes it step by step."), spot);
 }
 // The setup page as an app on a phone: scan the code, then add it to the home screen.
 function phoneCard() {

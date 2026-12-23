@@ -19,7 +19,8 @@ import { testAgentCalls, checkAgentScript } from "./voice-test-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
-import { aiKeyStatus, getAiKey } from "./ai-keys-v1.js";
+import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
+import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
@@ -388,7 +389,7 @@ function operationPolicy(operation, { safeWrapper = false, riskOverride } = {}) 
 // The AI key for a voice agent script: from the setup page's saved keys, or from another agent's script.
 async function loadSecret(fill, callOperation) {
   if (fill.key) return;
-  if (fill.saved) fill.key = getAiKey(fill.provider);
+  if (fill.saved) fill.key = getAiKey(fill.provider, fill.tenant);
   else if (fill.fromAccount) {
     const read = await callOperation("get_rest_ivrnode_account_webtempl", { pathParams: { account: fill.fromAccount }, queryParams: { name: "ivrnode.js" } });
     fill.key = keyInScript(read.data?.content);
@@ -1812,6 +1813,32 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     } catch (error) { return failure(error, "voice agent route check"); }
   });
 
+  // The whole way from a tenant to OpenAI, as a checklist with a fix for each step.
+  const setupOf = async (domain, agent, dial) => {
+    const read = async (operationId, pathParams) => { try { const data = (await callOperation(operationId, { pathParams })).data; return Array.isArray(data) ? data[0] : data; } catch { return null; } };
+    const [route, settings] = await Promise.all([openAiRoute(domain, agent, dial), read("get_rest_domain_domain_settings", { domain })]);
+    const trunk = route.trunk ? await read("get_rest_domain_domain_edit_trunk_trunk_id", { domain, trunk_id: route.trunk.id }) : null;
+    const base = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+    const setup = await openAiSetup({ domain, key: getAiKey("openai", domain), keyOwn: hasOwnAiKey("openai", domain), model: OPENAI_MODELS[0], route, trunk, prefix: settings && Object.hasOwn(settings, "openai_prefix") ? String(settings.openai_prefix ?? "") : null, setupPage: base ? `${base}/setup` : "" });
+    return { route, setup };
+  };
+
+  server.registerTool("check_openai_setup", {
+    title: "Set up OpenAI for voice agents",
+    description: "Start here when someone wants AI voice agents on a tenant that doesn't have them yet, or asks what is missing for OpenAI. Shows a card with the steps in order and a button that fixes each one: the OpenAI key (saved on the setup page, for this tenant or shared), whether it works, the OpenAI webhook that tells the PBX about calls, the webhook address on the PBX, the OpenAI trunk and the dial plan. Never ask for the API key in the chat. In apps without cards, do the steps one at a time with each step's fix tool and arguments. When it is ready, go on with show_voice_agent_builder. Read-only: each fix is its own change with the normal approval.",
+    inputSchema: { domain: z.string().min(1).max(253) },
+    outputSchema,
+    _meta: { ui: { resourceUri: VOICE_AGENT_CARD_URI }, "ui/resourceUri": VOICE_AGENT_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+  }, async ({ domain }) => {
+    audit("check_openai_setup", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const { setup } = await setupOf(domain);
+      return success({ domain, openaiSetup: setup }, {}, setupText(setup));
+    } catch (error) { return failure(error, "OpenAI setup check"); }
+  });
+
   server.registerTool("show_voice_agent_builder", {
     title: "Show the voice agent builder card",
     description: "Show a card for creating or editing an AI voice agent (a Vodia voice agent account plus its ivrnode.js script) together with the person. It shows Vodia's voice agent templates, starting points by kind of business, the tenant's real extensions for transfers, the voices and whether an AI provider key is saved. The person describes the business and edits the greeting, instructions, transfers and fallback; the card then plans the change with plan_voice_agent and it goes through the normal approval. Use it whenever someone wants to create or change a voice agent. Pass what they already said as prefill (agent number, name, company, company_type, greeting, instructions, transfers). To edit an existing agent, pass its number as prefill.agent. In apps without cards, ask in words and call plan_voice_agent. Read-only.",
@@ -1839,15 +1866,16 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       const usedNumbers = new Set(accounts.map((row) => row.number));
       let suggested = "800"; for (let n = 800; n < 1000; n += 1) if (!usedNumbers.has(String(n))) { suggested = String(n); break; }
+      const ready = await setupOf(domain, editing?.agent, editing?.settings?.dial);
       const data = {
         domain, templates: VOICE_AGENT_TEMPLATES, presets: COMPANY_PRESETS.map(({ id, name, transfers, details }) => ({ id, name, transfers, details })),
         presetText: Object.fromEntries(COMPANY_PRESETS.map((item) => [item.id, presetFor(item.id, "{company}")])),
         voices: OPENAI_VOICES, models: OPENAI_MODELS, accounts: accounts.filter((row) => row.type !== "ivrnodes" || true), agents, suggestedNumber: suggested,
-        openaiRoute: await openAiRoute(domain, editing?.agent, editing?.settings?.dial),
-        keys: aiKeyStatus(), keyFromAgents: agents.map((row) => row.number), prefill: prefill || {}, editing,
+        openaiRoute: ready.route, openaiSetup: ready.setup,
+        keys: aiKeyStatus(domain), keyFromAgents: agents.map((row) => row.number), prefill: prefill || {}, editing,
         apply: { planTool: "plan_voice_agent", applyTool: "apply_vodia_change", batchPlanTool: "plan_account_batch", batchApplyTool: "apply_account_batch" },
       };
-      return success(data, { domain, agents: agents.length }, "The voice agent builder card is shown. Wait for the person to fill it in and press Create agent. If no card is shown, ask what the business does, the agent's number and name, the greeting, who it can transfer to and the fallback extension, then call plan_voice_agent." + routeText(data.openaiRoute));
+      return success(data, { domain, agents: agents.length }, "The voice agent builder card is shown. Wait for the person to fill it in and press Create agent. If no card is shown, ask what the business does, the agent's number and name, the greeting, who it can transfer to and the fallback extension, then call plan_voice_agent." + routeText(data.openaiRoute) + (ready.setup.status === "todo" ? ` OPENAI IS NOT FULLY SET UP on ${domain}: ${setupText(ready.setup)}` : ""));
     } catch (error) { return failure(error, "voice agent builder"); }
   });
 
@@ -1937,8 +1965,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (args.fallback && !known.has(String(args.fallback).trim())) throw new Error(`The fallback ${args.fallback} is not an account on ${domain}.`);
       let keySource;
       if (key_from === "saved") {
-        if (!getAiKey("openai")) throw new Error("No OpenAI key is saved yet. Add it on the Vodia MCP setup page under AI voice agents, or pass key_from with another voice agent's number to reuse its key.");
-        keySource = { provider: "openai", saved: true };
+        if (!getAiKey("openai", domain)) throw new Error("No OpenAI key is saved yet. Add it on the Vodia MCP setup page under AI voice agents, or pass key_from with another voice agent's number to reuse its key.");
+        keySource = { provider: "openai", saved: true, tenant: domain };
       } else {
         const from = String(key_from).trim();
         if (!accounts.some((row) => row.number === from && row.type === "ivrnodes")) throw new Error(`key_from ${from} is not a voice agent on ${domain}.`);
@@ -4011,10 +4039,37 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan restart"); }
   });
 
+  server.registerTool("plan_openai_webhook", {
+    title: "Plan the OpenAI webhook for a tenant",
+    description: "Plan creating the webhook in OpenAI that tells this tenant's PBX about each voice agent call (event realtime.call.incoming, address https://<tenant>/openai). It is made in the OpenAI project of the key saved on the setup page. A webhook that is already on this address is reused, never doubled. After saving, OpenAI sends one sample message so you know whether the PBX can be reached. check_openai_setup says when it is needed. Apply with apply_maintenance_change.",
+    inputSchema: { domain: z.string().min(1).max(253), reason: z.string().min(3).max(500).default("Voice agents need OpenAI to tell the PBX about calls") },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, reason }) => {
+    audit("plan_openai_webhook", { actor, domain, reason });
+    try {
+      if (!tenantAllowed(domain)) throw new Error(`Tenant '${domain}' is outside this server's allowed tenants.`);
+      const names = tenantNamesOf((await callOperation("get_rest_system_domains", {})).data).map((name) => String(name).toLowerCase());
+      if (!names.includes(domain.toLowerCase())) throw new Error(`There is no tenant ${domain} on this PBX.`);
+      if (!isPublicName(domain)) throw new Error(`OpenAI must reach the tenant over the internet, and "${domain}" is not a public name.`);
+      const key = getAiKey("openai", domain);
+      if (!key) throw new Error("No OpenAI key is saved yet. A person saves it on the Vodia MCP setup page under AI voice agents.");
+      const url = webhookAddress(domain);
+      // Found out now, not after a person approved it.
+      const there = await readWebhooks(key);
+      if (!there.ok) throw new Error(`The saved key can't manage this project's webhooks${there.why ? `: ${there.why}` : ""}. Nothing was planned. Use a key that may, or make the webhook by hand at ${WEBHOOK_PAGE} with the address ${url} and the event ${CALL_EVENT}.`);
+      const found = findWebhook(there.rows, url);
+      const plan = savePlan({ kind: "openai-webhook", tool: "plan_openai_webhook", title: found.ready ? "Send a sample call message from OpenAI" : found.hook ? "Add the call event to a webhook in OpenAI" : "Create a webhook in OpenAI", where: domain, about: `In the OpenAI project of the key ending in ${key.slice(-4)}`,
+        rows: [{ name: "address", after: url }, { name: "event", after: CALL_EVENT }, { name: "name", after: webhookName(domain) }, { name: "sample message", after: "OpenAI sends one to the PBX after saving" }],
+        reason, path: "/openai/webhook", risk: "write", domain, url, keyMark: keyMark(key), requiredConfirmation: `CREATE OPENAI WEBHOOK FOR ${domain}` });
+      return planOut(plan, `Planned: OpenAI will send calls to ${url}. Nothing has changed yet.`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
   server.registerTool("apply_maintenance_change", {
     _meta: receiptMeta,
     title: "Apply a snapshot, software update or restart plan",
-    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update or plan_pbx_restart, with its exact confirmation.",
+    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart or plan_openai_webhook, with its exact confirmation.",
     inputSchema: { change_id: z.string().min(1).max(200), confirmation: z.string().min(1).max(512) },
     outputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -4030,7 +4085,13 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       plan.used = true; maintenancePlans.delete(plan.changeId);
       const rows = []; let text = "", snapshot = null;
 
-      if (plan.kind === "snapshot" && plan.mcp && plan.action === "delete") {
+      if (plan.kind === "openai-webhook") {
+        const key = getAiKey("openai", plan.domain);
+        if (!key || keyMark(key) !== plan.keyMark) throw new Error("The saved OpenAI key changed after the plan was made. Nothing was changed. Plan it again.");
+        const made = await setUpWebhook(key, { url: plan.url, name: webhookName(plan.domain) });
+        rows.push({ label: `OpenAI webhook to ${plan.url}`, after: made.did, status: "ok" }, { label: "Sample call message", after: made.answered ? `HTTP ${made.answered}` : "not checked", status: made.reach === "ok" ? "ok" : "unchecked", note: made.note });
+        text = `OpenAI webhook ${made.did}: calls go to ${plan.url}. ${made.note}`;
+      } else if (plan.kind === "snapshot" && plan.mcp && plan.action === "delete") {
         const gone = removeSnapshot(plan.snapshotId);
         rows.push({ label: `Snapshot ${plan.snapshotId}`, before: "kept", after: gone ? "deleted" : "already gone", status: "ok" });
         text = gone ? `Snapshot ${plan.snapshotId} deleted.` : `Snapshot ${plan.snapshotId} was already gone.`;

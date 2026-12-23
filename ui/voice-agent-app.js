@@ -74,42 +74,80 @@ function transfersBox() {
 
 function keyBox() {
   const saved = data.keys?.openai?.saved;
-  const options = [["saved", saved ? `OpenAI key saved on the setup page (ends in ${data.keys.openai.endsWith})` : "OpenAI key saved on the setup page (none saved yet)"],
+  const options = [["saved", saved ? `${data.keys.openai.forTenant ? "This tenant's OpenAI key" : "Shared OpenAI key"} from the setup page (ends in ${data.keys.openai.endsWith})` : "OpenAI key saved on the setup page (none saved yet)"],
     ...data.keyFromAgents.filter((n) => n !== v.agent.trim()).map((n) => [n, `Reuse the key in voice agent ${n}`])];
   return el("div", { className: "full" }, select("OpenAI key", v.keyFrom, options, (value) => { v.keyFrom = value; check(); }, true),
     el("div", { className: "hint" }, "The key is never shown here or in the chat. It goes into the script only when the approved change is sent to the PBX. Save or change keys in Vodia MCP setup, AI voice agents."));
 }
 
-// Whether calls can get from the PBX to OpenAI, with a button for each thing that is in the way.
-function routeBox() {
-  const route = data.openaiRoute;
-  if (!route) return null;
-  if (route.status !== "problem") return el("div", { className: "full hint" }, route.status === "ok" ? `\u2713 ${route.summary}` : route.summary);
-  return el("div", { className: "full" }, el("div", { className: "status bad" }, "This agent can't reach OpenAI yet."),
-    route.problems.map((row) => {
-      const button = el("button", { type: "button", className: "small", disabled: busy || Boolean(pending) }, row.fixLabel);
-      button.addEventListener("click", () => fixRoute(row));
-      return el("div", {}, el("div", { className: "hint" }, row.text), row.ask ? el("div", { className: "hint" }, `${row.ask} Ask in the chat to add it.`) : button);
-    }));
+// Everything between this tenant and OpenAI, in order, with a button for each thing that is missing.
+const MARK = { ok: "\u2713", todo: "\u2022", waiting: "\u2022", unknown: "?" };
+let projectId = "";
+function setupBox() {
+  const setup = data.openaiSetup;
+  if (!setup) return null;
+  const stopped = busy || Boolean(pending);
+  const again = el("button", { type: "button", className: "small", disabled: stopped }, "Check again");
+  again.addEventListener("click", async () => { busy = true; draw(); await checkRoute(); busy = false; say("", ""); draw(); });
+  return el("div", { className: "full" },
+    el("div", { className: `status ${setup.status === "ready" ? "good" : setup.status === "todo" ? "bad" : "wait"}` }, setup.summary),
+    setup.steps.map((row) => {
+      const parts = [el("div", { className: "sname" }, row.title), el("div", { className: "hint" }, row.text)];
+      if (row.needsProject && !row.project) {
+        const box = el("input", { value: projectId, placeholder: "proj_\u2026", disabled: stopped, autocomplete: "off", ariaLabel: "OpenAI project ID" });
+        box.addEventListener("input", () => { projectId = box.value.trim(); });
+        parts.push(el("div", { className: "f sgap" }, box));
+      }
+      const buttons = [];
+      if (row.fix) {
+        const button = el("button", { type: "button", className: "small", disabled: stopped }, row.fixLabel);
+        button.addEventListener("click", () => {
+          if (row.needsProject && !row.project && !/^proj_[A-Za-z0-9]{8,64}$/.test(projectId)) { say("bad", "Type the OpenAI project ID. It starts with proj_."); return; }
+          fixRoute(row.needsProject && !row.project ? { ...row, fix: { ...row.fix, arguments: { ...row.fix.arguments, project_id: projectId } } } : row);
+        });
+        buttons.push(button);
+      }
+      if (row.link) { const open = el("button", { type: "button", className: "small" }, row.linkLabel); open.addEventListener("click", () => app.openLink({ url: row.link }).catch(() => {})); buttons.push(open); }
+      if (buttons.length) parts.push(el("div", { className: "sgap" }, buttons));
+      if (row.byHand && row.status !== "ok") {
+        const page = el("button", { type: "button", className: "small" }, "Open OpenAI's webhook page"); page.addEventListener("click", () => app.openLink({ url: row.byHand.page }).catch(() => {}));
+        parts.push(el("details", { className: "hint sgap" }, el("summary", {}, "Do it by hand instead"), el("div", {}, "Address: ", el("code", {}, row.byHand.address)), el("div", {}, "Event: ", el("code", {}, row.byHand.event)), page));
+      }
+      return el("div", { className: "step" }, el("span", { className: `mark ${row.status}` }, MARK[row.status]), el("div", { className: "sbody" }, parts));
+    }), again);
+}
+async function openBuilder() {
+  busy = true; draw();
+  try { const shown = await app.callServerTool({ name: "show_voice_agent_builder", arguments: { domain: data.domain } }); busy = false; if (shown.isError) say("bad", textOf(shown)); else app.ontoolresult(shown); }
+  catch (error) { say("bad", String(error?.message || error)); } finally { busy = false; draw(); }
 }
 async function fixRoute(row) {
   busy = true; draw();
   try {
     const made = await app.callServerTool({ name: row.fix.tool, arguments: row.fix.arguments });
     if (made.isError) { say("bad", textOf(made) || "The fix could not be planned."); return; }
-    pending = planOf(made, "route", data.apply.applyTool);
+    pending = planOf(made, "route", payload(made).applyWith || data.apply.applyTool);
     if (!pending.changeId || !pending.confirmation) { say("bad", "The plan came back without an id. Nothing was changed."); pending = null; return; }
     say("wait", `${row.fixLabel}\u2026`);
   } catch (error) { say("bad", String(error?.message || error)); pending = null; } finally { busy = false; draw(); }
   if (pending) await finish();
 }
 async function checkRoute() {
-  const args = { domain: data.domain, ...(v.exists ? { agent: v.agent.trim() } : {}) };
-  try { const again = payload(await app.callServerTool({ name: "check_voice_agent_route", arguments: args })).openaiRoute; if (again) data.openaiRoute = again; } catch {}
+  try {
+    const [setup, route] = await Promise.all([app.callServerTool({ name: "check_openai_setup", arguments: { domain: data.domain } }), step === "build" ? app.callServerTool({ name: "check_voice_agent_route", arguments: { domain: data.domain, ...(v.exists ? { agent: v.agent.trim() } : {}) } }) : null]);
+    const now = payload(setup).openaiSetup, way = route && payload(route).openaiRoute;
+    if (now) data.openaiSetup = now;
+    if (way) data.openaiRoute = way;
+  } catch {}
 }
 
 function draw() {
   if (!data) return;
+  if (step === "setup") {
+    $("back").hidden = true;
+    $("form").replaceChildren(el("div", { className: "full" }, setupBox()));
+    check(); return;
+  }
   $("back").hidden = step !== "build" || Boolean(data.editing);
   if (step === "template") { $("form").replaceChildren(head("1", "Pick a template", "The same choices as the PBX's new voice agent page."), templatePicker()); check(); return; }
   const agentRow = data.agents.find((row) => row.number === v.agent.trim());
@@ -136,7 +174,7 @@ function draw() {
     head("6", "Details to collect", "Comma separated. The agent saves them during the call; add a webhook to receive them."),
     (() => { const box = el("input", { value: v.details.join(", "), disabled: busy, placeholder: "name, phone number, reason for calling" }); box.addEventListener("input", () => { v.details = box.value.split(",").map((s) => s.trim()).filter(Boolean); }); return el("div", { className: "f full" }, el("label", {}, "Details"), box); })(),
     input("webhook", "Webhook for collected details (optional)", { full: true, placeholder: "https://\u2026" }),
-    head("7", "AI provider"), keyBox(), routeBox());
+    head("7", "AI provider", "What OpenAI and the PBX need before callers reach this agent."), keyBox(), setupBox());
   check();
 }
 
@@ -148,6 +186,14 @@ const problems = () => step !== "build" ? ["Pick a template."] : [
   v.keyFrom === "saved" && !data.keys?.openai?.saved && "Save an OpenAI key in Vodia MCP setup (AI voice agents), or reuse another agent's key.",
 ].filter(Boolean);
 function check() {
+  if (step === "setup") {
+    const left = data.openaiSetup.status === "todo";
+    $("apply").hidden = Boolean(pending); $("apply").disabled = busy; $("apply").textContent = busy ? "Working\u2026" : "Create a voice agent"; $("apply").className = left ? "" : "main";
+    $("approve").hidden = !pending?.link; $("approve").className = pending?.link ? "main" : "";
+    $("finish").hidden = !pending; $("finish").disabled = busy;
+    return;
+  }
+  $("apply").className = "main";
   const issues = problems();
   $("apply").hidden = step !== "build";
   $("apply").disabled = busy || Boolean(pending) || issues.length > 0;
@@ -168,8 +214,11 @@ async function finish() {
     if (/NOT DONE YET/.test(out)) { pending.link = (/https?:\/\/\S+\/approve#\S+/.exec(out) || [])[0] || pending.link; say("wait", "Waiting for approval. Approve it on the Vodia MCP page, then press \u201cI approved it\u201d."); return; }
     if (done.isError) { say("bad", out || "The change did not go through."); pending = null; return; }
     if (pending.stage === "account") { pending = null; busy = false; v.exists = true; data.agents.push({ number: v.agent.trim(), name: v.name.trim(), type: "ivrnodes" }); return await planScript(); }
-    if (pending.stage === "route") { pending = null; await checkRoute(); busy = false; draw(); say(data.openaiRoute?.status === "ok" ? "good" : "wait", data.openaiRoute?.summary || "Done."); return; }
-    say("good", `Done: voice agent ${v.agent.trim()} (${v.name.trim()}) is set up. ${data.openaiRoute?.status === "problem" ? "It can't reach OpenAI yet: fix that under AI provider below." : `Call ${v.agent.trim()} to try it.`}${outcome}`);
+if (pending.stage === "route") {
+      const note = (payload(done).rows || []).map((row) => row.note).filter(Boolean).join(" ") || (/webhook/i.test(out) ? (/(OpenAI sent[^\n]*|The sample call[^\n]*)/.exec(out) || [])[0] : "");
+      pending = null; await checkRoute(); busy = false; draw(); say(data.openaiSetup?.status === "todo" ? "wait" : "good", `Done. ${note || data.openaiSetup?.summary || ""}`); return;
+    }
+    say("good", `Done: voice agent ${v.agent.trim()} (${v.name.trim()}) is set up. ${data.openaiSetup?.status === "todo" || data.openaiRoute?.status === "problem" ? "Callers can't reach it yet: finish the steps under AI provider." : `Call ${v.agent.trim()} to try it.`}${outcome}`);
     try { await app.updateModelContext({ content: [{ type: "text", text: `The person set up voice agent ${v.agent.trim()} "${v.name.trim()}" on ${data.domain} with the voice agent builder card. It is saved. Transfers: ${v.transfers.map((r) => `${r.name} -> ${r.number}`).join(", ") || "none"}.` }] }); } catch {}
     pending = null;
   } catch (error) { say("bad", String(error?.message || error)); } finally { busy = false; check(); }
@@ -200,13 +249,15 @@ async function create() {
   } catch (error) { say("bad", String(error?.message || error)); pending = null; } finally { busy = false; check(); }
   if (pending) await finish();
 }
-$("apply").addEventListener("click", create);
+$("apply").addEventListener("click", () => step === "setup" ? openBuilder() : create());
 $("finish").addEventListener("click", finish);
 $("approve").addEventListener("click", () => pending?.link && app.openLink({ url: pending.link }).catch(() => {}));
 $("back").addEventListener("click", () => { step = "template"; draw(); });
 
 app.ontoolresult = (result) => {
   const d = payload(result);
+  if (d?.openaiSetup && !d.templates) { data = { ...d, apply: { applyTool: "apply_vodia_change" } }; pending = null; step = "setup"; document.querySelector("h1").textContent = "Set up OpenAI"; $("where").textContent = d.domain; say("", ""); draw(); return; }
+  document.querySelector("h1").textContent = "Voice agent builder";
   if (!d?.templates) { say("bad", textOf(result) || "Nothing to show."); return; }
   data = d; pending = null; $("where").textContent = d.domain;
   const p = d.prefill || {}, e = d.editing?.settings || {};
