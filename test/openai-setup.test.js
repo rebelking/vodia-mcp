@@ -14,7 +14,10 @@ const PASSWORD = "a long password", D = "one.example.com", PROJECT = "proj_abcDE
 const SHARED = "sk-proj-" + "Shared1234567890abcdef".repeat(2), OWN = "sk-proj-" + "Tenant0987654321fedcba".repeat(2), SECRET = "whsec_never_show_this_1234567890";
 let trunks = [{ id: "3", name: "Carrier", disabled: "false", registrar: "sip.example.net" }];
 const trunkFull = {};
-const settings = { default_dialplan: "1", openai_prefix: "grok" };
+// A new customer: no dial plan yet, and no default.
+const settings = { default_dialplan: "", openai_prefix: "grok" };
+let plans = [];
+const agentSettings = { dial_plan: "" };
 const dialplan = { name: "Default", global: false, glob: "", dnc: true, starcodes: "", internal: true, dps: [{ id: "29", preference: "10", trunk: "3", pattern: "*", replacement: "", cmc: "", sf: "", dis: "false" }] };
 const body = (parts) => { try { return JSON.parse(Buffer.concat(parts).toString() || "{}"); } catch { return {}; } };
 const pbx = createServer((req, res) => {
@@ -23,9 +26,10 @@ const pbx = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     if (path === `/rest/domain/${D}/domain_trunks`) { if (post) { const t = body(parts); trunks.push({ id: "5", name: t.name, disabled: "false", proxy: t.outbound_proxy, registrar: t.reg_registrar }); trunkFull["5"] = { ...t, id: "5" }; return res.end("5"); } return res.end(JSON.stringify(trunks)); }
     if (path === `/rest/domain/${D}/edit_trunk/5`) { if (post) Object.assign(trunkFull["5"], body(parts)); return res.end(JSON.stringify(trunkFull["5"] || {})); }
-    if (path === `/rest/domain/${D}/dialplans`) return res.end(JSON.stringify([{ name: "Default", value: "1" }]));
+    if (path === `/rest/domain/${D}/dialplans`) { if (post) { plans.push({ name: body(parts).name, value: "1", inuse: false }); return res.end("1"); } return res.end(JSON.stringify(plans)); }
     if (path === `/rest/domain/${D}/settings`) { if (post) Object.assign(settings, body(parts)); return res.end(JSON.stringify(settings)); }
-    if (path === `/rest/domain/${D}/edit_dialplan`) { if (post) Object.assign(dialplan, body(parts)); return res.end(JSON.stringify(dialplan)); }
+    if (path === `/rest/domain/${D}/edit_dialplan`) { if (post) Object.assign(dialplan, body(parts)); return res.end(JSON.stringify(new URL(req.url, "http://pbx").searchParams.get("dialplan") === "2" ? { ...dialplan, name: "Sales", dps: [] } : dialplan)); }
+    if (path === `/rest/domain/${D}/user_settings/800`) return res.end(JSON.stringify(agentSettings));
     if (path === `/rest/domain/${D}/users`) return res.end(JSON.stringify([{ usertype: "extensions", name: "100", alias: ["100"], displayname: "Front Desk" }]));
     res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: D } } : {}));
   });
@@ -100,8 +104,26 @@ test("a new customer goes from nothing to ready, one approved step at a time", a
 
   await doFix((await check()).step.address); assert.equal(settings.openai_prefix, "grok openai", "the other prefix stays");
   await doFix((await check()).step.trunk); assert.equal(trunkFull["5"].reg_user, PROJECT);
+  now = await check(); assert.match(now.step.dialplan.text, /no dial plan/);
+  const made = await call("plan_create_dial_plan", { domain: D, name: "Default", reason: "test" }); assert.match(made.text, /default dial plan is None/);
+  await doFix(now.step.dialplan); assert.equal(plans.length, 1);
   now = await check(); assert.match(now.step.dialplan.text, /No rule/); await doFix(now.step.dialplan);
+  // The rules are right, but nothing uses the plan yet: that was once called ready.
+  now = await check(); assert.equal(now.setup.status, "todo"); assert.match(now.step.dialplan.text, /not in use/); assert.match(now.step.dialplan.text, /every account without its own dial plan/);
+  await doFix(now.step.dialplan); assert.equal(settings.default_dialplan, "1");
   now = await check(); assert.equal(now.setup.status, "ready", now.text); assert.match(now.text, /real test call/);
+});
+
+test("an agent with its own dial plan needs no default; with several plans the right one is offered, or the person is asked", async () => {
+  const route = async (agent) => (await call("check_voice_agent_route", { domain: D, ...(agent ? { agent } : {}) })).data.openaiRoute;
+  settings.default_dialplan = ""; assert.deepEqual((await route("800")).problems.map((row) => row.code), ["not-assigned"]);
+  agentSettings.dial_plan = "1"; assert.equal((await route("800")).status, "ok"); assert.equal((await route()).status, "problem", "a new agent would have none");
+  agentSettings.dial_plan = "";
+  plans.push({ name: "Sales", value: "2" }); let now = await route();
+  assert.equal(now.problems[0].fix.arguments.changes.default_dialplan, "1", "the one that already sends openai to the trunk");
+  plans.push({ name: "Copy", value: "3" }); const shown = await check();
+  assert.equal(shown.step.dialplan.status, "todo"); assert.match(shown.step.dialplan.text, /"Default", "Sales", "Copy"/); assert.equal(shown.step.dialplan.fix, undefined, "never guessed");
+  plans.length = 1; settings.default_dialplan = "1"; now = await route(); assert.equal(now.status, "ok");
 });
 
 test("planning the webhook again doesn't make a second one, and one without the call event is completed", async () => {

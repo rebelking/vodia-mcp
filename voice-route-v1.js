@@ -15,7 +15,9 @@ export function patternTakes(pattern, name) {
 }
 
 // trunks: the tenant's trunk list. plan: { id, name, data } with the dial plan the agent uses, or null.
-export function checkOpenAiRoute({ domain, dial = "openai", trunks, plan }) {
+// assigned: false when neither the agent nor the tenant's default names a dial plan. A plan that nobody uses routes
+// nothing, however right its rules are; plan is then the one to assign, if that is clear. plans: every dial plan there is.
+export function checkOpenAiRoute({ domain, dial = "openai", trunks, plan, assigned = true, plans = null }) {
   const problems = [], list = (Array.isArray(trunks) ? trunks : []).filter(isOpenAiTrunk);
   if (!Array.isArray(trunks)) return { status: "unknown", dial, problems, summary: "The trunks could not be read, so it is not known whether this agent can reach OpenAI." };
   const planName = plan ? `dial plan "${plan.name}"` : "the dial plan";
@@ -30,6 +32,11 @@ export function checkOpenAiRoute({ domain, dial = "openai", trunks, plan }) {
     problems.push({ code: "no-trunk", text: "There is no OpenAI trunk on this tenant.", fixLabel: "Add the OpenAI trunk", ask: "The OpenAI project ID (starts with proj_) is needed for the trunk.", fix: { tool: "plan_create_predefined_trunk", arguments: { domain, provider: "OpenAI" } } });
   } else if (isOff(trunk.disabled)) {
     problems.push({ code: "trunk-off", text: `The OpenAI trunk "${trunk.name}" is turned off.`, fixLabel: "Turn on the OpenAI trunk", fix: { tool: "plan_set_sip_trunk_enabled", arguments: { domain, trunk_id: String(trunk.id), enabled: true, reason: `Voice agents need the OpenAI trunk ${trunk.name}` } } });
+  }
+  if (!assigned && Array.isArray(plans) && !plan) {
+    const names = plans.map((row) => `"${row.name}"`).join(", ");
+    problems.push(plans.length ? { code: "not-assigned", text: `This tenant has no default dial plan, and more than one to choose from: ${names}. Pick one as "Default dial plan" in the tenant's General Settings.` }
+      : { code: "no-plan", text: "This tenant has no dial plan.", fixLabel: "Create a dial plan", fix: { tool: "plan_create_dial_plan", arguments: { domain, name: "Default", reason: `Voice agents need a dial plan that sends "${dial}" to OpenAI` } } });
   }
   if (!rules) return { status: problems.length ? "problem" : "unknown", dial, trunk: trunk && { id: String(trunk.id), name: trunk.name }, problems, summary: problems.length ? problems.map((row) => row.text).join(" ") : "The dial plan this agent uses could not be read, so it is not known whether it can reach OpenAI." };
 
@@ -54,6 +61,11 @@ export function checkOpenAiRoute({ domain, dial = "openai", trunks, plan }) {
       problems.push({ code: "rule-order", text: `In ${planName}, the rule "${first.pattern}"${other ? ` to ${other.name}` : ""} (preference ${first.preference}) comes before the "${rule.pattern}" rule to OpenAI (preference ${rule.preference}), so it takes the call.`, fixLabel: "Move the OpenAI rule first", fix: save(rules.map((row) => row === rule ? { ...row, preference: String(at) } : shifted(row, shift))) });
     }
   }
+  if (!assigned) {
+    // As the default it also counts for every account without a plan of its own, so say so when it can dial out.
+    const others = active.some((row) => !list.some((item) => String(item.id) === String(row.trunk)));
+    problems.push({ code: "not-assigned", text: `The dial plan "${plan.name}" is not in use: the tenant's default dial plan is None, so "${dial}" goes nowhere.${others ? " As the default, its other rules also count for every account without its own dial plan." : ""}`, fixLabel: "Make it the default dial plan", fix: { tool: "plan_update_tenant_settings", arguments: { domain, changes: { default_dialplan: String(plan.id) }, reason: `Make "${plan.name}" the default dial plan, so voice agents reach OpenAI` } } });
+  }
   const status = problems.length ? "problem" : "ok";
   return { status, dial, trunk: trunk && { id: String(trunk.id), name: trunk.name }, dialPlan: { id: String(plan.id), name: plan.name }, problems, summary: status === "ok" ? `Ready: "${dial}" goes to the OpenAI trunk "${trunk.name}" through ${planName}.` : problems.map((row) => row.text).join(" ") };
 }
@@ -62,5 +74,5 @@ export function checkOpenAiRoute({ domain, dial = "openai", trunks, plan }) {
 export function routeText(route) {
   if (!route || route.status === "ok") return "";
   if (route.status === "unknown") return ` ${route.summary}`;
-  return ` THIS AGENT CAN'T REACH OPENAI YET: ${route.summary} Tell the person and offer to fix it (${route.problems.map((row) => `${row.fixLabel}: ${row.fix.tool}`).join("; ")}). The exact arguments are in openaiRoute.problems[].fix. Fix one at a time, then call check_voice_agent_route again.`;
+  return ` THIS AGENT CAN'T REACH OPENAI YET: ${route.summary} Tell the person and offer to fix it (${route.problems.map((row) => row.fix ? `${row.fixLabel}: ${row.fix.tool}` : "ask the person to choose the dial plan").join("; ")}). The exact arguments are in openaiRoute.problems[].fix. Fix one at a time, then call check_voice_agent_route again.`;
 }

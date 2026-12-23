@@ -1783,10 +1783,22 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       agent ? read("get_rest_domain_domain_user_settings_ext", { pathParams: { domain, ext: String(agent).trim() } }) : null,
     ]);
     const plans = Array.isArray(planRows) ? planRows : [];
-    const id = String(account?.dial_plan || settings?.default_dialplan || (plans.length === 1 ? plans[0].value : "") || "").trim();
-    const data = id ? await read("get_rest_domain_domain_edit_dialplan", { pathParams: { domain }, queryParams: { dialplan: id } }) : null;
-    const plan = data && Array.isArray(data.dps) ? { id, name: data.name || plans.find((row) => String(row.value) === id)?.name || id, data } : null;
-    return checkOpenAiRoute({ domain, dial: dial || "openai", trunks: Array.isArray(trunkRows) ? trunkRows : null, plan });
+    const load = async (id) => {
+      const data = id ? await read("get_rest_domain_domain_edit_dialplan", { pathParams: { domain }, queryParams: { dialplan: id } }) : null;
+      return data && Array.isArray(data.dps) ? { id, name: data.name || plans.find((row) => String(row.value) === id)?.name || id, data } : null;
+    };
+    const id = String(account?.dial_plan || settings?.default_dialplan || "").trim();
+    // Only "none is assigned" when everything that could name one was really read.
+    const assigned = Boolean(id) || !Array.isArray(planRows) || !settings || (Boolean(agent) && !account);
+    let plan = await load(id);
+    if (!assigned) {
+      // The one to assign: the only plan there is, or the only one that already sends the name somewhere on purpose.
+      const read = plans.length <= 10 ? (await Promise.all(plans.map((row) => load(String(row.value))))).filter(Boolean) : [];
+      const ready = read.filter((row) => row.data.dps.some((rule) => String(rule.pattern).trim().toLowerCase() === (dial || "openai").toLowerCase()));
+      plan = plans.length === 1 ? read[0] || null : ready.length === 1 ? ready[0] : null;
+      if (plans.length === 1 && !plan) return checkOpenAiRoute({ domain, dial: dial || "openai", trunks: Array.isArray(trunkRows) ? trunkRows : null, plan: null });
+    }
+    return checkOpenAiRoute({ domain, dial: dial || "openai", trunks: Array.isArray(trunkRows) ? trunkRows : null, plan, assigned, plans });
   };
 
   // Extensions in the list with no phone registered. Queues and ring groups are skipped; empty when it can't be read.
@@ -3347,8 +3359,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       if (rows.some((row) => String(row?.name || "").toLowerCase() === name.toLowerCase())) {
         throw new Error(`A dial plan named '${name}' already exists in '${domain}'.`);
       }
+      let noDefault = false; try { const settings = (await callOperation("get_rest_domain_domain_settings", { pathParams: { domain } })).data; noDefault = Boolean(settings) && Object.hasOwn(settings, "default_dialplan") && !String(settings.default_dialplan || "").trim(); } catch {}
       const plan = await makePlan({ operationId: "post_rest_domain_domain_dialplans", pathParams: { domain }, body: { name }, reason, actor, callOperation });
-      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, "Dial-plan creation planned. The resulting plan will be empty until rules are configured.");
+      return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt }, `Dial-plan creation planned. The resulting plan will be empty until rules are configured.${noDefault ? " This tenant's default dial plan is None, so nothing uses the new plan yet. After it is created, find its number with get_rest_domain_domain_dialplans and offer to make it the default with plan_update_tenant_settings (default_dialplan), or assign it to single accounts with plan_update_account (dial_plan)." : ""}`);
     } catch (error) { return failure(error, "plan"); }
   });
 

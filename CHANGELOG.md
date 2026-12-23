@@ -1,3 +1,10 @@
+## December 23, 2026 — A dial plan nobody uses is no longer called ready (test branch setup-updates)
+
+- Fixed: the OpenAI setup said "Ready" when the tenant had one dial plan with the right rule, even with **Default dial plan** on None and no plan on the agent. Nothing used that plan, so agents could not reach OpenAI.
+- **check_openai_setup**, the builder card and **check_voice_agent_route** now check whether there is a dial plan at all, and whether the agent or the tenant's default uses it. The missing step gets a button: **Create a dial plan** or **Make it the default dial plan**. With several plans it offers the one that already has the OpenAI rule, or asks which one.
+- It says so when the plan has other rules, because as the default they count for every account without its own dial plan.
+- Planning a new dial plan also says when the tenant has no default yet.
+
 ## December 23, 2026 — Set up OpenAI for a customer, step by step (test branch setup-updates)
 
 - New card, tool **check_openai_setup**: ask "Set up OpenAI on customer.example.com". It lists what a tenant needs before a voice agent can answer, in order: the OpenAI key, the webhook, the webhook address on the PBX, the trunk and the dial plan. Each missing step has a button that fixes it through the normal approval. The same steps are in the voice agent builder.

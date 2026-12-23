@@ -117,9 +117,9 @@ export async function openAiSetup({ domain, key, keyOwn = false, model, route, t
     add("trunk", "OpenAI trunk", "todo", `The trunk "${route.trunk.name}" sends calls to another OpenAI project (${has}) than the key's (${project}), so the key can't answer them.`, { fixLabel: "Use the key's project", fix: { tool: "plan_update_sip_trunk", arguments: { domain, trunk_id: route.trunk.id, changes: { reg_user: project, contact_hdr: target, hru: target, ht: target }, reason: "Send calls to the OpenAI project the saved key belongs to" } } });
   } else add("trunk", "OpenAI trunk", "ok", `The trunk "${route.trunk.name}" is on.${!project && has ? ` It uses project ${has}; the key must be from the same project.` : ""}`);
 
-  const rule = route?.problems?.find((row) => ["no-rule", "rule-off", "rule-order"].includes(row.code));
+  const rule = route?.problems?.find((row) => ["no-plan", "no-rule", "rule-off", "rule-order", "not-assigned"].includes(row.code));
   if (none) add("dialplan", "Dial plan", "waiting", "Comes after the trunk.");
-  else if (rule) add("dialplan", "Dial plan", "todo", rule.text, { fixLabel: rule.fixLabel, fix: rule.fix });
+  else if (rule) add("dialplan", "Dial plan", "todo", rule.text, rule.fix ? { fixLabel: rule.fixLabel, fix: rule.fix } : {});
   else if (!route?.dialPlan) add("dialplan", "Dial plan", "unknown", "The dial plan could not be read.");
   else add("dialplan", "Dial plan", "ok", `"${dial}" goes to OpenAI through dial plan "${route.dialPlan.name}".`);
 
