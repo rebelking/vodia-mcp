@@ -1,3 +1,9 @@
+## December 23, 2026 — Cloudflare saved on the setup page now works (test branch setup-updates)
+
+- Fixed: the Cloudflare token saved on the **AWS, Microsoft 365 and Cloudflare** page showed "Configured", but the DNS and certificate tools said "Cloudflare is not configured". They read another place. Now they use the token from that page, at once, without a restart. No need to enter it again.
+- The zone ID can stay empty; it is looked up. Tokens that belong to a Cloudflare account instead of a user work too.
+- The page now tries the token before it saves it.
+
 ## December 23, 2026 — Get a certificate for a tenant (test branch setup-updates)
 
 - New tool **plan_tenant_certificate**: gets a Let's Encrypt certificate for a tenant and puts it on the PBX. For a tenant that has none, for example because its DNS record was made after the tenant.

@@ -326,6 +326,14 @@ async function route(req, res) {
         if (!result.ok) return json(res, 422, { ...result, message: `Not saved. ${result.message}` });
         clean.credentialsVerifiedAt = new Date().toISOString();
       }
+      if (provider === "cloudflare") {
+        // Tried before it is saved, so "Configured" means it works.
+        try {
+          const seen = await testCloudflare(clean);
+          if (clean.domain && seen.domain && clean.domain !== String(seen.domain).toLowerCase()) return json(res, 422, { ok: false, error: "CLOUDFLARE_ZONE_MISMATCH", message: `Not saved. That zone ID belongs to ${seen.domain}. Leave it empty to look it up.` });
+          clean.domain = String(seen.domain || clean.domain).toLowerCase();
+        } catch (e) { return json(res, 422, { ok: false, error: String(e.message || e), message: "Not saved. Cloudflare did not accept this token for this domain. It needs Zone: Read and DNS: Edit." }); }
+      }
       const saved = saveProviderConnection(provider, clean);
 
       if (provider === "aws") {

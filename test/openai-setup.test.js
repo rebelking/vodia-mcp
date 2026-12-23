@@ -121,7 +121,10 @@ test("a new customer goes from nothing to ready, one approved step at a time", a
   const nowhere = await call("plan_openai_webhook", { domain: D }); assert.ok(nowhere.bad); assert.match(nowhere.text, /no DNS record/); assert.equal(ai.posts, 0);
   // Without Cloudflare the person gets a way to connect it; with it, the MCP makes the record after an approval.
   assert.equal(now.step.name.fix, undefined); assert.equal(now.step.name.linkLabel, "Connect Cloudflare");
-  const saved = await fetch(`${base}/api/integrations/cloudflare`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer admin-token" }, body: JSON.stringify({ domain: "example.com", apiToken: "cf-secret-token" }) }); assert.equal(saved.status, 200, await saved.text());
+  // Saved the way the connections page saves it, without a zone ID and while the server runs.
+  Object.assign(process.env, { VODIA_PROVIDER_CONNECTION_STORE: env.VODIA_PROVIDER_CONNECTION_STORE, VODIA_PROVIDER_CONNECTION_KEY_FILE: env.VODIA_PROVIDER_CONNECTION_KEY_FILE });
+  (await import("../provider-connections-store-v1.js")).saveProviderConnection("cloudflare", { domain: "example.com", zoneId: "", apiToken: "cf-secret-token" });
+  const linked = await call("cloudflare_check_connection", {}); assert.equal(linked.data.connected, true, linked.text); assert.equal(linked.data.zoneId, "z1");
   now = await check(); assert.equal(now.step.name.fix.tool, "cloudflare_plan_create_dns_record");
   const record = await doFix(now.step.name); assert.ok(JSON.stringify(record.item).includes("203.0.113.5"), "the approval page shows where it points");
   assert.deepEqual(cloud.records.map((row) => [row.type, row.name, row.content, row.proxied]), [["A", D, "203.0.113.5", false]]);
