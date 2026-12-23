@@ -1,3 +1,10 @@
+## December 23, 2026 — Read the PBX log from the AI app (test branch setup-updates)
+
+- New read-only tool **get_pbx_log**: the PBX's own SIP, trunk, DNS and TLS lines, filtered by tenant, words, kind and minutes. Before, a busy PBX's log was refused as too big, and somebody had to open the PBX's log page.
+- **Logins and keys are always hidden.** At full level the PBX writes web requests with their logins into its log. The general read tools now hide them too.
+- It says when the log levels are too low to show a connection problem, and when the web server level writes logins down.
+- **plan_sip_trace_logging** now also turns on DNS and TLS logging, which show whether the PBX could connect to a trunk at all.
+
 ## December 23, 2026 — Put your own certificate on the PBX, for example from certbot (test branch setup-updates)
 
 - New page **Certificates** on the setup page: choose the tenant, `fullchain.pem` and `privkey.pem`, and send them to the PBX. For domains that are not in Cloudflare, or a certificate you already have.

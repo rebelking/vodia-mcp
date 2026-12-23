@@ -3796,14 +3796,14 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
 
   server.registerTool("plan_sip_trace_logging", {
     title: "Plan temporary SIP trace logging",
-    description: "Plan a short-lived PBX SIP dialog trace. Applying requires confirmation; logging automatically restores afterward.",
-    inputSchema: { duration_seconds: z.number().int().min(60).max(3600).default(600), sip_level: z.number().int().min(7).max(9).default(9), media_level: z.number().int().min(0).max(9).default(7), include_register: z.boolean().default(false), include_subscribe_notify: z.boolean().default(false), watch_ip: z.string().optional(), reason: z.string().min(3).max(500) },
+    description: "Plan a short-lived PBX SIP trace, with the DNS and TLS lines that show whether the PBX could connect to a trunk. Applying requires confirmation; logging automatically restores afterward. After the test call, read it with get_pbx_log.",
+    inputSchema: { duration_seconds: z.number().int().min(60).max(3600).default(600), sip_level: z.number().int().min(7).max(9).default(9), media_level: z.number().int().min(0).max(9).default(7), include_register: z.boolean().default(false), include_subscribe_notify: z.boolean().default(false), include_connections: z.boolean().default(true).describe("Also log DNS lookups and TLS connections"), watch_ip: z.string().optional(), reason: z.string().min(3).max(500) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ duration_seconds, sip_level, media_level, include_register, include_subscribe_notify, watch_ip, reason }) => {
+  }, async ({ duration_seconds, sip_level, media_level, include_register, include_subscribe_notify, include_connections, watch_ip, reason }) => {
     audit("plan_sip_trace_logging", { actor, duration_seconds, sip_level, media_level, include_register, include_subscribe_notify, watch_ip, reason });
     try {
-      const body = { log_duration: String(duration_seconds), log_event_sip: String(sip_level), log_event_media: String(media_level), log_sip_dialog: "true", log_sip_register: String(include_register), log_sip_subnot: String(include_subscribe_notify), ...(watch_ip ? { log_sip_watchlist: watch_ip } : {}) };
+      const body = { log_duration: String(duration_seconds), log_event_sip: String(sip_level), log_event_media: String(media_level), log_sip_dialog: "true", log_sip_register: String(include_register), log_sip_subnot: String(include_subscribe_notify), ...(include_connections ? { log_event_dns: "9", log_event_tls: "9", log_event_trunk: "9" } : {}), ...(watch_ip ? { log_sip_watchlist: watch_ip } : {}) };
       const plan = await makePlan({ operationId: "post_rest_system_config", body, reason, actor, callOperation, safeWrapper: true });
       plan.autoRestoreSeconds = duration_seconds;
       return success(publicPlan(plan, redactSensitive), { expiresAt: plan.expiresAt, autoRestoreSeconds: duration_seconds }, "Temporary SIP logging change planned.");
