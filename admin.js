@@ -20,7 +20,7 @@ import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
 import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
-import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
+import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
@@ -1826,18 +1826,33 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   });
 
   // The whole way from a tenant to OpenAI, as a checklist with a fix for each step.
-  const setupOf = async (domain, agent, dial) => {
+  // Voice agents that do nothing: no script, and no keypad settings either.
+  const emptyAgents = async (domain) => {
+    try {
+      const agents = (await tenantAccounts(domain)).filter((row) => row.type === "ivrnodes").slice(0, 20);
+      const rows = await Promise.all(agents.map(async (row) => {
+        try {
+          const account = agentAccount(domain, row.number);
+          if ((await readAgentContent(account)).trim()) return null;
+          const set = (await callOperation("get_rest_ivrnode_account_settings", { pathParams: { account } })).data;
+          return set && !["match", "acturl_settings", "acturl_regex", "soap_uri", "wavfile"].some((name) => String(set[name] || "").trim()) ? { number: row.number, name: row.name } : null;
+        } catch { return null; }
+      }));
+      return rows.filter(Boolean);
+    } catch { return []; }
+  };
+  const setupOf = async (domain, agent, dial, writing = false) => {
     const read = async (operationId, pathParams) => { try { const data = (await callOperation(operationId, { pathParams })).data; return Array.isArray(data) ? data[0] : data; } catch { return null; } };
-    const [route, settings] = await Promise.all([openAiRoute(domain, agent, dial), read("get_rest_domain_domain_settings", { domain })]);
+    const [route, settings, reach, empty] = await Promise.all([openAiRoute(domain, agent, dial), read("get_rest_domain_domain_settings", { domain }), reachOf(domain).catch(() => null), emptyAgents(domain)]);
     const trunk = route.trunk ? await read("get_rest_domain_domain_edit_trunk_trunk_id", { domain, trunk_id: route.trunk.id }) : null;
     const base = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
-    const setup = await openAiSetup({ domain, key: getAiKey("openai", domain), keyOwn: hasOwnAiKey("openai", domain), model: OPENAI_MODELS[0], route, trunk, prefix: settings && Object.hasOwn(settings, "openai_prefix") ? String(settings.openai_prefix ?? "") : null, setupPage: base ? `${base}/setup` : "" });
+    const setup = await openAiSetup({ domain, key: getAiKey("openai", domain), keyOwn: hasOwnAiKey("openai", domain), model: OPENAI_MODELS[0], route, trunk, prefix: settings && Object.hasOwn(settings, "openai_prefix") ? String(settings.openai_prefix ?? "") : null, reach, empty, writing, switchOn: permissionOn("sensitive"), setupPage: base ? `${base}/setup` : "" });
     return { route, setup };
   };
 
   server.registerTool("check_openai_setup", {
     title: "Set up OpenAI for voice agents",
-    description: "Start here when someone wants AI voice agents on a tenant that doesn't have them yet, or asks what is missing for OpenAI. Shows a card with the steps in order and a button that fixes each one: the OpenAI key (saved on the setup page, for this tenant or shared), whether it works, the OpenAI webhook that tells the PBX about calls, the webhook address on the PBX, the OpenAI trunk and the dial plan. Never ask for the API key in the chat. In apps without cards, do the steps one at a time with each step's fix tool and arguments. When it is ready, go on with show_voice_agent_builder. Read-only: each fix is its own change with the normal approval.",
+    description: "Start here when someone wants AI voice agents on a tenant that doesn't have them yet, or asks what is missing for OpenAI. Shows a card with the steps in order and a button that fixes each one: the OpenAI key (saved on the setup page, for this tenant or shared), whether it works, whether the tenant's address has a DNS record and a valid certificate, the OpenAI webhook that tells the PBX about calls, the webhook address on the PBX, the OpenAI trunk, the dial plan and whether anything uses it, voice agents without a script, and the Sensitive settings switch when a step needs it. Run it again after the last fix and before anyone makes a test call. Never ask for the API key in the chat. In apps without cards, do the steps one at a time with each step's fix tool and arguments. When it is ready, go on with show_voice_agent_builder. Read-only: each fix is its own change with the normal approval.",
     inputSchema: { domain: z.string().min(1).max(253) },
     outputSchema,
     _meta: { ui: { resourceUri: VOICE_AGENT_CARD_URI }, "ui/resourceUri": VOICE_AGENT_CARD_URI },
@@ -1847,7 +1862,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       enforceTenant({ domain });
       const { setup } = await setupOf(domain);
-      return success({ domain, openaiSetup: setup }, {}, setupText(setup));
+      return success({ domain, openaiSetup: setup, canWrite: permissionOn("sensitive") }, {}, setupText(setup));
     } catch (error) { return failure(error, "OpenAI setup check"); }
   });
 
@@ -1878,8 +1893,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       const usedNumbers = new Set(accounts.map((row) => row.number));
       let suggested = "800"; for (let n = 800; n < 1000; n += 1) if (!usedNumbers.has(String(n))) { suggested = String(n); break; }
-      const ready = await setupOf(domain, editing?.agent, editing?.settings?.dial);
+      const ready = await setupOf(domain, editing?.agent, editing?.settings?.dial, true);
       const data = {
+        canWrite: permissionOn("sensitive"),
         domain, templates: VOICE_AGENT_TEMPLATES, presets: COMPANY_PRESETS.map(({ id, name, transfers, details }) => ({ id, name, transfers, details })),
         presetText: Object.fromEntries(COMPANY_PRESETS.map((item) => [item.id, presetFor(item.id, "{company}")])),
         voices: OPENAI_VOICES, models: OPENAI_MODELS, accounts: accounts.filter((row) => row.type !== "ivrnodes" || true), agents, suggestedNumber: suggested,
@@ -4068,6 +4084,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       const key = getAiKey("openai", domain);
       if (!key) throw new Error("No OpenAI key is saved yet. A person saves it on the Vodia MCP setup page under AI voice agents.");
       const url = webhookAddress(domain);
+      if (noDns(await reachOf(domain).catch(() => null))) throw new Error(`${domain} has no DNS record, so OpenAI could not reach ${url}. Nothing was planned. Point the name at the PBX's public address first.`);
       // Found out now, not after a person approved it.
       const there = await readWebhooks(key);
       if (!there.ok) throw new Error(`The saved key can't manage this project's webhooks${there.why ? `: ${there.why}` : ""}. Nothing was planned. Use a key that may, or make the webhook by hand at ${WEBHOOK_PAGE} with the address ${url} and the event ${CALL_EVENT}.`);

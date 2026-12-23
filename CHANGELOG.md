@@ -1,3 +1,9 @@
+## December 23, 2026 — The OpenAI setup finds every missing step before the first call (test branch setup-updates)
+
+- **DNS and certificate:** the setup now opens the tenant's address the way OpenAI does. No DNS record, or a certificate that isn't valid, is a step of its own. The webhook waits for the DNS record and can't be planned before it: the first call would get no answer.
+- **Agents without a script:** a voice agent account that does nothing is listed by number. Keypad menus are left alone.
+- **Sensitive settings:** when the switch is off and a step needs it, the setup says so first, with a button to the setup page. The builder no longer creates an agent while it is off. Before, it made the account and the script was then refused.
+
 ## December 23, 2026 — A dial plan nobody uses is no longer called ready (test branch setup-updates)
 
 - Fixed: the OpenAI setup said "Ready" when the tenant had one dial plan with the right rule, even with **Default dial plan** on None and no plan on the agent. Nothing used that plan, so agents could not reach OpenAI.

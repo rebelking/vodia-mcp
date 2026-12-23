@@ -136,7 +136,7 @@ async function checkRoute() {
   try {
     const [setup, route] = await Promise.all([app.callServerTool({ name: "check_openai_setup", arguments: { domain: data.domain } }), step === "build" ? app.callServerTool({ name: "check_voice_agent_route", arguments: { domain: data.domain, ...(v.exists ? { agent: v.agent.trim() } : {}) } }) : null]);
     const now = payload(setup).openaiSetup, way = route && payload(route).openaiRoute;
-    if (now) data.openaiSetup = now;
+    if (now) { data.openaiSetup = now; if (Object.hasOwn(payload(setup), "canWrite")) data.canWrite = payload(setup).canWrite; }
     if (way) data.openaiRoute = way;
   } catch {}
 }
@@ -179,6 +179,8 @@ function draw() {
 }
 
 const problems = () => step !== "build" ? ["Pick a template."] : [
+  // Without it the account would be made and its script refused: an agent that does nothing.
+  data.canWrite === false && "Turn on \u201cSensitive settings\u201d on the Vodia MCP setup page, then press Check again under AI provider. Saving an agent's script needs it.",
   !/^\d{2,8}$/.test(v.agent.trim()) && "Enter the agent number (digits).",
   v.agent.trim() && !v.exists && data.accounts.some((row) => row.number === v.agent.trim()) && `${v.agent.trim()} is already used by another account.`,
   !v.greeting.trim() && "Write the greeting.", !v.instructions.trim() && "Write the instructions.",

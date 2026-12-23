@@ -3,6 +3,7 @@
 // (and the webhook is made) with the key saved on the setup page. The key is only ever sent to OpenAI
 // and is never part of an answer, and neither is the webhook's signing secret.
 import { createHash } from "node:crypto";
+import { liveCheck } from "./certs-v1.js";
 
 export const CALL_EVENT = "realtime.call.incoming";
 export const WEBHOOK_PAGE = "https://platform.openai.com/settings/project/webhooks";
@@ -43,6 +44,13 @@ export function findWebhook(rows, url) {
 }
 
 export const isPublicName = (domain) => /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(String(domain)) && !/\.(?:local|lan|internal|localdomain|home|test|invalid)$/i.test(String(domain));
+// Whether OpenAI can open the tenant's address: its DNS name and the certificate it serves, seen from this server.
+export async function reachOf(domain) {
+  if (!isPublicName(domain)) return null;
+  if (apiBase().startsWith("http://127.")) return (await (await fetch(`${apiBase()}/reach`)).json()); // tests
+  return liveCheck(domain);
+}
+export const noDns = (reach) => Boolean(reach && !reach.reached && /has no DNS record/.test((reach.problems || [])[0] || ""));
 export const webhookAddress = (domain, dial = "openai") => `https://${String(domain).toLowerCase()}/${dial}`;
 export const webhookName = (domain) => `Vodia PBX ${domain}`.slice(0, 256);
 
@@ -75,8 +83,9 @@ function sampleNote(answered, sample) {
 const trunkProject = (trunk) => { for (const name of ["reg_user", "username", "user", "hru", "contact_hdr", "ht"]) { const hit = /proj_[A-Za-z0-9]{8,64}/.exec(String(trunk?.[name] || "")); if (hit) return hit[0]; } return null; };
 
 // key: the saved key or null. route: from checkOpenAiRoute. trunk: the OpenAI trunk's settings, or null. prefix: the
-// tenant's openai_prefix, or null when it could not be read. Changes nothing.
-export async function openAiSetup({ domain, key, keyOwn = false, model, route, trunk, prefix, setupPage }) {
+// tenant's openai_prefix, or null when it could not be read. reach: from reachOf. empty: voice agents that do nothing yet.
+// switchOn: whether "Sensitive settings" is on, which several fixes need. Changes nothing.
+export async function openAiSetup({ domain, key, keyOwn = false, model, route, trunk, prefix, setupPage, reach = null, empty = [], switchOn = true, writing = false }) {
   const steps = [], add = (id, title, status, text, more = {}) => steps.push({ id, title, status, text, ...more });
   const dial = "openai", url = webhookAddress(domain, dial);
   const [seen, hooks] = key ? await Promise.all([askOpenAi(key, "GET", `/models/${encodeURIComponent(model)}`), readWebhooks(key)]) : [null, null];
@@ -89,6 +98,15 @@ export async function openAiSetup({ domain, key, keyOwn = false, model, route, t
   else if (seen.ok) add("key", "OpenAI key", "ok", `The ${keyOwn ? "key saved for this tenant" : "shared key"} works and can use ${model}. Credit can't be checked here: without credit on the OpenAI account, calls go to the fallback.`);
   else add("key", "OpenAI key", "unknown", `The key could not be checked${seen.why ? ` (${seen.why})` : ""}. A key with limited permissions may still work for calls.`);
 
+  const unnamed = noDns(reach);
+  if (reach) {
+    const wrong = (reach.problems || [])[0] || "";
+    if (unnamed) add("name", "Tenant address on the internet", "todo", `${domain} has no DNS record, so OpenAI can't tell the PBX about calls. Where the domain's DNS is managed, add a record for ${domain} that points to the PBX's public address, then give it a certificate.`);
+    else if (!reach.reached) add("name", "Tenant address on the internet", "unknown", `${domain} has a DNS record, but this server could not open it (${wrong}). OpenAI needs it on port 443.`);
+    else if (reach.status === "fail") add("name", "Tenant address on the internet", "todo", `${domain} opens, but its certificate is not good: ${wrong}. OpenAI only sends calls to an address with a valid certificate.`);
+    else add("name", "Tenant address on the internet", "ok", `${domain} opens with a valid certificate.${(reach.warnings || [])[0] ? ` Note: ${reach.warnings[0]}.` : ""}`);
+  }
+
   const byHand = { address: url, event: CALL_EVENT, page: WEBHOOK_PAGE };
   if (!isPublicName(domain)) add("webhook", "OpenAI webhook", "todo", `OpenAI must reach this tenant over the internet, and "${domain}" is not a public name. Give the tenant a public DNS name with a certificate first.`);
   else if (!key || seen.status === 401) add("webhook", "OpenAI webhook", "waiting", "Comes after the key: OpenAI tells the PBX about each call through it.", { byHand });
@@ -96,7 +114,8 @@ export async function openAiSetup({ domain, key, keyOwn = false, model, route, t
   else {
     const found = findWebhook(hooks.rows, url);
     const shared = found.others ? ` ${found.others} other address${found.others === 1 ? " also gets" : "es also get"} this project's calls. Use a separate OpenAI project for each customer.` : "";
-    if (found.ready) add("webhook", "OpenAI webhook", "ok", `OpenAI sends calls to ${url}.${shared}`);
+    if (!found.ready && unnamed) add("webhook", "OpenAI webhook", "waiting", "Comes after the DNS record: OpenAI can't use an address that doesn't exist.", { byHand });
+    else if (found.ready) add("webhook", "OpenAI webhook", "ok", `OpenAI sends calls to ${url}.${shared}`);
     else add("webhook", "OpenAI webhook", "todo", `${found.hook ? `The webhook for ${url} doesn't listen for calls.` : `OpenAI has no webhook for ${url}, so the PBX never hears about the call.`}${shared}`, { fixLabel: found.hook ? "Add the call event" : "Create the webhook", fix: { tool: "plan_openai_webhook", arguments: { domain } }, byHand });
   }
 
@@ -123,9 +142,14 @@ export async function openAiSetup({ domain, key, keyOwn = false, model, route, t
   else if (!route?.dialPlan) add("dialplan", "Dial plan", "unknown", "The dial plan could not be read.");
   else add("dialplan", "Dial plan", "ok", `"${dial}" goes to OpenAI through dial plan "${route.dialPlan.name}".`);
 
+  if (empty.length) add("agents", "Voice agent scripts", "todo", `${empty.map((row) => `${row.number}${row.name ? ` "${row.name}"` : ""}`).join(", ")} ${empty.length === 1 ? "has" : "have"} no script, so callers reach nothing. Open the voice agent builder with that number and save it again.`);
+
+  // Off is the safe state, so it is only a step while something here still needs it.
+  if (!switchOn && (writing || empty.length || steps.some((row) => row.fix?.tool === "plan_update_tenant_settings"))) steps.unshift({ id: "switch", title: "Sensitive settings switch", status: "todo", text: "\"Sensitive settings\" is off on the Vodia MCP setup page. Saving an agent's script and the tenant settings below needs it. A person turns it on there, and can turn it off again afterwards.", ...page, linkLabel: "Open the setup page" });
+
   const left = steps.filter((row) => row.status === "todo" || row.status === "waiting"), unsure = steps.filter((row) => row.status === "unknown");
   const status = left.length ? "todo" : unsure.length ? "unsure" : "ready";
-  const summary = status === "ready" ? "OpenAI is set up for this tenant. Make a real test call to hear it." : status === "unsure" ? `Nothing is missing that can be seen. Not confirmed: ${unsure.map((row) => row.title).join(", ")}.` : `${left.length} of ${steps.length} steps left: ${left.map((row) => row.title).join(", ")}.`;
+  const summary = status === "ready" ? "OpenAI is set up for this tenant. Make a real test call to hear it." : status === "unsure" ? `Nothing is missing that can be seen. Not confirmed: ${unsure.map((row) => row.title).join(", ")}. Then make a real test call.` : `${left.length} of ${steps.length} steps left: ${left.map((row) => row.title).join(", ")}.`;
   return { status, summary, webhookUrl: url, steps };
 }
 

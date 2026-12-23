@@ -17,6 +17,7 @@ const trunkFull = {};
 // A new customer: no dial plan yet, and no default.
 const settings = { default_dialplan: "", openai_prefix: "grok" };
 let plans = [];
+const agents = [];
 const agentSettings = { dial_plan: "" };
 const dialplan = { name: "Default", global: false, glob: "", dnc: true, starcodes: "", internal: true, dps: [{ id: "29", preference: "10", trunk: "3", pattern: "*", replacement: "", cmc: "", sf: "", dis: "false" }] };
 const body = (parts) => { try { return JSON.parse(Buffer.concat(parts).toString() || "{}"); } catch { return {}; } };
@@ -30,15 +31,18 @@ const pbx = createServer((req, res) => {
     if (path === `/rest/domain/${D}/settings`) { if (post) Object.assign(settings, body(parts)); return res.end(JSON.stringify(settings)); }
     if (path === `/rest/domain/${D}/edit_dialplan`) { if (post) Object.assign(dialplan, body(parts)); return res.end(JSON.stringify(new URL(req.url, "http://pbx").searchParams.get("dialplan") === "2" ? { ...dialplan, name: "Sales", dps: [] } : dialplan)); }
     if (path === `/rest/domain/${D}/user_settings/800`) return res.end(JSON.stringify(agentSettings));
-    if (path === `/rest/domain/${D}/users`) return res.end(JSON.stringify([{ usertype: "extensions", name: "100", alias: ["100"], displayname: "Front Desk" }]));
+    if (path === `/rest/domain/${D}/users`) return res.end(JSON.stringify([{ usertype: "extensions", name: "100", alias: ["100"], displayname: "Front Desk" }, ...agents]));
+    if (path === `/rest/ivrnode/801@${D}/settings`) return res.end(JSON.stringify({ match: "!1!100!" }));
     res.end(JSON.stringify(req.url.endsWith("/domains") ? { 1: { name: D } } : {}));
   });
 });
 // The pretend OpenAI: each key is a project of its own.
-const ai = { hooks: [], refuseHooks: false, sample: 200, posts: 0, seenKeys: new Set() };
+const NO_DNS = { reached: false, status: "fail", problems: [`${D} has no DNS record`] }, GOOD = { reached: true, status: "ok", problems: [], warnings: [] };
+const ai = { reach: NO_DNS, hooks: [], refuseHooks: false, sample: 200, posts: 0, seenKeys: new Set() };
 const openai = createServer((req, res) => {
   const parts = []; req.on("data", (p) => parts.push(p)); req.on("end", () => {
     const key = String(req.headers.authorization || "").replace("Bearer ", ""), at = new URL(req.url, "http://ai"), path = at.pathname.replace("/v1", "");
+    if (path === "/reach") return res.end(JSON.stringify(ai.reach));
     ai.seenKeys.add(key);
     const send = (status, data) => { res.writeHead(status, { "content-type": "application/json", ...(status !== 401 ? { "openai-project": PROJECT } : {}) }); res.end(JSON.stringify(data)); };
     if (![SHARED, OWN].includes(key)) return send(401, { error: { message: `Incorrect API key provided: ${key}` } });
@@ -87,14 +91,21 @@ test.after(() => { server.kill(); pbx.close(); openai.close(); rmSync(dir, { rec
 test("a new customer goes from nothing to ready, one approved step at a time", async () => {
   let now = await check();
   assert.equal(now.setup.status, "todo");
-  assert.deepEqual(now.setup.steps.map((row) => [row.id, row.status]), [["key", "todo"], ["webhook", "waiting"], ["address", "todo"], ["trunk", "todo"], ["dialplan", "waiting"]]);
+  assert.deepEqual(now.setup.steps.map((row) => [row.id, row.status]), [["key", "todo"], ["name", "todo"], ["webhook", "waiting"], ["address", "todo"], ["trunk", "todo"], ["dialplan", "waiting"]]);
   assert.match(now.step.key.link, /\/setup$/); assert.equal(now.step.webhook.byHand.address, `https://${D}/openai`);
   assert.equal(ai.seenKeys.size, 0, "nothing is asked of OpenAI without a key");
   const early = await call("plan_openai_webhook", { domain: D }); assert.ok(early.bad); assert.match(early.text, /No OpenAI key/);
 
   assert.equal((await web("/ai-keys", { provider: "openai", key: SHARED })).keys.openai.saved, true);
   now = await check();
-  assert.equal(now.step.key.status, "ok"); assert.equal(now.step.webhook.status, "todo");
+  assert.equal(now.step.key.status, "ok");
+  // The name first: a webhook to an address that doesn't exist was once made, and the first caller found out.
+  assert.match(now.step.name.text, /no DNS record/); assert.equal(now.step.webhook.status, "waiting"); assert.equal(now.step.webhook.fix, undefined);
+  const nowhere = await call("plan_openai_webhook", { domain: D }); assert.ok(nowhere.bad); assert.match(nowhere.text, /no DNS record/); assert.equal(ai.posts, 0);
+  ai.reach = { reached: true, status: "fail", problems: ["not trusted: DEPTH_ZERO_SELF_SIGNED_CERT"], warnings: [] };
+  now = await check(); assert.equal(now.step.name.status, "todo"); assert.match(now.step.name.text, /certificate is not good/);
+  ai.reach = { reached: false, status: "fail", problems: ["no answer on port 443 within 6 s"] }; assert.equal((await check()).step.name.status, "unknown", "this server may be the one that is blocked");
+  ai.reach = GOOD; now = await check(); assert.equal(now.step.name.status, "ok"); assert.equal(now.step.webhook.status, "todo");
   assert.equal(now.step.trunk.project, PROJECT, "the project ID comes from the key, so nobody has to look it up");
 
   const hook = await doFix(now.step.webhook);
@@ -124,6 +135,17 @@ test("an agent with its own dial plan needs no default; with several plans the r
   plans.push({ name: "Copy", value: "3" }); const shown = await check();
   assert.equal(shown.step.dialplan.status, "todo"); assert.match(shown.step.dialplan.text, /"Default", "Sales", "Copy"/); assert.equal(shown.step.dialplan.fix, undefined, "never guessed");
   plans.length = 1; settings.default_dialplan = "1"; now = await route(); assert.equal(now.status, "ok");
+});
+
+test("an agent without a script, and the switch it needs, are steps too", async () => {
+  agents.push({ usertype: "ivrnodes", name: "800", alias: ["800"], displayname: "Hotel" }, { usertype: "ivrnodes", name: "801", alias: ["801"], displayname: "Keypad" });
+  let now = await check(); assert.equal(now.setup.status, "todo"); assert.match(now.step.agents.text, /800 "Hotel" has no script/); assert.doesNotMatch(now.step.agents.text, /801/, "a keypad menu needs no script");
+  assert.equal(now.step.switch, undefined, "the switch is on"); assert.equal(now.data.canWrite, true);
+  await web("/permissions", { name: "sensitive", on: false, proof: proof(PASSWORD) });
+  now = await check(); assert.equal(now.setup.steps[0].id, "switch"); assert.match(now.step.switch.link, /\/setup$/); assert.equal(now.data.canWrite, false);
+  agents.length = 0; now = await check(); assert.equal(now.setup.status, "ready", "off is fine when nothing needs it");
+  const shown = await call("show_voice_agent_builder", { domain: D }); assert.equal(shown.data.canWrite, false); assert.equal(shown.data.openaiSetup.steps[0].id, "switch", "a new agent will need it");
+  await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) });
 });
 
 test("planning the webhook again doesn't make a second one, and one without the call event is completed", async () => {
@@ -173,6 +195,6 @@ test("a refused key, another project, an empty address setting and an unknown te
 });
 
 test("the builder card shows the same steps, and no key or signing secret ever reaches the AI app", async () => {
-  const shown = await call("show_voice_agent_builder", { domain: D }); assert.equal(shown.data.openaiSetup.steps.length, 5);
+  const shown = await call("show_voice_agent_builder", { domain: D }); assert.equal(shown.data.openaiSetup.steps.length, 6);
   const all = everything.join("\n"); for (const secret of [SHARED, OWN, SECRET]) assert.ok(!all.includes(secret));
 });
