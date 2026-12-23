@@ -56,6 +56,19 @@ const openai = createServer((req, res) => {
     ai.posts += 1; Object.assign(hook, body(parts)); return send(200, hook);
   });
 });
+// The pretend Cloudflare: one zone, and the records made in it.
+const cloud = { records: [] };
+const cloudflare = createServer((req, res) => {
+  const parts = []; req.on("data", (p) => parts.push(p)); req.on("end", () => {
+    const at = new URL(req.url, "http://cf"), path = at.pathname.replace("/client/v4", ""), send = (result) => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ success: true, errors: [], result })); };
+    if (path === "/user/tokens/verify") return send({ status: "active" });
+    if (path === "/zones") return send([{ id: "z1", name: "example.com", status: "active", account: { name: "Test" } }]);
+    if (path === "/zones/z1/dns_records" && req.method === "POST") { const made = { id: `r${cloud.records.length + 1}`, ...body(parts) }; cloud.records.push(made); return send(made); }
+    if (path.startsWith("/zones/z1/dns_records/")) return send(cloud.records.find((row) => path.endsWith(`/${row.id}`)) || null);
+    if (path === "/zones/z1/dns_records") return send(cloud.records.filter((row) => !at.searchParams.get("name") || row.name === at.searchParams.get("name")));
+    send(null);
+  });
+});
 let env, server, admin, cookie, csrf;
 const cli = (...args) => execFileSync(process.execPath, ["auth-cli.js", ...args], { env: { ...env, VODIA_BOOTSTRAP_PASSWORD: PASSWORD }, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 const web = async (path, data) => { const reply = await fetch(base + "/setup-api" + path, { method: data ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, cookie: cookie || "", "x-setup-csrf": csrf || "" }, ...(data ? { body: JSON.stringify(data) } : {}) }); const out = await reply.json(); Object.defineProperty(out, "cookie", { value: reply.headers.get("set-cookie") || "" }); return out; };
@@ -76,9 +89,9 @@ async function doFix(row, extra = {}) {
 }
 
 test.before(async () => {
-  await new Promise((d) => pbx.listen(0, "127.0.0.1", d)); await new Promise((d) => openai.listen(0, "127.0.0.1", d));
+  await new Promise((d) => pbx.listen(0, "127.0.0.1", d)); await new Promise((d) => openai.listen(0, "127.0.0.1", d)); await new Promise((d) => cloudflare.listen(0, "127.0.0.1", d));
   process.env.VODIA_MCP_OPENAI_API = `http://127.0.0.1:${openai.address().port}/v1`;
-  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token", VODIA_ADMIN_PROFILE: "operator", VODIA_MCP_OPENAI_API: process.env.VODIA_MCP_OPENAI_API,
+  env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token", VODIA_ADMIN_PROFILE: "operator", PBX_BASE_URL: "https://203.0.113.5", VODIA_MCP_CLOUDFLARE_API: `http://127.0.0.1:${cloudflare.address().port}/client/v4`, VODIA_MCP_DNS_PROPAGATION_TIMEOUT_MS: "1", VODIA_MCP_DNS_PROPAGATION_RESOLVERS: "127.0.0.1", VODIA_MCP_OPENAI_API: process.env.VODIA_MCP_OPENAI_API,
     VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p", VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
   for (let i = 0; ; i++) { try { if ((await fetch(`${base}/health`)).ok) break; } catch {} if (i > 100) throw new Error("server did not start"); await new Promise((d) => setTimeout(d, 100)); }
@@ -86,7 +99,7 @@ test.before(async () => {
   const signedIn = await signInWithCode(web, { email: "owner@example.com", password: PASSWORD }); cookie = signedIn.cookie.split(";")[0]; csrf = signedIn.csrf;
   await web("/changes", { on: true, proof: proof(PASSWORD) }); await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) });
 });
-test.after(() => { server.kill(); pbx.close(); openai.close(); rmSync(dir, { recursive: true, force: true }); });
+test.after(() => { server.kill(); cloudflare.close(); pbx.close(); openai.close(); rmSync(dir, { recursive: true, force: true }); });
 
 test("a new customer goes from nothing to ready, one approved step at a time", async () => {
   let now = await check();
@@ -102,6 +115,14 @@ test("a new customer goes from nothing to ready, one approved step at a time", a
   // The name first: a webhook to an address that doesn't exist was once made, and the first caller found out.
   assert.match(now.step.name.text, /no DNS record/); assert.equal(now.step.webhook.status, "waiting"); assert.equal(now.step.webhook.fix, undefined);
   const nowhere = await call("plan_openai_webhook", { domain: D }); assert.ok(nowhere.bad); assert.match(nowhere.text, /no DNS record/); assert.equal(ai.posts, 0);
+  // Without Cloudflare the person gets a way to connect it; with it, the MCP makes the record after an approval.
+  assert.equal(now.step.name.fix, undefined); assert.equal(now.step.name.linkLabel, "Connect Cloudflare");
+  const saved = await fetch(`${base}/api/integrations/cloudflare`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer admin-token" }, body: JSON.stringify({ domain: "example.com", apiToken: "cf-secret-token" }) }); assert.equal(saved.status, 200, await saved.text());
+  now = await check(); assert.equal(now.step.name.fix.tool, "cloudflare_plan_create_dns_record");
+  const record = await doFix(now.step.name); assert.ok(JSON.stringify(record.item).includes("203.0.113.5"), "the approval page shows where it points");
+  assert.deepEqual(cloud.records.map((row) => [row.type, row.name, row.content, row.proxied]), [["A", D, "203.0.113.5", false]]);
+  const twice = await call("cloudflare_plan_create_dns_record", { name: D }); assert.ok(twice.bad); assert.match(twice.text, /already has 1 record/);
+  assert.ok((await call("cloudflare_plan_create_dns_record", { name: "pbx.other.com" })).bad, "only names in the connected domain");
   ai.reach = { reached: true, status: "fail", problems: ["not trusted: DEPTH_ZERO_SELF_SIGNED_CERT"], warnings: [] };
   now = await check(); assert.equal(now.step.name.status, "todo"); assert.match(now.step.name.text, /certificate is not good/);
   ai.reach = { reached: false, status: "fail", problems: ["no answer on port 443 within 6 s"] }; assert.equal((await check()).step.name.status, "unknown", "this server may be the one that is blocked");
@@ -196,5 +217,5 @@ test("a refused key, another project, an empty address setting and an unknown te
 
 test("the builder card shows the same steps, and no key or signing secret ever reaches the AI app", async () => {
   const shown = await call("show_voice_agent_builder", { domain: D }); assert.equal(shown.data.openaiSetup.steps.length, 6);
-  const all = everything.join("\n"); for (const secret of [SHARED, OWN, SECRET]) assert.ok(!all.includes(secret));
+  const all = everything.join("\n"); for (const secret of [SHARED, OWN, SECRET, "cf-secret-token"]) assert.ok(!all.includes(secret));
 });

@@ -2,7 +2,8 @@ import { requireApproved } from "./approvals.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
-const API_BASE = "https://api.cloudflare.com/client/v4";
+const TEST_BASE = String(process.env.VODIA_MCP_CLOUDFLARE_API || "").trim(); // for tests, on this machine only
+const API_BASE = /^http:\/\/127\.0\.0\.1:\d+\/client\/v4$/.test(TEST_BASE) ? TEST_BASE : "https://api.cloudflare.com/client/v4";
 
 function cleanDomain(value) {
   const domain = String(value || "").trim().toLowerCase().replace(/\.$/, "");

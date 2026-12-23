@@ -1,3 +1,10 @@
+## December 23, 2026 — DNS records for tenants that already exist (test branch setup-updates)
+
+- When a tenant has no DNS record, the OpenAI setup now has a **Create the DNS record** button. The MCP makes it in Cloudflare after a person approves it, pointing to the PBX, DNS only. It finds the PBX's address by itself, refuses a name that already has a record, and works only inside the connected domain.
+- Without Cloudflare the same step has a **Connect Cloudflare** button.
+- `cloudflare_plan_create_dns_record` and `cloudflare_apply_dns_change` are on by default. Set `VODIA_MCP_EXPOSE_LOW_LEVEL_TENANT_DNS=0` to turn them off.
+- Fixed: after a record was made, the certificate check and the setup went on saying "no DNS record" for up to half an hour, because the server remembered the old answer. They now ask public resolvers.
+
 ## December 23, 2026 — The OpenAI setup finds every missing step before the first call (test branch setup-updates)
 
 - **DNS and certificate:** the setup now opens the tenant's address the way OpenAI does. No DNS record, or a certificate that isn't valid, is a step of its own. The webhook waits for the DNS record and can't be planned before it: the first call would get no answer.

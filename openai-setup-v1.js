@@ -85,7 +85,7 @@ const trunkProject = (trunk) => { for (const name of ["reg_user", "username", "u
 // key: the saved key or null. route: from checkOpenAiRoute. trunk: the OpenAI trunk's settings, or null. prefix: the
 // tenant's openai_prefix, or null when it could not be read. reach: from reachOf. empty: voice agents that do nothing yet.
 // switchOn: whether "Sensitive settings" is on, which several fixes need. Changes nothing.
-export async function openAiSetup({ domain, key, keyOwn = false, model, route, trunk, prefix, setupPage, reach = null, empty = [], switchOn = true, writing = false }) {
+export async function openAiSetup({ domain, key, keyOwn = false, model, route, trunk, prefix, setupPage, reach = null, empty = [], switchOn = true, writing = false, dns = null }) {
   const steps = [], add = (id, title, status, text, more = {}) => steps.push({ id, title, status, text, ...more });
   const dial = "openai", url = webhookAddress(domain, dial);
   const [seen, hooks] = key ? await Promise.all([askOpenAi(key, "GET", `/models/${encodeURIComponent(model)}`), readWebhooks(key)]) : [null, null];
@@ -101,7 +101,8 @@ export async function openAiSetup({ domain, key, keyOwn = false, model, route, t
   const unnamed = noDns(reach);
   if (reach) {
     const wrong = (reach.problems || [])[0] || "";
-    if (unnamed) add("name", "Tenant address on the internet", "todo", `${domain} has no DNS record, so OpenAI can't tell the PBX about calls. Where the domain's DNS is managed, add a record for ${domain} that points to the PBX's public address, then give it a certificate.`);
+    if (unnamed) add("name", "Tenant address on the internet", "todo", `${domain} has no DNS record, so OpenAI can't tell the PBX about calls. ${dns?.covers ? "Cloudflare is connected, so the record can be made here. The certificate comes after it." : `${dns?.connected ? `The connected Cloudflare domain is ${dns.zone}, which doesn't cover this name.` : "If the domain is in Cloudflare, connect it on the setup page and the record can be made here."} Or add an A record for ${domain} that points to the PBX's public address where its DNS is managed.`}`,
+      dns?.covers ? { fixLabel: "Create the DNS record", fix: { tool: "cloudflare_plan_create_dns_record", arguments: { name: domain, comment: `Vodia tenant ${domain}`, reason: "OpenAI must be able to reach this tenant" } } } : dns?.connected ? {} : { ...page, linkLabel: "Connect Cloudflare" });
     else if (!reach.reached) add("name", "Tenant address on the internet", "unknown", `${domain} has a DNS record, but this server could not open it (${wrong}). OpenAI needs it on port 443.`);
     else if (reach.status === "fail") add("name", "Tenant address on the internet", "todo", `${domain} opens, but its certificate is not good: ${wrong}. OpenAI only sends calls to an address with a valid certificate.`);
     else add("name", "Tenant address on the internet", "ok", `${domain} opens with a valid certificate.${(reach.warnings || [])[0] ? ` Note: ${reach.warnings[0]}.` : ""}`);

@@ -1287,7 +1287,7 @@ async function planCloudflareCreateDnsRecord({ actor, name, ipv4, ttl = 1, proxi
 
   const zone = normalizeCloudflarePlanName(status.domain);
   const fqdn = normalizeCloudflarePlanName(name);
-  const address = validateIpv4ForPlan(ipv4);
+  const address = (await discoverBundleIpv4(ipv4, zone)).ipv4;
   const normalizedTtl = Number(ttl || 1);
 
   if (!fqdn) throw new Error("DNS record name is required.");
@@ -1328,6 +1328,7 @@ async function planCloudflareCreateDnsRecord({ actor, name, ipv4, ttl = 1, proxi
 
   return {
     changeId,
+    applyWith: "cloudflare_apply_dns_change",
     operation: "CreateCloudflareARecord",
     zone,
     type: "A",
@@ -1386,8 +1387,11 @@ async function applyCloudflareDnsCreate({ actor, changeId, confirmation } = {}) 
       comment: plan.comment,
     });
     cloudflareDnsCreatePlans.delete(id);
+    // Until the name can be looked up everywhere, the next step (the webhook, a certificate) would fail.
+    const visible = plan.proxied ? null : await waitForPublicDnsA(plan.name, plan.ipv4, { timeoutMs: Number(process.env.VODIA_MCP_DNS_PROPAGATION_TIMEOUT_MS || 20000) }).then(() => true, () => false);
     return {
       changeId: id,
+      visibleOnInternet: visible,
       operation: "CreateCloudflareARecord",
       zone: plan.zone,
       verified: Boolean(result?.verified),
@@ -4033,16 +4037,16 @@ server.registerTool(
       }
     );
 
-    // Phase 2D: low-level Cloudflare DNS writes are opt-in. Read tools remain available.
-    if (process.env.VODIA_MCP_EXPOSE_LOW_LEVEL_TENANT_DNS === "1") {
+    // A DNS record for a tenant that already exists. On by default: a person approves each one. "0" turns it off.
+    if (process.env.VODIA_MCP_EXPOSE_LOW_LEVEL_TENANT_DNS !== "0") {
     server.registerTool(
       "cloudflare_plan_create_dns_record",
       {
         title: "Plan Cloudflare DNS A record creation",
-        description: "Low-level standalone Cloudflare A-record planner. Do not use this for a normal natural-language Vodia tenant creation when plan_create_tenant_with_dns is available. Use it for DNS-only changes. Performs a live exact-name conflict check and makes no DNS change; PBX/SIP/Teams hostnames should remain DNS-only.",
+        description: "Plan a DNS A record in Cloudflare for a tenant that ALREADY EXISTS and has no DNS record, for example when check_openai_setup or check_certificates says so. Leave ipv4 out: the PBX's public address is found by itself. For a new tenant use plan_create_tenant_with_dns instead. Checks that the name is free and changes nothing. PBX, SIP and Teams names stay DNS-only (not proxied). Apply with cloudflare_apply_dns_change. Needs Cloudflare connected on the setup page.",
         inputSchema: {
           name: z.string().min(3).max(253),
-          ipv4: z.string().min(7).max(15),
+          ipv4: z.string().min(7).max(15).optional(),
           ttl: z.number().int().min(1).max(86400).optional(),
           proxied: z.boolean().optional(),
           comment: z.string().max(500).optional(),
@@ -4095,7 +4099,7 @@ server.registerTool(
           return scopedSuccess(
             data,
             { provider: "Cloudflare", operation: "APPLY_CREATE_DNS_A_RECORD", recordId: data?.record?.id || null },
-            `Created and verified Cloudflare A record '${data?.record?.name || ""}'.`
+            `Created and verified Cloudflare A record '${data?.record?.name || ""}' to ${data?.record?.content || "the PBX"}.${data.visibleOnInternet === false ? " It can't be looked up everywhere yet; that can take a few minutes." : ""} Next, check with check_certificates that the name has a valid certificate; the PBX may need a few minutes to get one.`
           );
         } catch (error) {
           return failure(error, "Cloudflare DNS creation apply");

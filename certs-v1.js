@@ -17,6 +17,7 @@
 // Nothing secret is returned: no PEM, no private key, only what is printed on the certificate.
 import { X509Certificate, createPrivateKey, createPublicKey } from "node:crypto";
 import { rootCertificates, connect } from "node:tls";
+import { Resolver } from "node:dns/promises";
 
 export const WARN_DAYS = 30;
 const DAY = 86_400_000;
@@ -244,10 +245,26 @@ export function leftovers(tenants, certs) {
 }
 
 // What a client really gets: a TLS handshake with the name as SNI. Only for tenant names from the PBX's own list.
-export function liveCheck(host, port = 443, { timeoutMs = 6000, now = Date.now(), warnDays = WARN_DAYS } = {}) {
+export async function liveCheck(host, port = 443, options = {}) {
+  const seen = await handshake(host, port, options);
+  if (!seen.noName) return seen;
+  // This server can go on remembering "no such name" for up to half an hour after the record was made. Ask public resolvers.
+  const address = await (options.lookup || publicAddress)(host).catch(() => null);
+  const { noName, ...result } = address ? await handshake(host, port, { ...options, address }) : seen;
+  return result;
+}
+export async function publicAddress(host, servers = ["1.1.1.1", "8.8.8.8"]) {
+  for (const server of servers) {
+    const resolver = new Resolver({ timeout: 2000, tries: 1 }); resolver.setServers([server]);
+    const found = await resolver.resolve4(host).catch(() => []);
+    if (found.length) return found[0];
+  }
+  return null;
+}
+function handshake(host, port, { timeoutMs = 6000, now = Date.now(), warnDays = WARN_DAYS, address = null } = {}) {
   return new Promise((resolveCheck) => {
     const done = (result) => { try { socket.destroy(); } catch {} resolveCheck({ host, port, ...result }); };
-    const socket = connect({ host, port, servername: host, rejectUnauthorized: false, timeout: timeoutMs }, () => {
+    const socket = connect({ host: address || host, port, servername: host, rejectUnauthorized: false, timeout: timeoutMs }, () => {
       const peer = socket.getPeerCertificate(true);
       if (!peer || !peer.raw) return done({ reached: true, status: "fail", problems: ["the server sent no certificate"] });
       const pems = []; const seen = new Set();
@@ -259,7 +276,7 @@ export function liveCheck(host, port = 443, { timeoutMs = 6000, now = Date.now()
       done({ reached: true, status: problems.length ? "fail" : warnings.length ? "warn" : "ok", trusted: Boolean(socket.authorized), why: socket.authorized ? null : String(socket.authorizationError || ""), protocol: socket.getProtocol?.() || null, served: stripLeaf(d.leaf), chain: d.chain, problems, warnings });
     });
     socket.on("timeout", () => done({ reached: false, status: "fail", problems: [`no answer on port ${port} within ${timeoutMs / 1000} s`] }));
-    socket.on("error", (error) => done({ reached: false, status: "fail", problems: [error?.code === "ENOTFOUND" ? `${host} has no DNS record` : `could not connect on port ${port}: ${error?.code || error?.message}`] }));
+    socket.on("error", (error) => done({ reached: false, ...(error?.code === "ENOTFOUND" ? { noName: true } : {}), status: "fail", problems: [error?.code === "ENOTFOUND" ? `${host} has no DNS record` : `could not connect on port ${port}: ${error?.code || error?.message}`] }));
   });
 }
 

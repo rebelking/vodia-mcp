@@ -21,6 +21,7 @@ import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
 import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
+import { getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
@@ -1841,12 +1842,16 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       return rows.filter(Boolean);
     } catch { return []; }
   };
+  const cloudflareFor = (domain) => {
+    try { const now = getCloudflareIntegrationStatus(), zone = String(now?.domain || "").toLowerCase(), name = domain.toLowerCase(); return { connected: Boolean(now?.configured && zone), zone, covers: Boolean(now?.configured && zone) && (name === zone || name.endsWith(`.${zone}`)) && process.env.VODIA_MCP_EXPOSE_LOW_LEVEL_TENANT_DNS !== "0" }; }
+    catch { return null; }
+  };
   const setupOf = async (domain, agent, dial, writing = false) => {
     const read = async (operationId, pathParams) => { try { const data = (await callOperation(operationId, { pathParams })).data; return Array.isArray(data) ? data[0] : data; } catch { return null; } };
     const [route, settings, reach, empty] = await Promise.all([openAiRoute(domain, agent, dial), read("get_rest_domain_domain_settings", { domain }), reachOf(domain).catch(() => null), emptyAgents(domain)]);
     const trunk = route.trunk ? await read("get_rest_domain_domain_edit_trunk_trunk_id", { domain, trunk_id: route.trunk.id }) : null;
     const base = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
-    const setup = await openAiSetup({ domain, key: getAiKey("openai", domain), keyOwn: hasOwnAiKey("openai", domain), model: OPENAI_MODELS[0], route, trunk, prefix: settings && Object.hasOwn(settings, "openai_prefix") ? String(settings.openai_prefix ?? "") : null, reach, empty, writing, switchOn: permissionOn("sensitive"), setupPage: base ? `${base}/setup` : "" });
+    const setup = await openAiSetup({ domain, key: getAiKey("openai", domain), keyOwn: hasOwnAiKey("openai", domain), model: OPENAI_MODELS[0], route, trunk, prefix: settings && Object.hasOwn(settings, "openai_prefix") ? String(settings.openai_prefix ?? "") : null, reach, empty, writing, dns: cloudflareFor(domain), switchOn: permissionOn("sensitive"), setupPage: base ? `${base}/setup` : "" });
     return { route, setup };
   };
 
