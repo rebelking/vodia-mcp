@@ -681,6 +681,27 @@ async function readMacEntryOrNew(callOperation, domain, mac) {
   }
 }
 
+// The one entry of a phone on a tenant, or null.
+async function phoneOn(callOperation, domain, mac) {
+  const data = (await readMacEntryOrNew(callOperation, domain, mac)).data;
+  return (Array.isArray(data) ? data : [data]).find((row) => { try { return normalizeMac(row?.address ?? row?.mac ?? "") === mac; } catch { return false; } }) || null;
+}
+// A phone can be on one tenant only: the PBX answers "false" when it is still on another. Finds that tenant.
+async function findPhone(callOperation, mac, { not = "" } = {}) {
+  const tenants = tenantNamesOf((await callOperation("get_rest_system_domains", {})).data).filter((name) => tenantAllowed(name) && String(name).toLowerCase() !== String(not).toLowerCase()).slice(0, 300);
+  for (let i = 0; i < tenants.length; i += 8) {
+    const found = (await Promise.all(tenants.slice(i, i + 8).map(async (domain) => ({ domain, entry: await phoneOn(callOperation, domain, mac).catch(() => null) })))).find((row) => row.entry);
+    if (found) return found;
+  }
+  return null;
+}
+const phoneName = (entry) => `${entry.vendor || "Phone"} ${entry.model || ""}`.trim();
+const knownSerial = (entry) => (/REDACTED/.test(String(entry?.pin || "")) ? "" : String(entry?.pin || ""));
+const phoneLines = (entry) => (entry.extensions || []).map(String).join(", ") || "no extension";
+// What the PBX's own page sends when a phone is deleted there: the address with "password": false.
+const removePhone = (domain, mac) => rawRequest(operationsById.get("post_rest_domain_domain_macs"), { pathParams: { domain }, body: { mac, password: false } });
+const addPhone = (domain, mac, extension, entry, pin) => rawRequest(operationsById.get("post_rest_system_prov_phones"), { body: { mac, pin: pin ?? "", vendor: entry.vendor, model: entry.model, extension, name: entry.name ?? "", siptrans: entry.siptrans ?? "", prov_t38: entry.prov_t38 ?? "", domain } });
+
 async function requireProvisionedMac(callOperation, domain, mac) {
   const current = await callOperation("get_rest_domain_domain_macs_1", {
     pathParams: { domain },
@@ -2873,6 +2894,10 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const existing = (Array.isArray(current.data) ? current.data : [current.data]).find((entry) => {
         try { return normalizeMac(entry?.mac ?? entry?.address ?? "") === normalizedMac; } catch { return false; }
       }) || null;
+      if (!existing) {
+        const elsewhere = await findPhone(callOperation, normalizedMac, { not: domain }).catch(() => null);
+        if (elsewhere) throw new Error(`This phone still belongs to ${phoneLines(elsewhere.entry)} on ${elsewhere.domain}, and the PBX refuses a phone that is on another tenant. Nothing was planned. Ask the person whether to move it; plan_move_phone does that in one step.`);
+      }
       const resolvedSipTransport = sip_transport ?? ({ tls: "TLS", tcp: "TCP", udp: "UDP" }[String(existing?.siptrans || "").toLowerCase()] || "Default");
       const resolvedT38 = t38 ?? ({ true: "On", false: "Off" }[String(existing?.prov_t38 || "").toLowerCase()] || "Default");
       const resolvedRefresh = refresh_connection ?? ({ true: "Yes", false: "No" }[String(existing?.refresh || "").toLowerCase()] || "Automatic");
@@ -3876,6 +3901,8 @@ const maintenancePlans = keepPlans(new Map(), (plan) => ({
   needs: plan.needs,
 }));
 const MAINTENANCE_TTL_MS = 15 * 60 * 1000;
+// Serial numbers of phones being moved: kept beside the plan, so they are never shown.
+const phoneSerials = new Map();
 const PORTAL = "https://portal.vodia.com/downloads/pbx";
 const versionOf = (status) => String(status?.version ?? status?.pbx_version ?? status?.sw_version ?? status?.build ?? "").trim();
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -4145,10 +4172,55 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan certificate"); }
   });
 
+  server.registerTool("plan_remove_phone", {
+    title: "Plan removing a phone from a tenant",
+    description: "Plan removing a phone (by MAC address) from a tenant's device list. The extension stays; it only loses this phone. Use it when a phone is replaced, returned or was added by mistake. To give the phone to an extension on another tenant, use plan_move_phone instead. The phone keeps its old settings until it is factory reset. Apply with apply_maintenance_change.",
+    inputSchema: { domain: z.string().min(1).max(253), mac: z.string().min(12).max(32), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
+  }, async ({ domain, mac, reason }) => {
+    audit("plan_remove_phone", { actor, domain, mac, reason });
+    try {
+      enforceTenant({ domain });
+      const address = normalizeMac(mac), entry = await phoneOn(callOperation, domain, address);
+      if (!entry) { const other = await findPhone(callOperation, address, { not: domain }).catch(() => null); throw new Error(`Phone ${address} is not on ${domain}${other ? `; it is on ${other.domain}, with ${phoneLines(other.entry)}` : ""}. Nothing was planned.`); }
+      const plan = savePlan({ kind: "phone-remove", tool: "plan_remove_phone", title: "Remove a phone from a tenant", where: domain, about: "The extension stays, without this phone.",
+        rows: [{ name: "phone", before: `${phoneName(entry)}, ${address}`, after: "removed" }, { name: "extension that loses it", after: phoneLines(entry) }],
+        reason, path: "/rest/domain/macs", risk: "destructive", needs: ["deletes"], domain, mac: address, lines: phoneLines(entry), requiredConfirmation: `REMOVE PHONE ${address} FROM ${domain}` });
+      return planOut(plan, `Planned: remove ${phoneName(entry)} ${address} from ${phoneLines(entry)} on ${domain}. Nothing has changed yet.`);
+    } catch (error) { return failure(error, "plan phone removal"); }
+  });
+
+  server.registerTool("plan_move_phone", {
+    title: "Plan moving a phone to another tenant",
+    description: "Plan moving a phone (by MAC address) from the tenant it is on to an extension on another tenant, in one step. The tenant it is on now is found by itself. Vendor, model and, when the PBX has it, the Yealink serial number are taken over; give serial_number (Machine ID) otherwise. Button layouts do not move. If the PBX refuses the new place, the phone is put back where it was. Afterwards the phone must be factory reset or restarted. Within one tenant, use plan_provision_mac with the new extension. Apply with apply_maintenance_change.",
+    inputSchema: { mac: z.string().min(12).max(32), to_domain: z.string().min(1).max(253), to_extension: z.string().min(1).max(128).describe("Chosen by the person; never guess it"), serial_number: z.string().trim().max(128).regex(/^[A-Za-z0-9._-]{6,}$/).optional(), reason: z.string().min(3).max(500) },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: true, openWorldHint: false },
+  }, async ({ mac, to_domain, to_extension, serial_number, reason }) => {
+    audit("plan_move_phone", { actor, mac, to_domain, to_extension, reason });
+    try {
+      enforceTenant({ domain: to_domain });
+      const address = normalizeMac(mac), extension = to_extension.trim();
+      if (await phoneOn(callOperation, to_domain, address)) throw new Error(`Phone ${address} is already on ${to_domain}. To give it another extension there, use plan_provision_mac. Nothing was planned.`);
+      const found = await findPhone(callOperation, address, { not: to_domain });
+      if (!found) throw new Error(`Phone ${address} is on no tenant, so there is nothing to move. Add it with plan_provision_mac. Nothing was planned.`);
+      try { await callOperation("get_rest_domain_domain_user_settings_ext", { pathParams: { domain: to_domain, ext: extension } }); }
+      catch { throw new Error(`Extension ${extension} does not exist in ${to_domain}. Nothing was planned.`); }
+      const pin = serial_number || knownSerial(found.entry);
+      if (/^yealink$/i.test(found.entry.vendor || "") && !pin) throw new Error("The PBX has no serial number for this Yealink phone. Ask the person for the Machine ID on its label. Nothing was planned.");
+      const plan = savePlan({ kind: "phone-move", tool: "plan_move_phone", title: "Move a phone to another tenant", where: to_domain, about: "If the new place does not work, the phone is put back.",
+        rows: [{ name: "phone", after: `${phoneName(found.entry)}, ${address}` }, { name: "tenant", before: found.domain, after: to_domain }, { name: "extension", before: phoneLines(found.entry), after: extension }],
+        reason, path: "/rest/system/prov_phones", risk: "destructive", needs: ["deletes"], domain: found.domain, toDomain: to_domain, extension, mac: address, requiredConfirmation: `MOVE PHONE ${address} TO ${extension} ON ${to_domain}` });
+      phoneSerials.set(plan.changeId, pin); setTimeout(() => phoneSerials.delete(plan.changeId), 60 * 60_000).unref();
+      return planOut(plan, `Planned: move ${phoneName(found.entry)} ${address} from ${phoneLines(found.entry)} on ${found.domain} to ${extension} on ${to_domain}. Nothing has changed yet.`);
+    } catch (error) { return failure(error, "plan phone move"); }
+  });
+
   server.registerTool("apply_maintenance_change", {
     _meta: receiptMeta,
     title: "Apply a snapshot, software update or restart plan",
-    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook or plan_tenant_certificate, with its exact confirmation.",
+    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook, plan_tenant_certificate, plan_remove_phone or plan_move_phone, with its exact confirmation.",
     inputSchema: { change_id: z.string().min(1).max(200), confirmation: z.string().min(1).max(512) },
     outputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -4170,6 +4242,27 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         const made = await setUpWebhook(key, { url: plan.url, name: webhookName(plan.domain) });
         rows.push({ label: `OpenAI webhook to ${plan.url}`, after: made.did, status: "ok" }, { label: "Sample call message", after: made.answered ? `HTTP ${made.answered}` : "not checked", status: made.reach === "ok" ? "ok" : "unchecked", note: made.note });
         text = `OpenAI webhook ${made.did}: calls go to ${plan.url}. ${made.note}`;
+      } else if (plan.kind === "phone-remove") {
+        const answer = await removePhone(plan.domain, plan.mac), still = await phoneOn(callOperation, plan.domain, plan.mac);
+        if (still) throw new Error(`The PBX did not remove phone ${plan.mac}${answer?.data === false ? " (it answered false)" : ""}: it is still on ${plan.domain}.`);
+        rows.push({ label: `Phone ${plan.mac}`, before: `${plan.lines} on ${plan.domain}`, after: "removed", status: "ok", note: "Checked: it is not in the device list." });
+        text = `Phone ${plan.mac} is removed from ${plan.domain}. ${plan.lines} has one phone less. The phone keeps its old settings until it is factory reset.`;
+      } else if (plan.kind === "phone-move") {
+        const pin = phoneSerials.get(plan.changeId) ?? ""; phoneSerials.delete(plan.changeId);
+        const old = await phoneOn(callOperation, plan.domain, plan.mac);
+        if (!old) throw new Error(`Phone ${plan.mac} is no longer on ${plan.domain}. Nothing was changed. Plan it again.`);
+        await removePhone(plan.domain, plan.mac);
+        if (await phoneOn(callOperation, plan.domain, plan.mac)) throw new Error(`The PBX did not remove phone ${plan.mac} from ${plan.domain}, so it was not moved.`);
+        let why = ""; try { await addPhone(plan.toDomain, plan.mac, plan.extension, old, pin); } catch (error) { why = /HTTP \d{3}/.exec(String(error?.message))?.[0] || "no answer"; }
+        const now = await phoneOn(callOperation, plan.toDomain, plan.mac).catch(() => null);
+        if (!(now?.extensions || []).map(String).includes(plan.extension)) {
+          if (now) await removePhone(plan.toDomain, plan.mac).catch(() => {});
+          await addPhone(plan.domain, plan.mac, String(old.extensions?.[0] ?? ""), old, knownSerial(old) || pin).catch(() => {});
+          const back = await phoneOn(callOperation, plan.domain, plan.mac).catch(() => null);
+          throw new Error(`The PBX did not take phone ${plan.mac} on ${plan.toDomain}${why ? ` (${why})` : ""}. ${back ? `It was put back with ${phoneLines(back)} on ${plan.domain}.` : `It could NOT be put back: it is on no tenant now. Add it again with plan_provision_mac.`}`);
+        }
+        rows.push({ label: `Phone ${plan.mac}`, before: `${phoneLines(old)} on ${plan.domain}`, after: `${plan.extension} on ${plan.toDomain}`, status: "ok", note: "Checked on both tenants." });
+        text = `Phone ${plan.mac} now belongs to ${plan.extension} on ${plan.toDomain}. Restart it, or factory reset it if it still shows ${phoneLines(old)}. It is online only when list_registrations shows it.`;
       } else if (plan.kind === "certificate") {
         if (String(getCloudflareIntegrationStatus()?.domain || "").toLowerCase() !== plan.zone) throw new Error("The connected Cloudflare domain changed after the plan was made. Nothing was changed. Plan it again.");
         let left = null;

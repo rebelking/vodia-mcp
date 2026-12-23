@@ -20,6 +20,13 @@ export function cleanLog(text) {
 export const cleanLogDeep = (value) => typeof value === "string" ? cleanLog(value) : Array.isArray(value) ? value.map(cleanLogDeep) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleanLogDeep(item)])) : value;
 export const LOG_READS = new Set(["get_rest_system_log", "get_rest_domain_domain_log", "get_rest_user_account_syslog"]);
 
+const KINDS = /^(APP|SIP|TRUNK|TLS|DNS|MEDIA|SCRIPT|WEBSERVER|WEBCLIENT|GENERAL|REGISTER|EMAIL|ACME|LDAP|SNMP|TFTP|CONFIG|CRM|BILLING|RPS|SOAP|CSTA|MONGODB|PSTN)$/i;
+// Some versions leave the kind out or call it something else. Web requests must still be recognized, to leave them out.
+function kindOf(row, text) {
+  const named = [FIRST(row, ["c", "category", "cat", "type", "class"]), ...Object.values(row)].map((value) => String(value ?? "").split(/\s/)[0]).find((value) => KINDS.test(value));
+  if (named) return named.toUpperCase();
+  return /^(?:HTTP: (?:Request|Return)|REST: |Request from \S+ for \/|Delete HTTP connection|Accept connection)/.test(text) ? "WEBSERVER" : "";
+}
 // Versions name the fields differently, so they are found by their usual names. Anything else is kept as text.
 export function readLogRows(data) {
   if (data && typeof data.data === "string" && data.contentType) data = data.data;
@@ -29,7 +36,7 @@ export function readLogRows(data) {
     const when = FIRST(row, ["t", "time", "ts", "timestamp", "date"]), number = Number(when), at = Number.isFinite(number) && number > 1e9 ? (number > 1e12 ? number : number * 1000) : null;
     const body = FIRST(row, ["b", "body", "data", "content", "packet", "detail", "x"]), message = FIRST(row, ["m", "msg", "message", "text", "event"]);
     const known = message !== "" ? String(message) : JSON.stringify(row);
-    return { at, time: at ? new Date(at).toISOString().slice(11, 23) : String(when), level: Number.isFinite(Number(FIRST(row, ["l", "level"]) || NaN)) ? Number(FIRST(row, ["l", "level"])) : null, kind: String(FIRST(row, ["c", "category", "cat", "type", "class"])).split(/\s/)[0].toUpperCase(), domain: String(FIRST(row, ["d", "domain", "tenant"])).toLowerCase(), text: body !== "" ? `${known}\n${typeof body === "string" ? body : JSON.stringify(body)}` : known };
+    return { at, time: at ? new Date(at).toISOString().slice(11, 23) : String(when), level: Number.isFinite(Number(FIRST(row, ["l", "level"]) || NaN)) ? Number(FIRST(row, ["l", "level"])) : null, kind: kindOf(row, known), domain: String(FIRST(row, ["d", "domain", "tenant"])).toLowerCase(), text: body !== "" ? `${known}\n${typeof body === "string" ? body : JSON.stringify(body)}` : known };
   });
 }
 

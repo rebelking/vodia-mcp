@@ -1,3 +1,11 @@
+## December 23, 2026 — Remove a phone, or move it to another tenant (test branch setup-updates)
+
+- New tool **plan_move_phone**: "move this phone to 2004 on demo1". It finds the tenant the phone is on, removes it there and adds it to the new extension. If the PBX refuses the new place, the phone is put back.
+- New tool **plan_remove_phone**: takes a phone off a tenant. The extension stays.
+- Both need the **Deletes** switch, and are checked on the PBX afterwards.
+- **plan_provision_mac** now says so before planning when the phone is still on another tenant. Before, the PBX only answered "false".
+- get_pbx_log leaves web requests out on PBX versions that don't name the kind of a line.
+
 ## December 23, 2026 — Read the PBX log from the AI app (test branch setup-updates)
 
 - New read-only tool **get_pbx_log**: the PBX's own SIP, trunk, DNS and TLS lines, filtered by tenant, words, kind and minutes. Before, a busy PBX's log was refused as too big, and somebody had to open the PBX's log page.

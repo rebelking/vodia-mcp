@@ -28,6 +28,10 @@ test("text logs and unknown field names still work", () => {
   assert.match(readLogRows([{ odd: "Port 83: x" }])[0].text, /Port 83/);
   assert.deepEqual(readLogRows({}), []);
 });
+test("a log without kinds, as PBX 70.10 sends it: web requests are still left out", () => {
+  const rows = [{ t: now / 1000, l: 8, m: "REST: GET /rest/domain/x/macs" }, { t: now / 1000, l: 9, m: "Request from 192.0.2.1:5 for /prov/a.cfg" }, { t: now / 1000, l: 9, m: "Port 83: Resolve 1: tls 172.65.182.150 5061" }, { t: now / 1000, l: 9, m: "x", zz: "TLS" }];
+  assert.deepEqual(pickLog(readLogRows(rows)).lines.map((row) => row.kind), ["", "TLS"]); assert.equal(pickLog(readLogRows(rows), { web: true }).lines.length, 4);
+});
 test("says when the levels hide connections, or write logins down", () => {
   const out = logLevels({ log_event_sip: "9", log_event_tls: "0", log_event_dns: "0", log_event_trunk: "9", log_event_webserver: "9" });
   assert.deepEqual(out.low, ["tls", "dns"]); assert.equal(out.exposesLogins, true);
