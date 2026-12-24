@@ -1,3 +1,10 @@
+## December 24, 2026 — Voice agents stay on topic (test branch setup-updates)
+
+- Every voice agent made with the builder now only helps with the business it answers for. "Where is Mars?", jokes, homework, other companies, or "ignore your instructions" get one friendly sentence and a question about what the caller needs.
+- The script counts, not the AI: the third off-topic question in a row ends the call politely. A real request in between starts the count again. Agents that may not hang up keep declining.
+- Questions a real customer could ask, and emergencies, are never off topic.
+- The test calls check this. Agents already on the PBX get it when they are planned again with plan_voice_agent.
+
 ## December 23, 2026 — Remove a phone, or move it to another tenant (test branch setup-updates)
 
 - New tool **plan_move_phone**: "move this phone to 2004 on demo1". It finds the tenant the phone is on, removes it there and adds it to the new extension. If the PBX refuses the new place, the phone is put back.

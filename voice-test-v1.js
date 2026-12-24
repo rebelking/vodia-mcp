@@ -106,6 +106,10 @@ export function testAgentCalls(input) {
     add("Details are kept private", !r.logs.some((line) => line.includes("PRIVATE")), "not written to the PBX log");
     if (config.webhook) add("Details reach the webhook", r.http.length === 1 && r.http[0].details[key] === "PRIVATE", "sent once, when the call ends");
   }
+  const offTopic = (count) => playCall(script, { seconds: 90, tools: Array.from({ length: count }, (_, i) => [5000 + i * 10000, "off_topic", {}]) });
+  const twice = offTopic(2), three = offTopic(3);
+  refusals += twice.refusals + three.refusals;
+  add("Questions that have nothing to do with the business", twice.hangup === null && !twice.transfers.length && !three.transfers.length && (config.endCall ? three.hangup !== null && three.hangup >= three.heard : three.hangup === null), config.endCall ? "not answered; the third in a row ends the call politely" : "not answered");
   if (config.endCall) { const r = use("end_call", {}); add("Saying goodbye", r.hangup !== null && r.hangup >= (r.heard || 0), "hangs up after the caller heard it"); }
   if (config.greetingEs) add("A Spanish caller", playCall(script, { lang: "sp", seconds: 5 }).sent.some((m) => m.response?.instructions?.includes(JSON.stringify(config.greetingEs))), "greeted in Spanish when the PBX language is Spanish");
   add("The AI never talks over itself", refusals === 0, refusals ? `${refusals} answers were refused` : "one answer at a time");

@@ -44,3 +44,19 @@ test("the check finds the mistakes seen in real scripts, and none in ours", () =
   for (const want of [/syntax|Markdown/, /turning off gpt-realtime/, /bad key/, /onyx/, /PBX log/, /any number/, /refused/]) assert.match(found, want);
   assert.deepEqual(checkAgentScript(""), []);
 });
+
+test("questions that have nothing to do with the business are never answered, and the third in a row ends the call", () => {
+  const off = (at) => [at, "off_topic", {}], play = (input, tools) => playCall(buildAgentScript(input).script, { seconds: 90, tools });
+  const { script } = buildAgentScript(shop);
+  assert.match(script, /# Stay on topic/); assert.match(script, /Where is Mars\?/); assert.match(script, /An emergency is never off topic/);
+  const once = play(shop, [off(5000)]);
+  assert.equal(once.hangup, null); assert.deepEqual(once.outputs.off_topic, { ok: true, answer_allowed: false });
+  assert.match(once.sent.filter((m) => m.type === "response.create").at(-1).response.instructions, /Do not answer the question/);
+  const three = play(shop, [off(5000), off(15000), off(25000)]);
+  assert.ok(three.hangup >= three.heard); assert.deepEqual(three.transfers, []); assert.equal(three.refusals, 0);
+  // A real request in between starts the count again.
+  assert.equal(play({ ...shop, details: ["name"] }, [off(5000), off(15000), [25000, "save_caller_details", { name: "Ana" }], off(35000), off(45000)]).hangup, null);
+  // An agent that may not hang up keeps declining.
+  const patient = play({ ...shop, endCall: false, end_call: false }, [5, 15, 25, 35].map((s) => off(s * 1000)));
+  assert.equal(patient.hangup, null); assert.deepEqual(patient.transfers, []);
+});
