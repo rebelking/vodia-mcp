@@ -69,7 +69,7 @@ import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { cleanPhoneFile } from "./phone-file-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
-import { cleanLogDeep, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
+import { cleanLogDeep, emptyLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
 import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
 import { assertPlainRead } from "./read-guard-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
@@ -6408,7 +6408,7 @@ server.registerTool(
       const notes = [];
       if (levels.low.length) notes.push(`The log level is too low for ${levels.low.join(", ")}, so lines about connections may be missing. plan_sip_trace_logging turns them up for a while; then the person calls again.`);
       if (levels.exposesLogins) notes.push("The web server log level is high, so the PBX writes web requests with their logins into its log. Lower log_event_webserver when the test is done.");
-      if (!found.lines.length) notes.push(found.read ? "No line matched. Try more minutes or fewer words." : "The PBX's log is empty.");
+      if (!found.lines.length) notes.push(found.read ? "No line matched. Try more minutes or fewer words." : emptyLogNote(config));
       if (found.left) notes.push(`${found.left} older matching lines were left out.`);
       return scopedSuccess({ ...found, logLevels: levels.levels, notes }, { source: "/rest/system/log", secretsHidden: true }, `${found.lines.length} log line${found.lines.length === 1 ? "" : "s"} of ${found.matched} that match.${notes.length ? ` ${notes.join(" ")}` : ""}`);
     } catch (error) { return failure(error); }

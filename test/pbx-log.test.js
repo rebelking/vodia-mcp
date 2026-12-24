@@ -36,3 +36,9 @@ test("says when the levels hide connections, or write logins down", () => {
   const out = logLevels({ log_event_sip: "9", log_event_tls: "0", log_event_dns: "0", log_event_trunk: "9", log_event_webserver: "9" });
   assert.deepEqual(out.low, ["tls", "dns"]); assert.equal(out.exposesLogins, true);
 });
+
+test("an empty log is explained by the PBX's own time limit, with the way to start it again", async () => {
+  const { emptyLogNote } = await import("../pbx-log-v1.js");
+  assert.match(emptyLogNote({ log_duration: "3600" }), /time limit \(now 1 hour\)/); assert.match(emptyLogNote({ log_duration: "1800" }), /30 minutes/); assert.match(emptyLogNote({ log_duration: "7200" }), /2 hours/);
+  for (const config of [{}, null, { log_duration: "" }, { log_duration: "0" }]) assert.match(emptyLogNote(config), /time limit, even.*plan_sip_trace_logging/);
+});

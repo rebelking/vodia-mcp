@@ -1,3 +1,7 @@
+## December 24, 2026 — An empty PBX log says why (test branch setup-updates)
+
+- The PBX stops logging by itself after its time limit, usually one hour, even when the log levels still show 9. get_pbx_log now says so when the log is empty, and how to start it again.
+
 ## December 24, 2026 — Permissions keep their timer through an update (test branch setup-updates)
 
 - **Let AI work freely** now stays on until the time you picked, or until you press Turn off now. Before, every update or restart of this server ended it and turned off the switches it had turned on.
