@@ -394,7 +394,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   // One button for "let the AI do its work": every kind of PBX change (everyday, sensitive, deletes,
   // tenant deletes, system-wide, software updates, tenants and DNS) runs with no approval link and no
-  // card, for the time picked. Ends on its timer, on Stop, or when the server restarts. AWS still asks.
+  // card, for the time picked. Ends on its timer or on Stop, not on an update or restart. AWS still asks.
   const FREE_TIMERS = [15, 60, 240, 480];
   route("post", "/work-freely", "admin", (req, _res, who) => {
     const on = req.body?.on === true, by = `user:${who.user.id}`;

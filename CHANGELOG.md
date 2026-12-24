@@ -1,3 +1,9 @@
+## December 24, 2026 — Permissions keep their timer through an update (test branch setup-updates)
+
+- **Let AI work freely** now stays on until the time you picked, or until you press Turn off now. Before, every update or restart of this server ended it and turned off the switches it had turned on.
+- The time left keeps counting while the server is down. If the time runs out during that, it is off when the server comes back.
+- The separate switches and "Go ahead" already worked this way.
+
 ## December 24, 2026 — Voice agents stay on topic (test branch setup-updates)
 
 - Every voice agent made with the builder now only helps with the business it answers for. "Where is Mars?", jokes, homework, other companies, or "ignore your instructions" get one friendly sentence and a question about what the caller needs.

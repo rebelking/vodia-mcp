@@ -86,7 +86,7 @@ This protects changes. An AI app can still *read* everything its user can see.
 
 ## Let AI work freely
 
-One button on the **Changes and approvals** page lets AI apps do everything for 15 minutes, 1, 4 or 8 hours: everyday and sensitive changes, deletes, tenant deletes, tenants and DNS, software updates and restarts. No approval links and no cards. Each change ends with a one-line receipt in the chat and is in **History**. Only AWS changes still ask. It turns itself off when the time is up, when you click **Turn off now**, or when the server restarts. Deletes and system-wide changes are only covered when `VODIA_ADMIN_PROFILE="full"`.
+One button on the **Changes and approvals** page lets AI apps do everything for 15 minutes, 1, 4 or 8 hours: everyday and sensitive changes, deletes, tenant deletes, tenants and DNS, software updates and restarts. No approval links and no cards. Each change ends with a one-line receipt in the chat and is in **History**. Only AWS changes still ask. It turns itself off when the time is up or when you click **Turn off now**. An update or restart of the server in between does not change it. Deletes and system-wide changes are only covered when `VODIA_ADMIN_PROFILE="full"`.
 
 ## Snapshots
 

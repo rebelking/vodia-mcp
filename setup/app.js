@@ -761,7 +761,7 @@ function workFreely(state, refresh) {
   const missing = Object.keys(names).filter((name) => free && !(state.freeMode.covers || []).includes(name)).map((name) => names[name]);
   return section(free ? "!" : "\u25B6", free ? "now" : "", free ? `AI is working freely${until}` : "Let AI work freely",
     free ? "Every change runs right away: no approval links and no cards, deletes and software updates included. A snapshot is taken before each delete, and everything is in History." + (missing.length ? ` Not covered by this server's settings: ${missing.join(", ")}.` : "") + " Only AWS changes still ask."
-      : "One button for everything: everyday and sensitive changes, deletes, tenants, DNS, software updates and reboots run with no approval links and no cards for the time you pick. It turns itself off when the time is up or the server restarts.",
+      : "One button for everything: everyday and sensitive changes, deletes, tenants, DNS, software updates and reboots run with no approval links and no cards for the time you pick. It turns itself off when the time is up. Updating or restarting this server doesn\u2019t change that.",
     free ? stop : h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, go), spot);
 }
 function changesCard(state, refresh) {
