@@ -23,7 +23,7 @@ import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { issueCertificate } from "./acme-v1.js";
-import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
+import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
   approveLearnedOperation,
@@ -2972,6 +2972,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       mac: z.string().min(12).max(32),
     },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, mac }) => {
     audit("get_mac_provisioning_history", { actor, domain, mac });
@@ -2983,7 +2984,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         pathParams: { domain },
         queryParams: { mac: normalizedMac },
       });
-      return success(redactSensitive(result.data), { domain, normalizedMac }, "MAC provisioning history retrieved with embedded credentials redacted.");
+      const done = success(redactSensitive(result.data), { domain, normalizedMac }, "MAC provisioning history retrieved with embedded credentials redacted.");
+      return withReport(done, provisioningReport(domain, normalizedMac, done.structuredContent.data));
     } catch (error) { return failure(error); }
   });
 

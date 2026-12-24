@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { receiptMeta, withReport, registrationsReport } from "./receipt.js";
 import { registerMspGuidedApp } from "./msp-guided-app-v1.js";
 import {
   checkSavedCloudflareConnection,
@@ -2265,6 +2266,7 @@ server.registerTool(
       title: definition.title,
       description: definition.description,
       inputSchema: definition.inputSchema,
+      ...(definition.report ? { _meta: receiptMeta } : {}),
       outputSchema: toolOutputSchema,
       annotations: {
         readOnlyHint: true,
@@ -2276,11 +2278,12 @@ server.registerTool(
       scopedAudit(name, args);
       try {
         const result = await callOperation(operationId, await mapArguments(args || {}));
-        return scopedSuccess(
+        const done = scopedSuccess(
           transformData(result.data),
           result.meta,
           `${definition.title} completed using read-only Vodia data.`
         );
+        return definition.report ? withReport(done, definition.report(args || {}, done.structuredContent.data)) : done;
       } catch (error) {
         return failure(error);
       }
@@ -3064,6 +3067,7 @@ registerPbXReadTool(
     title: "List SIP and push registrations",
     description: "Show registered phones, apps and push registrations for a Vodia tenant.",
     inputSchema: { domain: z.string().min(1) },
+    report: ({ domain }, data) => registrationsReport(domain, data),
   },
   "get_rest_domain_domain_registrations",
   ({ domain }) => ({ pathParams: { domain } })
