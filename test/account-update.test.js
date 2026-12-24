@@ -8,6 +8,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
+import { compareWrite } from "../admin.js";
+import { cleanPhoneFile } from "../phone-file-v1.js";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
@@ -15,6 +17,33 @@ const PASSWORD = "a long password";
 let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "", dnd: "false", tz: "" };
 const writes = [];
 const phones = {};
+const slot = (group, name, sort) => ({ number: `${name.toLowerCase()}.${sort}`, name, mode: "9", type: "local", sort, group });
+const model = { buttons: [...[1, 2, 3, 4].map((n) => slot(1, "VPK", n)), slot(3, "EXT", 1)], modes: { 9: ["extension", "private", "speed", "none", "local"] } };
+const setKey = (group, name, sort, parameter) => ({ group, mode: "9", name, number: `${name.toLowerCase()}.${sort}`, parameter, sort, type: "extension" });
+const deskPhones = { "144CFF000001": { vendor: "Grandstream", model: "GRP2615PRO", device: model, buttons: { buttons: [setKey(1, "VPK", 2, "2002"), setKey(1, "VPK", 3, "2007"), setKey(3, "EXT", 1, "2017")] } } };
+const macPosts = [], buttonWrites = []; let ignoreButtons = false;
+const FILE_MAC = "144CFF0000AA";
+const PHONE_FILE = `<gs_provision version="1"><config version="2">
+<item name="account.1.sip.accountDisplay">Sofia Webb</item>
+<item name="account.1.sip.subscriber.userid">${FILE_MAC}</item>
+<item name="account.1.sip.subscriber.password">9f8e7d6c5b4a</item>
+<item name="users.admin.password">4711</item>
+<item name="account.1.call.dialplanBypass">MOH</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="filler">x</item>
+<item name="pks.vpk.3">
+  <part name="keyMode">Line</part>
+</item>
+<item name="pks.vpk.4">
+  <part name="account">Account1</part>
+  <part name="description">lparker</part>
+</item>
+</config></gs_provision>`;
+phones[FILE_MAC] = { address: FILE_MAC, extensions: ["7000"], vendor: "Grandstream", model: "GRP2615PRO" };
 const pbx = createServer((req, res) => {
   let data = ""; req.on("data", (part) => { data += part; }); req.on("end", () => {
     const at = new URL(req.url, "http://pbx");
@@ -26,12 +55,26 @@ const pbx = createServer((req, res) => {
     if (req.method === "POST" && at.pathname === "/rest/system/prov_phones") {
       const phone = JSON.parse(data); res.setHeader("content-type", "application/json");
       if (/BB$/i.test(phone.mac)) return res.end("false");
-      phones[phone.mac] = { address: phone.mac, extensions: [phone.extension], vendor: phone.vendor, model: phone.model, name: phone.name }; return res.end("true");
+      phones[phone.mac] = { address: phone.mac, extensions: [phone.extension], pin: phone.pin, vendor: phone.vendor, model: phone.model, name: phone.name }; return res.end("true");
     }
+    if (req.method === "POST" && at.pathname === "/rest/domain/one.example.com/macs") { const sent = JSON.parse(data); macPosts.push(sent); res.setHeader("content-type", "application/json"); phones[sent.mac] = { ...phones[sent.mac], ...sent, address: sent.mac, extensions: [].concat(sent.extensions) }; return res.end("true"); }
     if (at.pathname === "/rest/domain/one.example.com/macs" && phones[(at.searchParams.get("adr") || "").toUpperCase()]) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify(phones[at.searchParams.get("adr").toUpperCase()])); }
     if (at.pathname === "/rest/domain/one.example.com/macs" && /0011223344FF/i.test((at.searchParams.get("adr") || "").replace(/[^0-9a-f]/gi, ""))) { res.statusCode = 404; return res.end(); }
+    if (decodeURIComponent(at.pathname) === "/rest/user/7000@one.example.com/buttons") {
+      res.setHeader("content-type", "application/json");
+      if (req.method === "POST") { const sent = JSON.parse(data); buttonWrites.push(sent); if (!ignoreButtons) deskPhones[sent.mac].buttons = sent.buttons; return res.end("true"); }
+      const mac = at.searchParams.get("mac");
+      return res.end(JSON.stringify(mac ? { template: "0", templates: [], ...deskPhones[mac] } : Object.keys(deskPhones).map((address) => ({ address, name: "Extension 7000" }))));
+    }
+    if (at.pathname === "/rest/domain/one.example.com/generated" && at.searchParams.get("mac") === FILE_MAC) {
+      if (at.searchParams.get("id") === "1") { res.setHeader("content-type", "application/xml"); return res.end(PHONE_FILE); }
+      if (at.searchParams.get("id") === "2") { res.setHeader("content-type", "image/png"); return res.end(Buffer.from([137, 80, 0, 1])); }
+      res.setHeader("content-type", "application/json");
+      return res.end(JSON.stringify({ count: 2, pairing: 0, history: [{ id: 1, header: "Authorization: Basic c2VjcmV0", when: "1797951884.5", filename: "cfg.xml", encoding: "xml", size: 300 }, { id: 2, when: "1797951890.5", filename: "logo.png", encoding: "image", size: 4 }] }));
+    }
+    if (at.pathname === "/rest/domain/one.example.com/registrations") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ user: "7000", username: "144CFF000001", contact: "<sip:7000@10.0.0.5>" }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7999") { res.statusCode = 404; res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ error: "not found" })); }
-    if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }])); }
+    if (at.pathname === "/rest/domain/one.example.com/button_templates") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify([{ vendor: "Yealink", model: ["T46U", "T54W"] }, { vendor: "snom", model: ["D865"] }, { vendor: "Grandstream", model: ["GRP2624PRO"] }])); }
     if (at.pathname === "/rest/domain/one.example.com/user_settings/7100") { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ alias: ["7100"], display: "Old Queue", st1_ext: "" })); }
     const lists = {
       "/rest/domain/one.example.com/account/7000/list/list_timezones": { list: [{ name: "", value: "" }, { name: "Eastern Time Zone - 12/16 12:08", value: "EDT" }, { name: "Eastern Time Zone (No DST) - 12/16 12:08", value: "EST" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] },
@@ -224,6 +267,19 @@ test("accounts that have one name get it in the right field, and extensions keep
   assert.equal(person.data.followUps, undefined);
 });
 
+test("a plain name on an account with one name lands in the right field, new or existing", async () => {
+  const batch = async (operations) => { const made = await call("plan_account_batch", { domain: "one.example.com", reason: "name test", operations }); assert.equal(made.bad, false, made.text); return made.data.operations.find((row) => row.action === "update").changes; };
+  const fresh = (type, changes) => batch([{ action: "create", type, accounts: "7300" }, { action: "update", account: "7300", changes }]);
+  assert.deepEqual(await fresh("ivrnodes", { name: "Happy Time Hotel" }), { display: "Happy Time Hotel" });
+  assert.deepEqual(await fresh("ivrnodes", { display: "Happy Time Hotel" }), { display: "Happy Time Hotel" });
+  assert.deepEqual(await fresh("conferences", { display: "Board Room" }), { name: "Board Room" });
+  assert.deepEqual(await fresh("hunts", { name: "Sales", display: "Sales Team" }), { display: "Sales Team" });
+  assert.deepEqual(await batch([{ action: "update", account: "7100", changes: { name: "New Queue" } }]), { display: "New Queue" });
+  const single = await call("plan_update_account", { domain: "one.example.com", account: "7100", changes: { name: "New Queue" }, reason: "rename" });
+  assert.equal(single.bad, false, single.text);
+  assert.deepEqual(single.data.request.body, { display: "New Queue" });
+});
+
 test("hunt group extensions with no ring time get the 20-second default, with the next steps still open", async () => {
   // Hunt group steps are sensitive settings, so that switch has to be on first.
   assert.equal((await web("/permissions", { name: "sensitive", on: true, proof: proof(PASSWORD) })).ok, true);
@@ -251,7 +307,7 @@ test("the field search knows the name fields of every account type", async () =>
 test("show_device_form gives the add-phone card the phone list, any details already given, and how to apply", async () => {
   const form = await call("show_device_form", { domain: "one.example.com", prefill: { extension: "7100", vendor: "Yealink" } });
   assert.equal(form.bad, false, form.text);
-  assert.deepEqual(form.data.catalog.map((row) => row.vendor), ["Yealink", "snom"]);
+  assert.deepEqual(form.data.catalog.map((row) => row.vendor), ["Yealink", "snom", "Grandstream"]);
   assert.deepEqual(form.data.catalog[0].models, ["T46U", "T54W"]);
   assert.equal(form.data.prefill.extension, "7100");
   assert.equal(form.data.apply.planTool, "plan_provision_mac");
@@ -339,4 +395,93 @@ test("a time the PBX stores without the leading zero counts as kept", async () =
   assert.equal(comparable("07:00"), comparable("7:00"));
   assert.notEqual(comparable("07:00"), comparable("8:00"));
   assert.equal(comparable("07:00-18:00"), "07:00-18:00", "a range is compared as written");
+});
+
+test("buttons: the real keys are read, one key changes and the rest stay, and the right phone is asked for", async () => {
+  const account = "7000@one.example.com", A = "144CFF000001", B = "805E0C000002", line = { button: 3, type: "line key" };
+  const seen = await call("get_extension_buttons", { account });
+  assert.equal(seen.bad, false, seen.text);
+  assert.match(seen.text, /Grandstream GRP2615PRO.*registered now.*VPK 2 = Extension BLF 2002, VPK 3 = Extension BLF 2007, EXT 1 = Extension BLF 2017/);
+  const apply = async (made) => {
+    const change = { change_id: made.data.changeId, confirmation: made.data.confirmationRequired };
+    await call("apply_vodia_change", change);
+    const item = (await web("/approvals")).waiting.at(-1);
+    await web("/approvals/decide", { id: item.id, seal: item.seal, yes: true, proof: proof(PASSWORD) });
+    return { item, done: await call("apply_vodia_change", change) };
+  };
+  const made = await call("plan_change_extension_buttons", { account, changes: [line], reason: "line key" });
+  assert.equal(made.bad, false, made.text); assert.match(made.text, /VPK 3 from Extension BLF 2007 to Private line "7000/);
+  const { item, done } = await apply(made);
+  assert.match(JSON.stringify(item), /Private line/); assert.equal(done.bad, false, done.text); assert.match(done.text, /checked afterwards and kept/);
+  const sent = buttonWrites.at(-1);
+  assert.equal(sent.mac, A);
+  assert.deepEqual(sent.buttons.buttons.map((key) => [key.number, key.type, key.parameter]), [["vpk.2", "extension", "2002"], ["vpk.3", "private", undefined], ["ext.1", "extension", "2017"]]);
+  assert.match(sent.buttons.buttons[1].label, /^7000/);              // a line key is never left without a name
+  assert.equal(sent.buttons.buttons[0].label, undefined);
+  // A save the PBX ignored is said out loud.
+  ignoreButtons = true;
+  assert.match((await apply(await call("plan_change_extension_buttons", { account, changes: [{ button: 1, section: "EXT", type: "speed", value: "2050" }], reason: "test" }))).done.text, /did not take: buttons/);
+  ignoreButtons = false;
+  // Refused in plain words.
+  for (const [change, words] of [[{ button: 9, type: "private" }, /no button 9/], [{ button: 2, type: "park", value: "70" }, /can't be "park".*Private line/], [{ button: 2, type: "blf" }, /needs a value/], [{ button: 2, section: "XX", type: "private" }, /no "XX" section/]]) {
+    const no = await call("plan_change_extension_buttons", { account, changes: [change], reason: "test" }); assert.ok(no.bad); assert.match(no.text, words);
+  }
+  // Two phones: never guessed, even when only one is registered.
+  deskPhones[B] = { vendor: "Yealink", model: "SIP-T58W", device: model, buttons: { buttons: [] } };
+  const which = await call("plan_change_extension_buttons", { account, changes: [line], reason: "test" });
+  assert.ok(which.bad); assert.match(which.text, /2 devices.*Ask the person which one.*registered now.*Yealink SIP-T58W.*not registered/);
+  const other = await call("plan_change_extension_buttons", { account, device: "80:5e:0c:00:00:02", changes: [line], reason: "test" });
+  assert.equal(other.bad, false, other.text); await apply(other); assert.equal(buttonWrites.at(-1).mac, B);
+  // Changed on the PBX in between: nothing is written.
+  const stale = await call("plan_change_extension_buttons", { account, device: A, changes: [{ button: 4, type: "private" }], reason: "test" });
+  deskPhones[A].buttons = { buttons: [setKey(1, "VPK", 2, "2099")] }; const count = buttonWrites.length;
+  assert.match((await apply(stale)).done.text, /changed after the plan/); assert.equal(buttonWrites.length, count);
+  // Keys that can't be read are never overwritten.
+  delete deskPhones[A].buttons; delete deskPhones[A].device;
+  const blind = await call("plan_change_extension_buttons", { account, device: A, changes: [line], reason: "test" });
+  assert.ok(blind.bad); assert.match(blind.text, /could not be read, so nothing is changed/);
+  const all = await call("plan_set_extension_buttons", { account, mac: B, buttons: [], replace_all: true, reason: "test" });
+  assert.match(all.text, /THIS ERASES: VPK 3 \(Private line "7000/);
+});
+
+test("a list of rows is really compared after a write", () => {
+  const rows = [{ id: "12", preference: "5" }, { id: "29", preference: "10" }];
+  assert.equal(compareWrite({ dps: rows }, { dps: [{ id: "29", preference: "10", x: "" }, { id: "12", preference: "5" }] }).allApplied, true);
+  assert.equal(compareWrite({ dps: rows }, { dps: [{ id: "29", preference: "10" }, { id: "12", preference: "30" }] }).allApplied, false);
+  assert.equal(compareWrite({ dps: rows }, { dps: [rows[0]] }).allApplied, false);
+});
+
+test("a phone's settings file can be opened and searched, and its passwords never come out, by any reader", async () => {
+  const D = { domain: "one.example.com", mac: FILE_MAC };
+  const all = await call("get_phone_config_file", D);
+  assert.equal(all.bad, false, all.text); assert.equal(all.data.file.id, 1);        // the newest settings file, not the picture
+  assert.match(all.data.text, /Sofia Webb/); assert.match(all.data.text, new RegExp(FILE_MAC)); assert.match(all.data.text, /Account1/); assert.match(all.data.text, /dialplanBypass">MOH/);
+  const label = await call("get_phone_config_file", { ...D, find: "2039: Sofia" }); assert.match(label.text, /is NOT in this file/);
+  const key = await call("get_phone_config_file", { ...D, find: "vpk.3" }); assert.equal(key.data.hits, 1); assert.match(key.data.text, /keyMode">Line/); assert.doesNotMatch(key.data.text, /Sofia/);
+  const image = await call("get_phone_config_file", { ...D, file: 2 }); assert.ok(image.bad); assert.match(image.text, /not a text file/);
+  const none = await call("get_phone_config_file", { ...D, file: 9 }); assert.match(none.text, /no file 9/);
+  const general = await call("read_vodia_api", { operation_id: "get_rest_domain_domain_generated", path_params: { domain: D.domain }, query_params: { mac: FILE_MAC, id: "1" } });
+  assert.equal(general.bad, false, general.text);
+  for (const answer of [all, key, general]) assert.doesNotMatch(JSON.stringify(answer), /9f8e7d6c5b4a|4711|c2VjcmV0/);
+});
+
+test("passwords are hidden in the file formats of other phones too", () => {
+  const file = `account.1.password = Abc12345x\naccount.1.user_name = 2039\naccount.1.label = Sofia Webb\nstatic.auto_provision.server.url = https://user:Geheim77@pbx.example.com/prov\nP34 = 12345\nP270=Sofia\n<user_pass idx="1" perm="">s3cr3tword</user_pass>\n<user_name idx="1">2039</user_name>\nreg.1.auth.password="qwertz" reg.1.label="2039"\nSIP1 Register Pswd       :k3J9xQ2mZ7\nnetwork.vlan = 120`;
+  const out = cleanPhoneFile(file);
+  for (const secret of ["Abc12345x", "Geheim77", "12345", "s3cr3tword", "qwertz", "k3J9xQ2mZ7"]) assert.ok(!out.includes(secret), secret);
+  for (const kept of ["user_name = 2039", "Sofia Webb", "pbx.example.com/prov", "P270=Sofia", '<user_name idx="1">2039', 'reg.1.label="2039"', "vlan = 120"]) assert.ok(out.includes(kept), kept);
+});
+
+test("a phone needs its extension chosen, and a Grandstream can carry its serial number", async () => {
+  const D = { domain: "one.example.com", mac: "00:11:22:33:44:AC", vendor: "Grandstream", model: "GRP2624PRO", serial_number: "123456A789", reason: "test" };
+  const none = await call("plan_provision_mac", D); assert.ok(none.bad); assert.match(none.text, /Give the extension/);
+  const plan = await call("plan_provision_mac", { ...D, extension: "7100" });
+  assert.equal(plan.bad, false, plan.text); assert.doesNotMatch(JSON.stringify(plan), /123456A789/);
+  const done = await applyApproved(plan); assert.equal(done.bad, false, done.text);
+  assert.deepEqual(phones["0011223344AC"].extensions, ["7100"]); assert.equal(phones["0011223344AC"].pin, "123456A789");
+  // Changing the phone later without giving the serial again keeps the one on the PBX, never a hidden stand-in.
+  const { serial_number, ...later } = D;
+  const change = await call("plan_provision_mac", { ...later, extension: "7100", name: "Lobby" }); assert.equal(change.bad, false, change.text);
+  const changed = await applyApproved(change); assert.equal(changed.bad, false, changed.text); assert.equal(macPosts.at(-1).pin, "123456A789");
+  const snom = await call("plan_provision_mac", { ...D, extension: "7100", mac: "00:11:22:33:44:AD", vendor: "snom", model: "D865" }); assert.match(snom.text, /only accepted for Yealink and Grandstream/);
 });

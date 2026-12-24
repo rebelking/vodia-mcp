@@ -149,27 +149,33 @@ MAC entry, phone, extension, button profile, or tenant.
 
 MCP planner: `plan_clear_mac_provisioning_history`.
 
-## Replace an extension button profile
+## Change phone buttons
+
+The list of an extension's phones comes from `GET /rest/user/{account}/buttons`. The buttons of one phone need a
+second read: `GET /rest/user/{account}/buttons?mac=<MAC>` (or `?ipei=` for a DECT handset). It gives the buttons
+that are set, every button the model has, and the types each may be.
 
 ```http
 POST /rest/user/{account}/buttons
 Content-Type: application/json
 ```
 
-Representative body:
-
 ```json
 {
   "mac": "0004F2C785BE",
   "template": "0",
-  "buttons": "{\"buttons\":[{\"number\":\"0\",\"name\":\"\",\"mode\":\"1\",\"type\":\"private\",\"sort\":1,\"group\":1,\"identity\":\"\",\"parameter\":\"\",\"label\":\"2033\",\"fixed\":false,\"pickup\":\"\"}],\"modes\":{}}"
+  "buttons": { "buttons": [
+    { "type": "extension", "number": "vpk.2", "name": "VPK", "sort": 2, "group": 1, "mode": "9", "parameter": "2002" },
+    { "type": "private", "number": "vpk.3", "name": "VPK", "sort": 3, "group": 1, "mode": "9" }
+  ] }
 }
 ```
 
-The `buttons` field is a JSON-encoded string containing the complete replacement
-profile. Every slot that must remain configured must be included.
+Seen on the Buttons page of PBX 70.10. Saving replaces every button of that one phone, so a button that is left out
+is erased. An extension can have more than one phone, each with its own buttons.
 
-MCP planner: `plan_set_extension_buttons` with `replace_all: true`.
+MCP planners: `plan_change_extension_buttons` changes only the buttons named and keeps the rest;
+`plan_set_extension_buttons` with `replace_all: true` replaces them all.
 
 ## Assign a DID
 

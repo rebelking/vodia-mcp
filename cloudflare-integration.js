@@ -1,8 +1,10 @@
 import { requireApproved } from "./approvals.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { deleteProviderConnection, loadProviderConnections } from "./provider-connections-store-v1.js";
 
-const API_BASE = "https://api.cloudflare.com/client/v4";
+const TEST_BASE = String(process.env.VODIA_MCP_CLOUDFLARE_API || "").trim(); // for tests, on this machine only
+const API_BASE = /^http:\/\/127\.0\.0\.1:\d+\/client\/v4$/.test(TEST_BASE) ? TEST_BASE : "https://api.cloudflare.com/client/v4";
 
 function cleanDomain(value) {
   const domain = String(value || "").trim().toLowerCase().replace(/\.$/, "");
@@ -81,7 +83,8 @@ export async function testCloudflareConnection({ domain, apiToken }) {
   const token = String(apiToken || "").trim();
   if (!token) throw new Error("Cloudflare API token is required.");
 
-  const verification = await cf("/user/tokens/verify", token);
+  // Tokens that belong to an account, not a user, can't be checked this way. Reading the zone below is what counts.
+  const verification = await cf("/user/tokens/verify", token).catch(() => null);
   const zoneQuery = new URLSearchParams({ name: zoneName, status: "active", per_page: "20" });
   const zones = await cf(`/zones?${zoneQuery}`, token);
   const zone = (zones.result || []).find((item) => String(item.name || "").toLowerCase() === zoneName);
@@ -125,69 +128,64 @@ export async function saveCloudflareIntegration({ domain, apiToken }) {
   return readiness;
 }
 
-export function getCloudflareIntegrationStatus() {
+// The connection a person saved: on the connections page (its own encrypted file, written by another process, so it
+// is read fresh each time) or through this server's API. The newest one counts.
+function savedCloudflare() {
+  const found = [];
   const database = db();
-  const row = database.prepare("SELECT config_json, updated_at FROM integrations WHERE provider='cloudflare'").get();
+  const row = database.prepare("SELECT config_json, secret_blob, updated_at FROM integrations WHERE provider='cloudflare'").get();
   database.close();
-  if (!row) return { provider: "cloudflare", configured: false, connected: false };
-  const config = JSON.parse(row.config_json || "{}");
+  if (row) { const config = JSON.parse(row.config_json || "{}"); found.push({ config, token: () => open(row.secret_blob), updatedAt: Number(row.updated_at) || 0 }); }
+  try {
+    const page = loadProviderConnections().providers?.cloudflare, token = String(page?.apiToken || "").trim();
+    if (token && (page.domain || page.zoneId)) found.push({ config: { domain: normalizeDnsName(page.domain) || null, zoneId: String(page.zoneId || "").trim() || null, accountName: null }, token: () => token, updatedAt: Math.floor(Date.parse(page.updatedAt || "") / 1000) || 0 });
+  } catch {}
+  return found.sort((one, two) => two.updatedAt - one.updatedAt)[0] || null;
+}
+
+export function getCloudflareIntegrationStatus() {
+  const saved = savedCloudflare();
+  if (!saved) return { provider: "cloudflare", configured: false, connected: false };
   return {
     provider: "cloudflare",
     configured: true,
     connected: null,
-    domain: config.domain || null,
-    zoneId: config.zoneId || null,
-    accountName: config.accountName || null,
-    updatedAt: row.updated_at,
+    domain: saved.config.domain || null,
+    zoneId: saved.config.zoneId || null,
+    accountName: saved.config.accountName || null,
+    updatedAt: saved.updatedAt,
     credentialStored: true,
   };
 }
 
 export async function checkSavedCloudflareConnection() {
-  const database = db();
-  const row = database.prepare("SELECT config_json, secret_blob, updated_at FROM integrations WHERE provider='cloudflare'").get();
-  database.close();
-  if (!row) return { provider: "cloudflare", configured: false, connected: false };
-  const config = JSON.parse(row.config_json || "{}");
-  const readiness = await testCloudflareConnection({ domain: config.domain, apiToken: open(row.secret_blob) });
-  return { ...readiness, configured: true, updatedAt: row.updated_at };
+  const saved = savedCloudflare();
+  if (!saved) return { provider: "cloudflare", configured: false, connected: false };
+  const { config, token } = await cloudflareSavedRow();
+  return { ...(await testCloudflareConnection({ domain: config.domain, apiToken: token })), configured: true, updatedAt: saved.updatedAt };
 }
 
 export async function listSavedCloudflareDnsRecords({ name = "", type = "" } = {}) {
-  const database = db();
-  const row = database.prepare("SELECT config_json, secret_blob FROM integrations WHERE provider='cloudflare'").get();
-  database.close();
-  if (!row) throw new Error("Cloudflare is not configured.");
-  const config = JSON.parse(row.config_json || "{}");
-  const token = open(row.secret_blob);
+  const { config, token } = await cloudflareSavedRow();
   const query = new URLSearchParams({ per_page: "100" });
   if (name) query.set("name", String(name).trim().toLowerCase());
   if (type) query.set("type", String(type).trim().toUpperCase());
   const result = await cf(`/zones/${encodeURIComponent(config.zoneId)}/dns_records?${query}`, token);
-  return {
-    provider: "cloudflare",
-    domain: config.domain,
-    records: (result.result || []).map((record) => ({
-      id: record.id,
-      type: record.type,
-      name: record.name,
-      content: record.content,
-      ttl: record.ttl,
-      proxied: record.proxied ?? null,
-      comment: record.comment || null,
-    })),
-  };
+  return { provider: "cloudflare", domain: config.domain, records: (result.result || []).map(mapDnsRecord) };
 }
 
-
-function cloudflareSavedRow() {
-  const database = db();
-  const row = database.prepare("SELECT config_json, secret_blob FROM integrations WHERE provider='cloudflare'").get();
-  database.close();
-  if (!row) throw new Error("Cloudflare is not configured.");
-  const config = JSON.parse(row.config_json || "{}");
-  if (!config.zoneId || !config.domain) throw new Error("Saved Cloudflare zone metadata is incomplete.");
-  return { config, token: open(row.secret_blob) };
+// The zone ID is optional on the connections page, so it is looked up when it is missing.
+async function cloudflareSavedRow() {
+  const saved = savedCloudflare();
+  if (!saved) throw new Error("Cloudflare is not configured.");
+  const token = saved.token(), config = { ...saved.config };
+  if (!config.zoneId) {
+    const zones = await cf(`/zones?${new URLSearchParams({ name: config.domain, per_page: "20" })}`, token);
+    config.zoneId = (zones.result || []).find((zone) => normalizeDnsName(zone.name) === config.domain)?.id;
+    if (!config.zoneId) throw new Error(`The saved Cloudflare token can't see the domain ${config.domain}. It needs Zone: Read and DNS: Edit for it.`);
+  }
+  if (!config.domain) config.domain = normalizeDnsName((await cf(`/zones/${encodeURIComponent(config.zoneId)}`, token)).result?.name);
+  return { config, token };
 }
 
 function normalizeDnsName(value) {
@@ -214,7 +212,7 @@ function mapDnsRecord(record) {
 }
 
 export async function createSavedCloudflareARecord({ name, ipv4, ttl = 1, proxied = false, comment = "" } = {}) {
-  const { config, token } = cloudflareSavedRow();
+  const { config, token } = await cloudflareSavedRow();
   const zoneName = normalizeDnsName(config.domain);
   const fqdn = normalizeDnsName(name);
   const address = String(ipv4 || "").trim();
@@ -285,8 +283,19 @@ export async function createSavedCloudflareARecord({ name, ipv4, ttl = 1, proxie
 }
 
 
+// The record that proves to Let's Encrypt that the name is ours. Several may exist at once, so others are left alone.
+export async function createSavedCloudflareProofRecord({ name, value } = {}) {
+  const { config, token } = await cloudflareSavedRow();
+  const zoneName = normalizeDnsName(config.domain), fqdn = normalizeDnsName(name);
+  if (!fqdn.startsWith("_acme-challenge.") || !fqdn.endsWith(`.${zoneName}`)) throw new Error(`'${fqdn}' is not a certificate check record in '${zoneName}'.`);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(String(value || ""))) throw new Error("That is not a certificate check value.");
+  const made = await cf(`/zones/${encodeURIComponent(config.zoneId)}/dns_records`, token, { method: "POST", body: { type: "TXT", name: fqdn, content: `"${value}"`, ttl: 60, comment: "Let's Encrypt check, removed by the Vodia MCP" } });
+  if (!made?.result?.id) throw new Error("Cloudflare returned no ID for the check record.");
+  return made.result.id;
+}
+
 export async function deleteSavedCloudflareDnsRecordById({ recordId, expectedName = "" } = {}) {
-  const { config, token } = cloudflareSavedRow();
+  const { config, token } = await cloudflareSavedRow();
   const id = String(recordId || "").trim();
   const expected = normalizeDnsName(expectedName);
   if (!id) throw new Error("Cloudflare DNS record ID is required for rollback.");
@@ -346,5 +355,6 @@ export function disconnectCloudflareIntegration() {
   const database = db();
   const result = database.prepare("DELETE FROM integrations WHERE provider='cloudflare'").run();
   database.close();
-  return { provider: "cloudflare", configured: false, disconnected: Number(result.changes || 0) > 0 };
+  let page = false; try { page = Boolean(loadProviderConnections().providers?.cloudflare); if (page) deleteProviderConnection("cloudflare"); } catch {}
+  return { provider: "cloudflare", configured: false, disconnected: page || Number(result.changes || 0) > 0 };
 }

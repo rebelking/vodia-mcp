@@ -118,3 +118,11 @@ test("the shape of the list holds field names and counts, never a value", () => 
   const shape = listShape([{ id: 7, type: "domain", subject: "secret.example.com", public: f("leaf.pem"), private: f("leaf.key") }]);
   assert.deepEqual(shape, { rows: 1, withCertificateText: 1, fields: { id: 1, type: 1, subject: 1, public: 1, private: 1 }, types: { domain: 1 } });
 });
+
+test("a name this server still remembers as missing is looked up again with public resolvers", async () => {
+  const { liveCheck } = await import("../certs-v1.js"), asked = [];
+  const none = await liveCheck("no-such-name.invalid", 443, { lookup: async (host) => { asked.push(host); return null; } });
+  assert.deepEqual(asked, ["no-such-name.invalid"]); assert.match(none.problems[0], /has no DNS record/); assert.equal("noName" in none, false);
+  const found = await liveCheck("no-such-name.invalid", 1, { lookup: async () => "127.0.0.1", timeoutMs: 2000 });
+  assert.doesNotMatch(found.problems[0], /no DNS record/, "the address from the public resolver is used");
+});

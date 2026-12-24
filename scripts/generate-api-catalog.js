@@ -137,6 +137,13 @@ const document = YAML.parse(await loadSpec());
   const list = document.paths?.["/rest/system/snapshot"]?.get;
   if (list) { list.parameters = []; list.description = "Returns available system snapshots (backups) with their name, creation timestamp, and state. Only the list is a read: creating, restoring and deleting go through plan_snapshot_action."; }
 }
+// The PBX's own Buttons page reads one device's keys with ?mac= or ?ipei=. The specification leaves that out.
+const PORTAL_PARAMETERS = { get_rest_domain_domain_generated: [
+  { name: "id", in: "query", required: false, description: "Number of one file in the history. Gives the text of that file as it was sent to the phone, with passwords hidden.", type: "string", enum: null, example: null },
+], get_rest_user_account_buttons: [
+  { name: "mac", in: "query", required: false, description: "Twelve-character phone MAC address. Give one to read that device's keys (Buttons page of the PBX, 70.10). Without it the answer is only the list of devices.", type: "string", enum: null, example: null },
+  { name: "ipei", in: "query", required: false, description: "Ten-character IPEI of a DECT handset. Give one to read that device's keys (Buttons page of the PBX, 70.10). Without it the answer is only the list of devices.", type: "string", enum: null, example: null },
+] };
 const operations = [];
 for (const [path, pathItem] of Object.entries(document.paths || {})) {
   for (const [method, operation] of Object.entries(pathItem || {})) {
@@ -171,6 +178,7 @@ for (const [path, pathItem] of Object.entries(document.paths || {})) {
     });
   }
 }
+for (const operation of operations) operation.parameters.push(...(PORTAL_PARAMETERS[operation.operationId] || []).filter((extra) => !operation.parameters.some((known) => known.name === extra.name)));
 operations.sort((a, b) => a.operationId.localeCompare(b.operationId));
 const counts = Object.fromEntries([...METHODS].map((method) => [method.toUpperCase(), operations.filter((o) => o.method === method.toUpperCase()).length]));
 const result = {

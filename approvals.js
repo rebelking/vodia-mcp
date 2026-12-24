@@ -64,7 +64,7 @@ export function approvalSnapshot() {
     changes: { on: changesOn, changedAt: when(meta.changes?.changed_at), changedBy: desk.whoIs(meta.changes?.changed_by) },
     everydayChanges: { askBeforeEachChange: changesOn ? ask : null, goAheadUntil: when(desk.goAheadUntil("changes")), changedAt: when(meta.ask?.changed_at), changedBy: desk.whoIs(meta.ask?.changed_by), ...outcome({ changesOn, ask }) },
     switches,
-    alwaysAsks: ["Creating tenants", "DNS changes", "AWS changes"],
+    alwaysAsks: ["Creating tenants", "DNS changes", "AWS changes", "OpenAI webhooks"],
     // Kept for apps that read the 1.1.0 names.
     changesOn,
     askBeforeEverydayChanges: ask,
@@ -81,6 +81,8 @@ export function requireApproved() {
 }
 // Puts back a temporary setting from an approved change, even if changes were turned off since.
 export const finishing = (work) => { const before = approvedWork.getStore(); if (!before) throw new NotApproved("Blocked: no person approved this change."); return approvedWork.run({ ...before, finishing: true }, work); };
+// A person doing something on the signed-in setup page, after proving it is them. AI apps can't reach that page.
+export const byPerson = (approvedBy, name, work) => approvedWork.run({ name, approval: { asked: true, approvedBy, at: new Date().toISOString(), appliedOn: "the setup page" } }, work);
 export const approved = (client) => { requireApproved(); return client; };
 
 // --- What a person sees before approving. Built from the saved plan, never from the AI's words. ---
@@ -399,7 +401,7 @@ function applyToolFor(name, result) {
   const found = result?.structuredContent, id = String(found?.changeId || found?.change_id || found?.data?.changeId || found?.data?.change_id || "");
   if (/^account-batch-/.test(id)) return "apply_account_batch";
   if (/^delete-accounts-/.test(id)) return "apply_delete_accounts";
-  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_update_system_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_upload_attendant_audio: "apply_vodia_change", plan_set_attendant_greeting_text: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change", plan_snapshot_action: "apply_maintenance_change", plan_software_update: "apply_maintenance_change", plan_pbx_restart: "apply_maintenance_change" };
+  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_update_system_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_upload_attendant_audio: "apply_vodia_change", plan_set_attendant_greeting_text: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change", plan_snapshot_action: "apply_maintenance_change", plan_software_update: "apply_maintenance_change", plan_pbx_restart: "apply_maintenance_change", plan_openai_webhook: "apply_maintenance_change", plan_tenant_certificate: "apply_maintenance_change", plan_remove_phone: "apply_maintenance_change", plan_move_phone: "apply_maintenance_change", cloudflare_plan_create_dns_record: "cloudflare_apply_dns_change" };
   return known[name] || "the matching apply tool for this plan";
 }
 const nextStepAfterPlan = (name, result) => `NEXT STEP. Nothing has been changed yet: this is only a plan. Call ${applyToolFor(name, result)} now with this plan's change_id and exact confirmation, without waiting for the person to tell you to. Calling apply is how the person gets their approval link. This server asks a person before it changes anything, so apply returns a link and changes nothing until they approve on that page. Show them the link. The page applies the change itself when they approve; after that, call apply once more with the same input only to read the result. If the person turned on Go ahead for this kind of change, apply makes the change right away and says so.`;

@@ -14,9 +14,10 @@ const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.c
 const theme = (context) => { const mode = context?.theme; if (mode === "dark" || mode === "light") document.documentElement.dataset.theme = mode; };
 const lines = () => [...new Set(v.extensions.map((item) => item.trim()).filter(Boolean))];
 const isYealink = () => v.vendor.toLowerCase() === "yealink";
+const takesSerial = () => isYealink() || v.vendor.toLowerCase() === "grandstream";
 const macOk = () => /^[0-9a-f]{12}$/i.test(v.mac.replace(/[^0-9a-f]/gi, ""));
-const serialOk = () => !isYealink() || v.serial_number === "#" || (/^[A-Za-z0-9._-]{6,128}$/.test(v.serial_number));
-const problems = () => [!lines().length && "Enter the extension.", !macOk() && "The MAC address needs 12 letters and numbers (0-9, A-F).", !v.vendor && "Choose the vendor.", !v.model && "Choose the model.", !serialOk() && "Yealink needs the full serial number (6 or more characters), or # if you do not have it."].filter(Boolean);
+const serialOk = () => !takesSerial() || (!isYealink() && !v.serial_number.trim()) || (isYealink() && v.serial_number === "#") || (/^[A-Za-z0-9._-]{6,128}$/.test(v.serial_number));
+const problems = () => [!lines().length && "Enter the extension.", !macOk() && "The MAC address needs 12 letters and numbers (0-9, A-F).", !v.vendor && "Choose the vendor.", !v.model && "Choose the model.", !serialOk() && (isYealink() ? "Yealink needs the full serial number (6 or more characters), or # if you do not have it." : "The serial number needs 6 or more letters and numbers, or leave it empty.")].filter(Boolean);
 
 function field(label, input, hint, error) { return el("div", { className: "f" }, el("label", {}, label), input, hint && el("div", { className: "hint" }, hint), error && el("div", { className: "err" }, error)); }
 function text(key, label, props = {}, hint) {
@@ -50,7 +51,7 @@ function draw() {
   if (!data) return;
   const vendors = data.catalog.map((row) => row.vendor), models = data.catalog.find((row) => row.vendor === v.vendor)?.models || [];
   const vendor = el("select", { disabled: busy }, el("option", { value: "" }, "Choose\u2026"), vendors.map((name) => el("option", { value: name, selected: name === v.vendor }, name)));
-  vendor.addEventListener("change", () => { v.vendor = vendor.value; v.model = ""; if (!isYealink()) v.serial_number = ""; draw(); });
+  vendor.addEventListener("change", () => { v.vendor = vendor.value; v.model = ""; v.serial_number = ""; draw(); });
   const model = el("select", { disabled: busy || !v.vendor }, el("option", { value: "" }, v.vendor ? "Choose\u2026" : "Choose a vendor first"), models.map((name) => el("option", { value: name, selected: name === v.model }, name)));
   model.addEventListener("change", () => { v.model = model.value; update(); });
   $("form").replaceChildren(
@@ -58,7 +59,7 @@ function draw() {
     text("name", "Device name / description", { placeholder: "e.g. Front desk" }),
     el("div", { className: "f full" }, el("label", {}, "MAC address"), (() => { const input = el("input", { type: "text", value: v.mac, placeholder: "00:00:00:00:00:00", disabled: busy, autocomplete: "off" }); input.addEventListener("input", () => { v.mac = input.value; update(); }); return input; })()),
     field("Vendor", vendor), field("Model", model),
-    isYealink() ? el("div", { className: "full" }, text("serial_number", "Serial number (Yealink)", { placeholder: "Full serial number, or # if you do not have it" }, "Yealink phones need the full serial number.")) : null,
+    isYealink() ? el("div", { className: "full" }, text("serial_number", "Serial number (Yealink)", { placeholder: "Full serial number, or # if you do not have it" }, "Yealink phones need the full serial number.")) : takesSerial() ? el("div", { className: "full" }, text("serial_number", "Serial number (optional)", { placeholder: "On the label of the phone" })) : null,
     choice("sip_transport", "Proposed SIP transport protocol", ["Default", "TLS", "TCP", "UDP"]),
     choice("t38", "Provision device to use T.38 for fax", ["Default", "On", "Off"]),
     choice("refresh_connection", "Device will refresh connection", ["Automatic", "No", "Yes"]));
@@ -91,7 +92,7 @@ async function finish() {
 const phoneArgs = () => {
   const args = { domain: data.domain, mac: v.mac, extensions: lines(), vendor: v.vendor, model: v.model, sip_transport: v.sip_transport, t38: v.t38, refresh_connection: v.refresh_connection, reason: "Added with the add-phone card" };
   if (v.name.trim()) args.name = v.name.trim();
-  if (isYealink()) args.serial_number = v.serial_number.trim();
+  if (isYealink() || (takesSerial() && v.serial_number.trim())) args.serial_number = v.serial_number.trim();
   return args;
 };
 const planOf = (made, stage, applyTool) => { const plan = payload(made); return { stage, applyTool, changeId: plan.changeId, confirmation: plan.confirmationRequired || plan.requiredConfirmation }; };

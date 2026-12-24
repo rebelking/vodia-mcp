@@ -1,3 +1,116 @@
+## December 23, 2026 — Remove a phone, or move it to another tenant (test branch setup-updates)
+
+- New tool **plan_move_phone**: "move this phone to 2004 on demo1". It finds the tenant the phone is on, removes it there and adds it to the new extension. If the PBX refuses the new place, the phone is put back.
+- New tool **plan_remove_phone**: takes a phone off a tenant. The extension stays.
+- Both need the **Deletes** switch, and are checked on the PBX afterwards.
+- **plan_provision_mac** now says so before planning when the phone is still on another tenant. Before, the PBX only answered "false".
+- get_pbx_log leaves web requests out on PBX versions that don't name the kind of a line.
+
+## December 23, 2026 — Read the PBX log from the AI app (test branch setup-updates)
+
+- New read-only tool **get_pbx_log**: the PBX's own SIP, trunk, DNS and TLS lines, filtered by tenant, words, kind and minutes. Before, a busy PBX's log was refused as too big, and somebody had to open the PBX's log page.
+- **Logins and keys are always hidden.** At full level the PBX writes web requests with their logins into its log. The general read tools now hide them too.
+- It says when the log levels are too low to show a connection problem, and when the web server level writes logins down.
+- **plan_sip_trace_logging** now also turns on DNS and TLS logging, which show whether the PBX could connect to a trunk at all.
+
+## December 23, 2026 — Put your own certificate on the PBX, for example from certbot (test branch setup-updates)
+
+- New page **Certificates** on the setup page: choose the tenant, `fullchain.pem` and `privkey.pem`, and send them to the PBX. For domains that are not in Cloudflare, or a certificate you already have.
+- The files are checked first, and nothing is sent when something is wrong: another tenant, expired, missing intermediate (cert.pem instead of fullchain.pem), a key that doesn't belong to it or has a password, a key type the PBX can't use (certbot's default ECDSA). It also says so when the tenant has no DNS record.
+- You confirm with your passkey or password. The private key goes straight to the PBX: it is not kept, not logged, and never goes through the AI app.
+- Afterwards it opens the tenant's address to see whether the PBX uses the certificate.
+- The OpenAI setup points to this page when Cloudflare doesn't cover the tenant.
+
+## December 23, 2026 — Cloudflare saved on the setup page now works (test branch setup-updates)
+
+- Fixed: the Cloudflare token saved on the **AWS, Microsoft 365 and Cloudflare** page showed "Configured", but the DNS and certificate tools said "Cloudflare is not configured". They read another place. Now they use the token from that page, at once, without a restart. No need to enter it again.
+- The zone ID can stay empty; it is looked up. Tokens that belong to a Cloudflare account instead of a user work too.
+- The page now tries the token before it saves it.
+
+## December 23, 2026 — Get a certificate for a tenant (test branch setup-updates)
+
+- New tool **plan_tenant_certificate**: gets a Let's Encrypt certificate for a tenant and puts it on the PBX. For a tenant that has none, for example because its DNS record was made after the tenant.
+- It does the job of Vodia's manual certbot script, but proves the name with a temporary DNS record in the connected Cloudflare domain. The PBX is not stopped, port 80 can stay closed and nothing is installed on the PBX.
+- The OpenAI setup has a **Get a certificate** button when the tenant's address has no valid certificate.
+- Needs Cloudflare connected and the **System-wide changes** switch. A person approves each one. The private key is made in memory, sent only to the PBX, and never kept or shown.
+- Afterwards it opens the tenant's address to see whether the PBX really uses the certificate. It does not renew by itself: check_certificates warns 30 days before the end.
+
+## December 23, 2026 — DNS records for tenants that already exist (test branch setup-updates)
+
+- When a tenant has no DNS record, the OpenAI setup now has a **Create the DNS record** button. The MCP makes it in Cloudflare after a person approves it, pointing to the PBX, DNS only. It finds the PBX's address by itself, refuses a name that already has a record, and works only inside the connected domain.
+- Without Cloudflare the same step has a **Connect Cloudflare** button.
+- `cloudflare_plan_create_dns_record` and `cloudflare_apply_dns_change` are on by default. Set `VODIA_MCP_EXPOSE_LOW_LEVEL_TENANT_DNS=0` to turn them off.
+- Fixed: after a record was made, the certificate check and the setup went on saying "no DNS record" for up to half an hour, because the server remembered the old answer. They now ask public resolvers.
+
+## December 23, 2026 — The OpenAI setup finds every missing step before the first call (test branch setup-updates)
+
+- **DNS and certificate:** the setup now opens the tenant's address the way OpenAI does. No DNS record, or a certificate that isn't valid, is a step of its own. The webhook waits for the DNS record and can't be planned before it: the first call would get no answer.
+- **Agents without a script:** a voice agent account that does nothing is listed by number. Keypad menus are left alone.
+- **Sensitive settings:** when the switch is off and a step needs it, the setup says so first, with a button to the setup page. The builder no longer creates an agent while it is off. Before, it made the account and the script was then refused.
+
+## December 23, 2026 — A dial plan nobody uses is no longer called ready (test branch setup-updates)
+
+- Fixed: the OpenAI setup said "Ready" when the tenant had one dial plan with the right rule, even with **Default dial plan** on None and no plan on the agent. Nothing used that plan, so agents could not reach OpenAI.
+- **check_openai_setup**, the builder card and **check_voice_agent_route** now check whether there is a dial plan at all, and whether the agent or the tenant's default uses it. The missing step gets a button: **Create a dial plan** or **Make it the default dial plan**. With several plans it offers the one that already has the OpenAI rule, or asks which one.
+- It says so when the plan has other rules, because as the default they count for every account without its own dial plan.
+- Planning a new dial plan also says when the tenant has no default yet.
+
+## December 23, 2026 — Set up OpenAI for a customer, step by step (test branch setup-updates)
+
+- New card, tool **check_openai_setup**: ask "Set up OpenAI on customer.example.com". It lists what a tenant needs before a voice agent can answer, in order: the OpenAI key, the webhook, the webhook address on the PBX, the trunk and the dial plan. Each missing step has a button that fixes it through the normal approval. The same steps are in the voice agent builder.
+- The key is really tried with OpenAI: a deleted key or a project without the model shows before the first call does.
+- New tool **plan_openai_webhook**: makes the webhook in OpenAI, so nobody has to copy an address into their dashboard. One that is already there is reused. OpenAI then sends a sample message and you see what the PBX answered. If the key may not do this, the card shows the exact address and event to paste. The signing secret is not kept or shown.
+- The project ID for the trunk is filled in when OpenAI gives it with the key; otherwise you type it on the card. A trunk that uses another project than the key is found.
+- **A key for one tenant:** on the setup page, a customer with their own OpenAI account gets their own key. Other tenants keep using the shared one.
+- Can't be checked: whether the OpenAI account has credit, and the sound of a real call.
+
+## December 23, 2026 — Voice agents: a sturdier script, tested before it is saved (test branch setup-updates)
+
+- **Every new or updated agent is tested first.** Planning an agent plays whole calls against a pretend PBX and OpenAI: OpenAI not picking up, a bad key, no credit, the connection dropping, a long call, transfers, goodbye. The answer and the card say how many passed. No real call is made, so still make one yourself.
+- New read-only tool **test_voice_agent**: ask "is agent 555 safe to use?". It reads any agent's script for known mistakes (a model OpenAI is turning off, a syntax error, callers able to reach outside numbers, caller data in the log). A script from the PBX is never run on this server.
+- **Callers can only be transferred to the destinations you list.** Before, the agent dialed any number a caller gave it, including international ones. To let callers reach an extension, add it to the list.
+- If OpenAI drops out in the middle of a call, the caller goes to the fallback instead of hearing silence. Without a fallback the call is ended.
+- The caller hears the whole "I'm transferring you" or goodbye before it happens, instead of after a fixed wait.
+- The agent no longer asks OpenAI for a second answer while the first is still being spoken, which OpenAI refuses.
+- **Spanish:** add a Spanish greeting and the agent speaks both languages. It starts in Spanish when the PBX language for the call is Spanish.
+- **Ask the employee first:** the agent can call the employee, say who is calling and connect only if they accept. Needs PBX version 70; on an older one the caller is transferred directly.
+- Planning says when no phone is registered on the fallback or a transfer extension.
+- Fixed: a line break in an agent's name could put code into the script.
+- Agents already on the PBX keep their old script until you update them in the builder.
+
+## December 22, 2026 — Serial number for Grandstream phones (test branch setup-updates)
+
+- Adding a phone also accepts a serial number for Grandstream. It stays required for Yealink. The extension must always be chosen.
+
+## December 22, 2026 — Voice agents: new OpenAI models and a fallback that works (test branch setup-updates)
+
+- New agents use **gpt-realtime-2.1** (or 2.1-mini). OpenAI turns off gpt-realtime and gpt-realtime-mini on January 20, 2027. Editing an old agent in the builder moves it over, and get_voice_agent warns about agents still on an old model.
+- The fallback now comes after 10 seconds, 12 at most. It was 30, but OpenAI drops a call nobody picks up after about 15, so callers were cut off instead of reaching a person.
+- The caller also goes straight to the fallback when OpenAI refuses the call, the connection can't be opened, or the first answer fails (for example no credit left). The reason is written to the PBX log.
+- OpenAI sending the same call message twice no longer answers it twice.
+
+## December 22, 2026 — Open the file a phone was sent (test branch setup-updates)
+
+- New read-only tool **get_phone_config_file**: opens the settings file the PBX sent to a phone, like the eye icon in Device Management. Ask "is the label for button 3 in the file 2039 got?". It can show only the lines around a word and says plainly when something is not in the file.
+- Passwords in these files (web login, SIP, LDAP, provisioning) are hidden where the answer comes in, for every tool, in the formats of Grandstream, Yealink, snom, Polycom and Fanvil. Values that only look like a password are hidden too.
+
+## December 22, 2026 — Phone buttons (test branch setup-updates)
+
+- Fixed: `get_extension_buttons` always came back empty. The PBX first gives only the list of phones; the buttons of each phone need a second read with its MAC address, as the PBX's own Buttons page does. It now shows every phone of the extension, vendor and model, which are registered now, and what each button does.
+- New tool **plan_change_extension_buttons**: "make button 3 a line key". It changes only the buttons you name and keeps the rest. If the extension has more than one phone it lists them and asks which one; it never guesses. A type the phone doesn't support is refused with the ones it does. A line key without a label gets the extension's number and name, because some phones show nothing otherwise.
+- `plan_set_extension_buttons` (replace everything) now says which buttons it would erase. Both are read back and checked after saving.
+- Fixed: lists of rows, such as dial plan rules, were reported as checked after a write without comparing what was in them. They are now compared row by row.
+
+## December 22, 2026 — Voice agents: check the way to OpenAI (test branch setup-updates)
+
+- The voice agent builder now checks that calls can reach OpenAI: the OpenAI trunk exists and is on, the dial plan sends "openai" to it, and no earlier rule (such as a catch-all * to the normal carrier) takes the call first. Before, the agent was saved without a word and calls to it ended at once.
+- Each problem has a button on the card that fixes it, through the normal approval. Only the OpenAI rule moves; other rules keep their place, or move up together when there is no room before them.
+- New read-only tool **check_voice_agent_route**: ask "why doesn't agent 800 answer?". `get_voice_agent` and `plan_voice_agent` say it too.
+
+## December 22, 2026 — Names on voice agents and other accounts (test branch setup-updates)
+
+- Fixed: a new voice agent could end up with no display name. When the name was sent as `name`, the PBX accepted it and silently dropped it, because voice agents keep it in `display`. The MCP now puts it in the right field for voice agents, auto attendants, ring groups, queues, paging groups, service flags, calling cards, conference rooms and park orbits, for new and existing accounts.
+
 ## 1.3.1 — December 21, 2026
 
 **Security update. Every server on 1.3.0 or older should install it:** see "PBX system snapshots, and a security fix" below.
