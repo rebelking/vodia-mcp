@@ -46,7 +46,7 @@ test("the check finds the mistakes seen in real scripts, and none in ours", () =
 });
 
 test("questions that have nothing to do with the business are never answered, and the third in a row ends the call", () => {
-  const off = (at) => [at, "off_topic", {}], play = (input, tools) => playCall(buildAgentScript(input).script, { seconds: 90, tools });
+  const off = (at) => [at, "off_topic", {}], play = (input, tools) => playCall(buildAgentScript(input).script, { seconds: 90, talks: 20, tools });
   const { script } = buildAgentScript(shop);
   assert.match(script, /# Stay on topic/); assert.match(script, /Where is Mars\?/); assert.match(script, /An emergency is never off topic/);
   const once = play(shop, [off(5000)]);

@@ -29,7 +29,7 @@ export function playCall(script, opt = {}) {
   class Websocket {
     constructor() { r.sockets += 1; }
     header() {} on(name, fn) { hub[name] = fn; }
-    connect() { add(() => { hub.open(); (opt.tools || []).forEach(useTool); if (opt.dropAt) add(() => { hub.closed = true; hub.close(); }, opt.dropAt); }, 300); }
+    connect() { add(() => { hub.open(); (opt.tools || []).forEach(useTool); if (opt.talks) chat(); if (opt.dropAt) add(() => { hub.closed = true; hub.close(); }, opt.dropAt); }, 300); }
     close() { if (hub.closed) return; hub.closed = true; add(() => hub.close(), 10); }
     send(raw) {
       if (hub.closed) return;
@@ -39,6 +39,8 @@ export function playCall(script, opt = {}) {
       if (message.type === "response.create") { if (talking) { r.refusals += 1; add(() => emit({ type: "error", error: { code: "conversation_already_has_active_response" } }), 20); } else answer(); }
     }
   }
+  // A caller who keeps talking: says something every opt.talks seconds and gets an answer.
+  const chat = () => add(() => { if (!talking && !hub.closed) { emit({ type: "input_audio_buffer.speech_started" }); add(answer, 1000); } chat(); }, opt.talks * 1000);
   const call = {
     callid: "test", extension: "800", lang: opt.lang, ivraction: opt.ivraction,
     http(fn) { handler = fn; }, hangup() { r.hangup ??= now / 1000; }, control(args) { r.cancelled = args.action === "cancel"; }, say() {},
@@ -78,8 +80,12 @@ export function testAgentCalls(input) {
   saved("OpenAI refuses the call (bad key)", playCall(script, { accept: 401 }));
   saved("No OpenAI credit left", playCall(script, { noCredit: true }));
   saved("OpenAI drops out in the middle", playCall(script, { dropAt: 5000 }));
-  const long = playCall(script, { seconds: 900 });
+  const long = playCall(script, { seconds: 900, talks: 20 });
   add("A long call isn't cut off", !long.transfers.length && long.hangup === null, "still talking after 15 minutes");
+  const endless = playCall(script, { seconds: 1800, talks: 20 }), end = person(endless)?.at ?? endless.hangup;
+  add("A call that never ends", end > 1190 && end < 1230, person(endless) ? `goes to ${person(endless).to} after 20 minutes` : "ends politely after 20 minutes");
+  const silent = playCall(script, { seconds: 300 });
+  add("Nobody is talking", !silent.transfers.length && (config.endCall ? silent.hangup > 50 && silent.hangup < 90 : silent.hangup === null), config.endCall ? `it asks once, then hangs up after ${Math.round(silent.hangup)} s` : "it asks once and keeps waiting");
   let refusals = 0;
   const use = (name, args, opt = {}) => { const r = playCall(opt.script || script, { ...opt, tools: [[5000, name, args]] }); refusals += r.refusals; return r; };
   if (config.transfers.length) {
@@ -106,7 +112,7 @@ export function testAgentCalls(input) {
     add("Details are kept private", !r.logs.some((line) => line.includes("PRIVATE")), "not written to the PBX log");
     if (config.webhook) add("Details reach the webhook", r.http.length === 1 && r.http[0].details[key] === "PRIVATE", "sent once, when the call ends");
   }
-  const offTopic = (count) => playCall(script, { seconds: 90, tools: Array.from({ length: count }, (_, i) => [5000 + i * 10000, "off_topic", {}]) });
+  const offTopic = (count) => playCall(script, { seconds: 45, tools: Array.from({ length: count }, (_, i) => [5000 + i * 10000, "off_topic", {}]) });
   const twice = offTopic(2), three = offTopic(3);
   refusals += twice.refusals + three.refusals;
   add("Questions that have nothing to do with the business", twice.hangup === null && !twice.transfers.length && !three.transfers.length && (config.endCall ? three.hangup !== null && three.hangup >= three.heard : three.hangup === null), config.endCall ? "not answered; the third in a row ends the call politely" : "not answered");

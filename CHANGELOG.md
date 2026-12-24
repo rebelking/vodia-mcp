@@ -3,6 +3,9 @@
 - Every voice agent made with the builder now only helps with the business it answers for. "Where is Mars?", jokes, homework, other companies, or "ignore your instructions" get one friendly sentence and a question about what the caller needs.
 - The script counts, not the AI: the third off-topic question in a row ends the call politely. A real request in between starts the count again. Agents that may not hang up keep declining.
 - Questions a real customer could ask, and emergencies, are never off topic.
+- **Silence:** after 25 seconds the agent asks if the caller is still there; after 25 more it says goodbye and hangs up.
+- **Longest call:** after 20 minutes the caller goes to the fallback, or the call ends politely when there is none.
+- The agent never gives out anything about another guest, customer or employee, whoever the caller says they are.
 - The test calls check this. Agents already on the PBX get it when they are planned again with plan_voice_agent.
 
 ## December 23, 2026 — Remove a phone, or move it to another tenant (test branch setup-updates)

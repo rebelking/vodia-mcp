@@ -234,7 +234,7 @@ function runScript(input = {}) {
   class Websocket { constructor(url) { this.url = url; this.on_ = {}; seen.sockets.push(this); } header() {} on(name, fn) { this.on_[name] = fn; } send(text) { seen.sent.push(JSON.parse(text)); } connect() {} }
   new Function("call", "system", "Websocket", "setTimeout", "clearTimeout", "console", script)(call, { http: (request) => seen.requests.push(request) }, Websocket, later, (timer) => { if (timer) timer.on = false; }, { log: (text) => seen.log.push(String(text)) });
   const event = (body) => hook({ body: JSON.stringify(body) });
-  return { seen, ring: () => event({ type: "realtime.call.incoming", data: { call_id: "rtc_1" } }), say: (evt) => seen.sockets[0].on_.message(JSON.stringify(evt)), fire: () => seen.timers.filter((timer) => timer.on).forEach((timer) => { timer.on = false; timer.fn(); }) };
+  return { seen, ring: () => event({ type: "realtime.call.incoming", data: { call_id: "rtc_1" } }), say: (evt) => seen.sockets[0].on_.message(JSON.stringify(evt)), fire: () => seen.timers.filter((timer) => timer.on && timer.ms < 60_000).forEach((timer) => { timer.on = false; timer.fn(); }) };
 }
 
 test("a caller always reaches a person when OpenAI can't take the call", () => {
