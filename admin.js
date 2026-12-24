@@ -23,7 +23,7 @@ import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { issueCertificate } from "./acme-v1.js";
-import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport } from "./receipt.js";
+import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport, genericReport } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
   approveLearnedOperation,
@@ -3224,13 +3224,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Read the DID policy and DID assignments for one tenant.",
     inputSchema: { domain: z.string().min(1) },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain }) => {
     audit("list_tenant_dids", { actor, domain });
     try {
       enforceTenant({ domain });
       const result = await callOperation("get_rest_domain_domain_did", { pathParams: { domain } });
-      return success(redactSensitive(result.data), { didCount: didRows(result.data).length }, "Tenant DID entries retrieved.");
+      const done = success(redactSensitive(result.data), { didCount: didRows(result.data).length }, "Tenant DID entries retrieved.");
+      return withReport(done, genericReport("Tenant DIDs", domain, didRows(result.data)));
     } catch (error) { return failure(error); }
   });
 
@@ -3973,13 +3975,16 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     description: "List snapshots: the ones this MCP server keeps (taken by hand or before deletes, with date, tenants, account count, size and what triggered them) and the PBX's own system snapshots.",
     inputSchema: {},
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async () => {
     try {
       const mcp = listSnapshots().map((row) => ({ ...row, tenants: row.tenants.map((t) => ({ tenant: t.tenant, count: t.count, accounts: t.accounts.slice(0, 50) })) }));
       let pbx = [];
       try { pbx = (await pbxSnapshots(callOperation)).map((row) => ({ id: row.name, at: row.time ? new Date(row.time * 1000).toISOString() : null, state: row.state })); } catch {}
-      return success({ mcpSnapshots: mcp, pbxSnapshots: pbx, keepDays: keepDays(), spaceBytes: snapshotSpace() }, {}, `${mcp.length} MCP snapshot${mcp.length === 1 ? "" : "s"} and ${pbx.length} PBX system snapshot${pbx.length === 1 ? "" : "s"}.`);
+      const done = success({ mcpSnapshots: mcp, pbxSnapshots: pbx, keepDays: keepDays(), spaceBytes: snapshotSpace() }, {}, `${mcp.length} MCP snapshot${mcp.length === 1 ? "" : "s"} and ${pbx.length} PBX system snapshot${pbx.length === 1 ? "" : "s"}.`);
+      const rows = [...mcp.map((r) => ({ label: `Saved by the MCP: ${r.id || r.name || "snapshot"}`, status: "ok", note: [r.at, r.trigger, r.tenants?.length ? `${r.tenants.reduce((n, t) => n + (t.count || 0), 0)} accounts` : ""].filter(Boolean).join(" \u00b7 ") })), ...pbx.map((r) => ({ label: `PBX system: ${r.id}`, status: "ok", note: [r.at, r.state].filter(Boolean).join(" \u00b7 ") }))];
+      return withReport(done, { title: "Snapshots", rows, headline: rows.length ? `${mcp.length} MCP and ${pbx.length} PBX system snapshot${mcp.length + pbx.length === 1 ? "" : "s"}.` : "There are no snapshots yet.", ...(rows.length ? {} : { outcome: "unchecked" }) });
     } catch (error) { return failure(error, "list snapshots"); }
   });
 
@@ -4037,6 +4042,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     description: "Show the PBX version that is running, newer versions Vodia offers, and the progress of any software update. Changes nothing.",
     inputSchema: {},
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async () => {
     try {
@@ -4045,7 +4051,10 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       let update = null; try { update = (await callOperation("get_rest_system_swupdate", {})).data; } catch {}
       const published = await publishedVersions(), newer = await availableVersions(running, published);
       const notes = published.filter((v) => newer.includes(v.name) && v.notes).map((v) => `${v.name}: ${v.notes}`).join(", ") || null;
-      return success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
+      const done = success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
+      const short = (v) => (String(v).length > 120 ? `${String(v).slice(0, 117)}...` : String(v));
+      const rows = [{ label: "Running", status: "ok", note: running || "unknown version" }, { label: "Newer from Vodia", status: newer.length ? "unchecked" : published.length ? "ok" : "unchecked", note: newer.length ? newer.join(", ") : published.length ? "Nothing newer." : "Vodia's version list could not be read." }, ...(update ? [{ label: "Update in progress", status: "unchecked", note: short(typeof update === "object" ? JSON.stringify(update) : String(update)) }] : [])];
+      return withReport(done, { title: "Software version", rows, headline: newer.length ? `Running ${running}. ${newer.length} newer version${newer.length === 1 ? "" : "s"} available.` : `Running ${running || "an unknown version"}.` });
     } catch (error) { return failure(error, "software status"); }
   });
 

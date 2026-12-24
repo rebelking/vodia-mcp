@@ -106,3 +106,35 @@ export function provisioningReport(domain, mac, data) {
   ];
   return { title: "Phone provisioning", tenant: domain, rows, headline: history.length ? `Phone ${mac} has fetched its settings ${history.length} time${history.length === 1 ? "" : "s"}.` : `Phone ${mac} has not fetched its settings yet.`, ...(history.length ? {} : { outcome: "unchecked" }) };
 }
+
+// The default report for any read result: a list becomes one row per item, an object one row per field.
+// Secrets never get a row. It is a plain, honest view of what the PBX returned, not a guess at what it means.
+const SECRET = /pass|secret|token|key|pin$|auth|credential|cookie/i;
+const humanize = (key) => String(key).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+const isScalar = (v) => v === null || ["string", "number", "boolean"].includes(typeof v);
+const short = (v) => { const t = String(v); return t.length > 90 ? `${t.slice(0, 87)}...` : t; };
+const LABELS = ["name", "display_name", "user", "extension", "alias", "title", "number", "id"];
+const first = (v) => Array.isArray(v) ? v[0] : v;
+
+function itemRow(item, index) {
+  if (isScalar(item)) return { label: short(item ?? "(empty)"), status: "ok" };
+  if (Array.isArray(item)) return { label: `Item ${index + 1}`, status: "ok", note: `${item.length} entries` };
+  const key = LABELS.find((k) => isScalar(first(item[k])) && first(item[k]) !== "" && first(item[k]) !== undefined && first(item[k]) !== null);
+  const label = key ? short(first(item[key])) : `Item ${index + 1}`;
+  const parts = Object.entries(item).filter(([k, v]) => k !== key && !SECRET.test(k) && isScalar(v) && v !== "" && v !== null).slice(0, 4).map(([k, v]) => `${humanize(k)}: ${short(v)}`);
+  return { label, status: "ok", ...(parts.length ? { note: parts.join(" \u00b7 ") } : {}) };
+}
+
+export function genericReport(title, tenant, data) {
+  if (data && data.truncated) return { title, tenant, headline: "The answer is too large to show here. Ask for a smaller range.", rows: [{ label: "Too large", status: "unchecked", note: "Narrow the question or use a page." }], outcome: "unchecked" };
+  if (Array.isArray(data)) {
+    const shown = data.slice(0, 50), rows = shown.map(itemRow);
+    if (data.length > shown.length) rows.push({ label: `${data.length - shown.length} more`, status: "unchecked", note: "Ask for a narrower list to see them." });
+    return { title, tenant, rows, headline: data.length ? `${title}: ${data.length} found.` : `${title}: nothing found.`, ...(data.length ? {} : { outcome: "unchecked" }) };
+  }
+  if (data && typeof data === "object") {
+    const rows = Object.entries(data).filter(([k]) => !SECRET.test(k)).slice(0, 30).map(([k, v]) => ({ label: humanize(k), status: "ok", note: isScalar(v) ? (v === "" || v === null ? "(empty)" : short(v)) : Array.isArray(v) ? `${v.length} item${v.length === 1 ? "" : "s"}` : `${Object.keys(v).length} field${Object.keys(v).length === 1 ? "" : "s"}` }));
+    return { title, tenant, rows, headline: rows.length ? `${title}.` : `${title}: nothing returned.`, ...(rows.length ? {} : { outcome: "unchecked" }) };
+  }
+  return { title, tenant, rows: [{ label: title, status: "ok", note: data === undefined || data === null || data === "" ? "(empty)" : short(data) }], headline: `${title}.` };
+}

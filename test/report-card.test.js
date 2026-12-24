@@ -41,3 +41,28 @@ test("more than 25 rows are cut in the plain-text lines only", () => {
   const lines = reportLines({ title: "T", headline: "H", tenant: "d", rows });
   assert.match(lines, /and 5 more/);
 });
+
+import { genericReport } from "../receipt.js";
+
+test("generic report: a list becomes one row per item and hides secrets", () => {
+  const r = genericReport("List trunks", "demo1", [{ name: "Main", host: "sip.example.com", password: "hunter2", disabled: "false" }, { name: "Backup", host: "b.example.com" }]);
+  assert.equal(r.rows.length, 2);
+  assert.equal(r.rows[0].label, "Main");
+  assert.match(r.rows[0].note, /Host: sip\.example\.com/);
+  assert.ok(!JSON.stringify(r).includes("hunter2"), "secret never shown");
+  assert.match(r.headline, /2 found/);
+});
+
+test("generic report: an empty list is a check, an object becomes fields, a too-large answer says so", () => {
+  assert.equal(genericReport("List queues", "demo1", []).outcome, "unchecked");
+  const o = genericReport("System status", null, { version: "70.3", calls: 2, tenants: [1, 2, 3], secret_key: "x" });
+  assert.deepEqual(o.rows.map((r) => r.label), ["Version", "Calls", "Tenants"]);
+  assert.equal(o.rows[2].note, "3 items");
+  assert.equal(genericReport("X", "d", { truncated: true }).outcome, "unchecked");
+});
+
+test("generic report: long lists stop at 50 rows and say how many are left", () => {
+  const r = genericReport("List extensions", "d", Array.from({ length: 60 }, (_, i) => ({ name: String(i) })));
+  assert.equal(r.rows.length, 51);
+  assert.equal(r.rows.at(-1).label, "10 more");
+});

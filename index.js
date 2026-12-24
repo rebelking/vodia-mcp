@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { receiptMeta, withReport, registrationsReport } from "./receipt.js";
+import { receiptMeta, withReport, registrationsReport, genericReport } from "./receipt.js";
 import { registerMspGuidedApp } from "./msp-guided-app-v1.js";
 import {
   checkSavedCloudflareConnection,
@@ -2266,7 +2266,7 @@ server.registerTool(
       title: definition.title,
       description: definition.description,
       inputSchema: definition.inputSchema,
-      ...(definition.report ? { _meta: receiptMeta } : {}),
+      _meta: receiptMeta,
       outputSchema: toolOutputSchema,
       annotations: {
         readOnlyHint: true,
@@ -2283,7 +2283,8 @@ server.registerTool(
           result.meta,
           `${definition.title} completed using read-only Vodia data.`
         );
-        return definition.report ? withReport(done, definition.report(args || {}, done.structuredContent.data)) : done;
+        const reportOf = definition.report || ((a, data) => genericReport(definition.title, a.domain || a.account || null, data));
+        return withReport(done, reportOf(args || {}, done.structuredContent.data));
       } catch (error) {
         return failure(error);
       }
@@ -6588,6 +6589,7 @@ server.registerTool(
     title: "Check call quality",
     description: `Rate the most recent calls of a tenant from the PBX's own RTCP-XR reports: MOS, packet loss, jitter and round-trip delay for each extension and trunk leg, and which extensions or trunks the bad calls share. A leg sounds bad below MOS ${QUALITY_LIMITS.mos}, or at ${QUALITY_LIMITS.lossPct}% packet loss, ${QUALITY_LIMITS.jitterMs} ms jitter or ${QUALITY_LIMITS.rttMs} ms delay. Read-only. Use it when people complain about choppy, robotic or one-way audio, or after get_pbx_trouble reports poor call quality.`,
     inputSchema: { domain: z.string().min(1), calls: z.number().int().min(1).max(50).default(20).describe("How many of the newest calls to rate"), extension: z.string().min(1).optional().describe("Only calls with this extension") },
+    _meta: receiptMeta,
     outputSchema: toolOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -6606,7 +6608,9 @@ server.registerTool(
       const line = !summary.checked ? "None of these calls carried a quality report (the phones or trunks may not send RTCP-XR)."
         : summary.bad ? `${summary.bad} of ${summary.checked} calls sounded bad. Most affected: ${summary.targets.slice(0, 3).map((t) => `${t.target} (${t.calls} call${t.calls === 1 ? "" : "s"}${t.worstMos ? `, worst MOS ${t.worstMos}` : ""})`).join(", ")}.`
         : `All ${summary.checked} calls sounded fine (average MOS ${summary.averageMos ?? "n/a"}).`;
-      return scopedSuccess({ domain, limits: QUALITY_LIMITS, summary, calls: rated }, {}, line);
+      const done = scopedSuccess({ domain, limits: QUALITY_LIMITS, summary, calls: rated }, {}, line);
+      const qrows = (summary.targets || []).slice(0, 20).map((t) => ({ label: String(t.target), status: "bad", note: `${t.calls} bad call${t.calls === 1 ? "" : "s"}${t.worstMos ? ` \u00b7 worst MOS ${t.worstMos}` : ""}` }));
+      return withReport(done, { title: "Call quality", tenant: domain, rows: summary.checked ? (qrows.length ? qrows : [{ label: `${summary.checked} calls checked`, status: "ok", note: `Average MOS ${summary.averageMos ?? "n/a"}` }]) : [{ label: "No quality reports", status: "unchecked", note: "The phones or trunks may not send RTCP-XR." }], headline: line });
     } catch (error) { return failure(error); }
   }
 );
