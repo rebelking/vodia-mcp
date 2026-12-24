@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
-import { containsRedacted, isSensitiveKey } from "./redact.js";
+import { containsRedacted, isSensitiveKey, redactSensitive as redactText } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, NotApproved, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
 import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
@@ -328,7 +328,12 @@ export function privacySafeAuditValue(field, value, depth = 0) {
   const isSwitch = typeof value === "boolean" || (typeof value === "string" && /^(?:true|false)$/i.test(value.trim()));
   if (isPrivateAuditField(field) && !(value === "" || value == null || isSwitch)) return "[REDACTED]";
   if (value == null || typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return looksPrivate(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
+  if (typeof value === "string") {
+    // Hide secrets inside the text first (a key in a script, a login in a link), and only then cut it short:
+    // cutting first would leave most of a key showing.
+    const safe = String(redactText(value));
+    return looksPrivate(safe.trim()) ? "[REDACTED]" : safe.slice(0, 256);
+  }
   if (depth >= 4) return "[REDACTED-COMPLEX]";
   if (Array.isArray(value)) return value.slice(0, 25).map((item) => privacySafeAuditValue(field, item, depth + 1));
   if (typeof value === "object") {

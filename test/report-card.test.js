@@ -66,3 +66,16 @@ test("generic report: long lists stop at 50 rows and say how many are left", () 
   assert.equal(r.rows.length, 51);
   assert.equal(r.rows.at(-1).label, "10 more");
 });
+
+import { privacySafeAuditValue } from "../admin.js";
+
+test("a key inside a script never shows in a receipt value, before or after being cut short", () => {
+  const key = "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
+  const script = `// Hotel assistant\n'use strict'\n\nvar secret = "${key}"\n\nvar agent = { "name": "x" }\n`;
+  const shown = privacySafeAuditValue("content", script);
+  assert.ok(!String(shown).includes("sk-proj-AbCd"), "no part of the key");
+  assert.ok(!String(shown).includes("0123456789"), "no part of the key");
+  assert.match(String(shown), /REDACTED/);
+  assert.match(String(shown), /Hotel assistant/, "the rest of the script is still readable");
+  assert.equal(privacySafeAuditValue("content", `var secret = "__VODIA_MCP_AI_KEY__"`).includes("__VODIA"), false);
+});
