@@ -6,6 +6,7 @@
 - **AI permissions** replaces Changes and approvals. Choose Look only, Ask me first, or Work freely for a set time. Under Advanced, each kind of change is Blocked, Ask me first or Don't ask. Allowing more needs your passkey or password; allowing less is instant. What you had set stays as it was.
 - When the PBX can't be reached, the menu stays and Home says so. Before, the page went back to first-time setup.
 - While AI works freely, a red bar with Stop now is on every page.
+- The menu has a **Documentation** link to the guide on doc.vodia.com. On a phone it is under More.
 - Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
 
 ## December 24, 2026 — An empty PBX log says why (test branch setup-updates)

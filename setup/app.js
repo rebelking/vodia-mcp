@@ -472,6 +472,8 @@ window.addEventListener("popstate", addressChanged); window.addEventListener("ha
 
 const pageTitle = (text, lead) => h("div", { className: "page-head" }, h("h1", { tabIndex: -1 }, text), lead && h("p", { className: "lead" }, lead));
 const countBadge = () => h("span", { className: "count", hidden: true });
+// The guide on Vodia's own site. It opens in a new tab, so nothing on this page is lost.
+const docsLink = () => h("a", { href: "https://doc.vodia.com/docs/vodia-mcp-overview", target: "_blank", rel: "noopener noreferrer", className: "side-link" }, icon("docs"), h("span", {}, "Documentation \u2197", h("span", { className: "sr" }, " (opens in a new tab)")));
 // Your email at the top right opens the pages that are about you.
 function accountMenu(who) {
   // Inside the Vodia MCP phone app there is also a way back to its server picker.
@@ -496,7 +498,7 @@ function frame(id, who, ...content) {
   document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: who.build ? "Installed " + who.build.split(" ")[1] : "" }, "v" + (who.version || "") + ((who.build || "").split(" ")[0] ? " \u00b7 " + who.build.split(" ")[0] : "")));
   const here = (yes) => (yes ? { "aria-current": "page" } : {});
   const side = h("nav", { className: "side", "aria-label": "Main" }, ...MENU.map(([name, items]) => h("div", { className: "side-group" }, name && h("div", { className: "side-name" }, name),
-    ...items.map((item) => to(item, { className: "side-link", ...here(item === id) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())))));
+    ...items.map((item) => to(item, { className: "side-link", ...here(item === id) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())))), h("div", { className: "side-group" }, docsLink()));
   const tab = id === "home" || id === "approvals" ? id : id === "activity" || MENU[1][1].includes(id) ? "activity" : ACCOUNT.includes(id) ? "" : "more";
   const bar = h("nav", { className: "tabbar", "aria-label": "Main" }, ...["home", "approvals", "activity", "more"].map((item) => to(item, { className: "tab", ...here(item === tab) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())));
   show(false, h("div", { id: "free-slot" }), h("div", { className: "layout" }, side, h("div", { className: "pane" }, ...content)), bar);
@@ -528,7 +530,7 @@ function onePage(id, card) {
 }
 // On a phone, Activity and More are lists of pages.
 const listPage = (id, groups) => [pageTitle(PAGES[id]), ...groups.map(([name, items]) => h("div", { className: "list-group" }, groups.length > 1 && h("h2", {}, name),
-  h("div", { className: "card list-card" }, items.map((item) => to(item, { className: "side-link" }, icon(item), h("span", {}, PAGES[item]))))))];
+  h("div", { className: "card list-card" }, items.map((item) => to(item, { className: "side-link" }, icon(item), h("span", {}, PAGES[item])))))), id === "more" && h("div", { className: "list-group" }, h("div", { className: "card list-card" }, docsLink()))];
 // A login is only saved after it worked. So when the PBX is just out of reach, the menu stays, and Home and Connections say what is wrong.
 const pbxSet = (pbx) => pbx.ok || ["unreachable", "other"].includes(pbx.reason);
 function setupPage(state, link) {
@@ -888,6 +890,7 @@ const ICONS = {
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14.5c2.2.3 3.6 2 4 4.5"/>',
   connections: '<path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/>',
   updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  docs: '<path d="M12 6c-2-1.500-4.500-2-8-2v14c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2V4c-3.500 0-6 .5-8 2z"/><path d="M12 6v14"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
   signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
