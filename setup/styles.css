@@ -170,3 +170,12 @@ button.help:not(.main):not(.link):is(:hover, [aria-expanded=true]) { background:
 .log td { padding-top: 8px; padding-bottom: 8px; } .check { display: flex; gap: 8px; align-items: center; min-height: 44px; } .check input { width: 20px; height: 20px; min-height: 0; flex: none; }
 @media (max-width: 600px) { .timeline li { grid-template-columns: 1fr; gap: 2px; padding-left: 24px; } .timeline li::before { left: 0; } .timeline li:not(:last-child)::after { left: 4px; } .call-tools > div, .call-tools .grow { flex: 1 1 100%; } .tabs button:not(.main):not(.link) { flex: 1; padding: 8px 6px; } }
 .tabs button:focus-visible { outline-offset: -3px; }
+/* Find a problem */
+.trend-tools { align-items: center; margin-bottom: 20px; } .trend-tools > div { min-width: 180px; } .trend-tools .choice { margin: 0; }
+.find-tools { align-items: end; } .find-tools > div { flex: 1 1 180px; } .find-tools > div:last-child { flex: 0 0 auto; }
+.path { display: flex; list-style: none; margin: 4px 0; padding: 0; } .path li { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--muted); font-size: 14px; }
+.path li:not(:first-child)::before { content: ""; position: absolute; top: 9px; right: calc(50% + 14px); width: calc(100% - 28px); height: 2px; background: var(--edge); }
+.path-dot { width: 20px; height: 20px; border: 2px solid var(--edge); border-radius: 50%; background: var(--card); } .path .is-here { color: var(--ink); font-weight: 700; } .is-here .path-dot { background: #d71920; border-color: #d71920; }
+.path-note { display: block; font-size: 13px; font-weight: 500; } .prove, .because { margin: 0; padding-left: 22px; } .prove li, .because li { padding: 4px 0; } .numbers td { font-variant-numeric: tabular-nums; } .numbers td { vertical-align: middle; } .numbers .link { text-align: left; padding-left: 0; }
+@media (max-width: 600px) { .path { flex-direction: column; } .path li { flex-direction: row; gap: 12px; padding: 6px 0; text-align: left; } .path li:not(:first-child)::before { top: -10px; left: 9px; right: auto; width: 2px; height: 20px; } .path-note { display: inline; margin-left: 8px; } .find-tools > div, .find-tools > div:last-child, .trend-tools > div { flex: 1 1 100%; } .find-tools button { width: 100%; } }
+.numbers .is-bad { color: var(--bad-ink); }

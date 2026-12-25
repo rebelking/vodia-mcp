@@ -17,7 +17,7 @@ export function createChangeReader(file) {
     let event; try { event = JSON.parse(line); } catch { return; }
     const at = Date.parse(event?.timestamp), d = event?.details || {};
     if (!CHANGE_EVENTS.test(event?.tool) || !Number.isFinite(at)) return;
-    found.push({ at, id: String(d.change_id || ""), page: PAGE_LINES.has(event.tool), again: /_applied$/.test(event.tool), failed: d.failed === true || /failed/.test(event.tool) });
+    found.push({ at, id: String(d.change_id || ""), page: PAGE_LINES.has(event.tool), again: /_applied$/.test(event.tool), domain: String(d.where || d.domain || d.tenant || "").toLowerCase(), failed: d.failed === true || /failed/.test(event.tool) });
   };
   async function catchUp() {
     const info = await stat(file).catch((error) => { if (error.code === "ENOENT") return null; throw error; });
@@ -55,6 +55,8 @@ export function createQualityLog(db) {
   const save = db.prepare(`INSERT INTO call_quality (hour, domain, calls, mos_sum, bad) VALUES (?, ?, 1, ?, ?)
     ON CONFLICT (hour, domain) DO UPDATE SET calls = calls + 1, mos_sum = mos_sum + excluded.mos_sum, bad = bad + excluded.bad`);
   const read = db.prepare("SELECT hour, SUM(calls) AS calls, SUM(mos_sum) AS sum, SUM(bad) AS bad FROM call_quality WHERE hour >= ? GROUP BY hour ORDER BY hour");
+  const readOne = db.prepare("SELECT hour, calls, mos_sum AS sum, bad FROM call_quality WHERE hour >= ? AND domain = ? ORDER BY hour"), each = db.prepare("SELECT domain, SUM(calls) AS calls, SUM(mos_sum) AS sum, SUM(bad) AS bad FROM call_quality WHERE hour >= ? GROUP BY domain");
+  const firstOne = db.prepare("SELECT MIN(hour) AS hour FROM call_quality WHERE domain = ?");
   const drop = db.prepare("DELETE FROM call_quality WHERE hour < ?"), first = db.prepare("SELECT MIN(hour) AS hour FROM call_quality");
   return {
     // A call counts with its worst side, the same as in the call quality tool. A call without a MOS is left out.
@@ -67,8 +69,10 @@ export function createQualityLog(db) {
       }
       drop.run(Math.floor(now / HOUR) - KEEP_HOURS);
     },
-    since: (ms) => read.all(Math.floor(ms / HOUR)).map((row) => ({ at: row.hour * HOUR, calls: row.calls, sum: row.sum, bad: row.bad })),
-    start: () => { const { hour } = first.get(); return hour === null ? null : hour * HOUR; },
+    since: (ms, domain) => (domain ? readOne.all(Math.floor(ms / HOUR), domain) : read.all(Math.floor(ms / HOUR))).map((row) => ({ at: row.hour * HOUR, calls: row.calls, sum: row.sum, bad: row.bad })),
+    // Every tenant with checked calls, the one with the largest share of bad calls first.
+    tenants: (ms) => each.all(Math.floor(ms / HOUR)).map((row) => ({ domain: row.domain, calls: row.calls, bad: row.bad, mos: round(row.sum / row.calls) })).sort((a, b) => b.bad / b.calls - a.bad / a.calls || a.mos - b.mos),
+    start: (domain) => { const { hour } = domain ? firstOne.get(domain) : first.get(); return hour === null ? null : hour * HOUR; },
   };
 }
 
@@ -93,19 +97,20 @@ const STARTS = {
 };
 const COUNT = { day: 30, week: 12, month: 12 };
 
-export function trends({ by = "day", zone, changes, quality, now = Date.now() }) {
+export function trends({ by = "day", zone, changes, quality, domain = "", now = Date.now() }) {
+  if (domain) changes = changes.filter((item) => item.domain === domain);
   if (!COUNT[by]) by = "day";
   const dayOf = dayNamer(zone), today = dayOf(now), starts = [STARTS[by](today)];
   while (starts.length < COUNT[by]) starts.unshift(STARTS[by](shift(starts[0], -1)));
   const rows = new Map(starts.map((start) => [start, { start, changes: 0, failed: 0, quality: [] }])), rowOf = (ms) => rows.get(STARTS[by](dayOf(ms)));
   const done = changes.filter((item) => !item.failed), oldest = Date.parse(`${starts[0]}T00:00:00Z`) - 24 * HOUR;
   for (const item of changes) { const row = item.at >= oldest && rowOf(item.at); if (row) row[item.failed ? "failed" : "changes"]++; }
-  const heard = quality.since(oldest).filter((item) => { const row = rowOf(item.at); row?.quality.push(item); return row; });
+  const heard = quality.since(oldest, domain).filter((item) => { const row = rowOf(item.at); row?.quality.push(item); return row; });
   const recent = done.filter((item) => item.at >= now - 33 * 24 * HOUR).map((item) => dayOf(item.at)), since = (start) => recent.filter((day) => day >= start).length;
   return {
-    by, totals: { today: since(today), week: since(STARTS.week(today)), month: since(STARTS.month(today)) },
+    by, domain, tenants: quality.tenants(oldest), totals: { today: since(today), week: since(STARTS.week(today)), month: since(STARTS.month(today)) },
     firstChange: changes.length ? new Date(changes.reduce((least, item) => Math.min(least, item.at), Infinity)).toISOString() : null,
-    quality: { ...total(heard), since: quality.start() && new Date(quality.start()).toISOString() },
+    quality: { ...total(heard), since: quality.start(domain) && new Date(quality.start(domain)).toISOString() },
     rows: [...rows.values()].map(({ quality: list, ...row }) => ({ ...row, ...total(list) })),
   };
 }

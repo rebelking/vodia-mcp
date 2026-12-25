@@ -157,12 +157,14 @@ const HELP = {
   home: ["How your phone system is doing right now, and anything that needs you.", "overview"],
   approvals: ["When an AI app wants to change something, it asks here first. Nothing happens until you say yes.", "approvals#how-a-change-flows"],
   history: ["A list of what was changed, who asked for it and when. Use it to find out why something is different today."],
+  find: ["For complaints such as choppy sound or dropped calls. It compares the phone with other phones, shows which part of the path is the likely cause, and how to prove it."],
+  "Compared with other phones": ["If only this phone is bad, look at the phone. If every phone at the same location is bad, look at that network. If only the carrier lines are bad, look at the carrier."],
   trends: ["Two graphs over time. One counts the changes made on your phone system. The other shows how calls sounded, from 1 (bad) to 5 (perfect)."],
   "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
   "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
   watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
   calls: ["Every call on your phone system. Open one to see what happened, how it sounded, and the technical log for support."],
-  "What happened": ["The call from start to end: who rang, for how long, who picked up and who hung up."],
+  "Steps of the call": ["The call from start to end: who rang, for how long, who picked up and who hung up."],
   "SIP trace": ["The messages the phones and the PBX sent each other to set up and end the call. Support uses them to find out why a call failed."],
   "Event log": ["What the PBX wrote down while it handled this call, line by line."],
   Capture: ["A capture is a copy of everything the phone and the PBX sent each other during a call. Support uses it to find out why a call failed or sounded bad."],
@@ -492,10 +494,10 @@ function newBuild(state) {
 }
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
-const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
+const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
@@ -633,6 +635,7 @@ function setupPage(state, link) {
     home: () => homePage(state),
     history: () => onePage(id, historyCard()),
     trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
+    find: () => [pageTitle(PAGES[id], "See where bad sound or dropped calls come from, and how to prove it.", id), findCards()],
     watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
     permissions: () => permissionsPage(state, refresh),
     people: () => peoplePage(state, refresh, showLink, link),
@@ -963,6 +966,7 @@ const ICONS = {
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14.5c2.2.3 3.6 2 4 4.5"/>',
   connections: '<path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/>',
   updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/><path d="M8 11h1.5l1.5-2.5 1.5 4 1-1.5h1"/>',
   trends: '<path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-6"/>',
   docs: '<path d="M12 6c-2-1.500-4.500-2-8-2v14c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2V4c-3.500 0-6 .5-8 2z"/><path d="M12 6v14"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
@@ -1199,7 +1203,7 @@ function graph({ rows, value, line, low = 0, high, ticks, limit, name, tip, axis
   new ResizeObserver(draw).observe(box);
   return box;
 }
-let trendBy = "day";
+let trendBy = "day", trendOf = "";
 function trendsCards() {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, spot = h("div", {}, h("p", { className: "muted" }, "Loading\u2026")), NAMES = { day: "Days", week: "Weeks", month: "Months" };
   const buttons = Object.entries(NAMES).map(([id, name]) => h("button", { type: "button", "aria-pressed": String(id === trendBy), onclick: () => { trendBy = id; buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(Object.keys(NAMES)[i] === id))); load(); } }, name));
@@ -1208,12 +1212,14 @@ function trendsCards() {
   const long = (row) => (trendBy === "month" ? dateOf(row).toLocaleDateString([], { month: "long", year: "numeric" }) : (trendBy === "week" ? "Week of " : "") + dateOf(row).toLocaleDateString([], { weekday: trendBy === "day" ? "short" : undefined, month: "short", day: "numeric", year: "numeric" }));
   const many = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`, word = (mos) => (mos >= 4 ? "Good" : mos >= 3.6 ? "Fair" : "Poor");
   const table = (heads, rows) => h("details", {}, h("summary", {}, "Show as a table"), h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell))))))));
+  const pick = h("select", { "aria-label": "Tenant", onchange: () => { trendOf = pick.value; load(); } }, h("option", { value: "" }, "All tenants"));
   let asked = 0;
   async function load() {
     const mine = ++asked; spot.classList.add("is-loading");
     try {
-      const data = await api(`/trends?by=${trendBy}&zone=${encodeURIComponent(zone)}`);
+      const data = await api(`/trends?by=${trendBy}&zone=${encodeURIComponent(zone)}&domain=${encodeURIComponent(trendOf)}`);
       if (mine !== asked) return;
+      pick.replaceChildren(h("option", { value: "" }, "All tenants"), ...data.domains.map((name) => h("option", { value: name }, name))); pick.value = trendOf;
       const newest = data.rows.at(-1), now = (row) => row === newest && "So far", back = [...data.rows].reverse(), period = { day: "the last 30 days", week: "the last 12 weeks", month: "the last 12 months" }[trendBy];
       const most = Math.max(4, ...data.rows.map((row) => row.changes)), power = 10 ** Math.floor(Math.log10(most / 4)), step = Math.max(1, [1, 2, 5, 10].map((n) => n * power).find((n) => n * 4 >= most)), high = Math.ceil(most / step) * step;
       const sum = data.rows.reduce((all, row) => all + row.changes, 0), scores = data.rows.map((row) => row.mos).filter((mos) => mos !== null), low = Math.max(1, Math.min(3, Math.floor(Math.min(5, ...scores)))), quality = data.quality;
@@ -1233,13 +1239,81 @@ function trendsCards() {
       else sound.append(h("p", { className: "muted" }, quality.since ? `No calls were checked in ${period}.` : "No scores yet. The graph fills up as new calls are made. Older calls are not added."));
       if (!data.watching) sound.append(note("note", "The PBX watch is off, so new calls are not checked. It is set with VODIA_WATCH in /etc/vodia-mcp.env."));
       else sound.append(h("p", { className: "muted small" }, `${quality.since ? `Kept since ${new Date(quality.since).toLocaleDateString([], { dateStyle: "medium" })}. ` : ""}A call counts with its worst side. The PBX must report call quality, and very busy tenants are sampled.`));
-      sound.append(h("div", {}, to("calls", { className: "button" }, "Look up a call")));
-      spot.replaceChildren(changes, sound);
+      sound.append(h("div", { className: "row" }, to("find", { className: "button", href: findUrl(trendOf) }, "Find a problem"), to("calls", { className: "button", href: trendOf ? callUrl(trendOf) : undefined }, "Look up a call")));
+      if (trendOf && data.enabled) changes.append(h("p", { className: "muted small" }, "Changes to the whole PBX are only counted under All tenants."));
+      const tenants = !trendOf && data.tenants.length > 1 && h("section", { className: "card stack" }, titled("h2", "Tenants, worst sound first", "How calls sounded"), h("p", { className: "muted" }, `In ${period}. Open one to find the phone or line behind it.`),
+        h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Tenant", "Sounded bad", "MOS"].map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, data.tenants.slice(0, 10).map((row) => h("tr", {}, h("td", {}, to("find", { href: findUrl(row.domain) }, row.domain)), h("td", {}, `${row.bad.toLocaleString()} of ${row.calls.toLocaleString()} calls`), h("td", {}, row.mos.toFixed(1))))))),
+        data.tenants.length > 10 && h("p", { className: "muted small" }, "Showing the first 10. Choose any tenant at the top."));
+      spot.replaceChildren(...[sound, tenants, changes].filter(Boolean));
     } catch (error) { if (mine !== asked) return; if (error.status === 401) return start(); spot.replaceChildren(note("bad", error.message)); }
     finally { if (mine === asked) spot.classList.remove("is-loading"); }
   }
   load();
-  return h("div", {}, h("div", { className: "choice", role: "group", "aria-label": "Show per" }, buttons), spot);
+  return h("div", {}, h("div", { className: "row trend-tools" }, h("div", {}, pick), h("div", { className: "choice", role: "group", "aria-label": "Show per" }, buttons)), spot);
+}
+// --- Find a problem: which phone, which part of the path, the proof and the next step ---
+const findUrl = (domain, phone, symptom) => "/setup/find" + (domain ? "?" + new URLSearchParams({ domain, ...(phone ? { phone } : {}), ...(symptom ? { symptom } : {}) }) : "");
+const WRONG = [["bad_quality", "Bad sound"], ["one_way_audio", "No sound"], ["dropped_calls", "Calls cut off"], ["registration_drops", "Goes offline"], ["other", "Not sure"]];
+const PLACES = [["phone", "Phone"], ["customer network", "Customer network"], ["internet", "Internet"], ["pbx", "Vodia PBX"], ["carrier", "Carrier"]];
+function findCards() {
+  const ask = new URLSearchParams(location.search), wantedTenant = ask.get("domain") || "", wantedPhone = ask.get("phone") || "", wantedWrong = WRONG.some(([id]) => id === ask.get("symptom")) ? ask.get("symptom") : "bad_quality";
+  let last = ""; try { last = localStorage.getItem("vodia-tenant") || ""; } catch {}
+  const spot = h("div", { className: "stack" }), tenantId = "s" + ++ids, wrongId = "s" + ++ids;
+  const pick = h("select", { id: tenantId }), wrong = h("select", { id: wrongId }, WRONG.map(([value, name]) => h("option", { value, selected: value === wantedWrong }, name)));
+  const phone = field("Phone (extension)", { value: wantedPhone, placeholder: "Blank: every phone", autocomplete: "off", inputMode: "tel" }), check = h("button", { type: "submit", className: "main" }, "Check");
+  const names = (list) => { pick.replaceChildren(...list.map((name) => h("option", { value: name }, name))); pick.value = [wantedTenant, last].find((name) => list.includes(name)) || list[0] || ""; };
+  const go = (number, symptom = wrong.value) => { try { localStorage.setItem("vodia-tenant", pick.value); } catch {} history.pushState(null, "", findUrl(pick.value, number, symptom)); return openPage(); };
+  const box = h("form", { className: "card stack", onsubmit: (event) => { event.preventDefault(); if (pick.value) go(phone.input.value.trim()); } },
+    h("div", { className: "row find-tools" }, h("div", {}, h("label", { htmlFor: tenantId }, "Tenant"), pick), phone.box, h("div", {}, h("label", { htmlFor: wrongId }, "What is wrong"), wrong), h("div", {}, check)));
+  const value = (n, unit) => (n === null || n === undefined ? "\u2013" : `${n}${unit}`), when = (s) => whenText(s * 1000);
+  const table = (first, rows) => h("div", { className: "scroll" }, h("table", { className: "numbers" }, h("thead", {}, h("tr", {}, [first, "Sounded bad", "MOS", "Lost", "Jitter", "Delay"].map((name) => h("th", { scope: "col" }, name)))),
+    h("tbody", {}, rows.map(([name, row]) => h("tr", {}, h("td", {}, name), h("td", {}, row.state === "bad" ? h("b", { className: "is-bad" }, `${row.bad} of ${row.calls}`) : `${row.bad} of ${row.calls}`), h("td", {}, value(row.mos, "")), h("td", {}, value(row.lossPct, "%")), h("td", {}, value(row.jitterMs, " ms")), h("td", {}, value(row.rttMs, " ms")))))));
+  const small = h("p", { className: "muted small" }, "Lost, Jitter and Delay are the middle value of all the checked calls. Under 1% lost, 30 ms jitter and 150 ms delay is good.");
+  const SURE = { high: "Quite sure", medium: "Likely", low: "A first guess" };
+  // The PBX can't tell the building's network from its internet line, so both are marked when the sound points there.
+  const path = (place, both) => h("ol", { className: "path", "aria-label": "The way the sound goes" }, PLACES.map(([id, name]) => h("li", { className: id === place || (both && id === "internet") ? "is-here" : "" }, h("span", { className: "path-dot", "aria-hidden": "true" }), h("span", {}, name, id === place ? h("span", { className: "path-note" }, "Look here") : both && id === "internet" && h("span", { className: "path-note" }, "or here")))));
+  const proveCard = (steps) => steps?.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "How to prove it"), h("ol", { className: "prove" }, steps.map((step) => h("li", {}, step))));
+  const badCalls = (sound, domain) => sound?.calls.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Calls that sounded bad"), h("ul", { className: "people calls" }, sound.calls.map((one) => h("li", {}, to("calls", { className: "call-link", href: callUrl(domain, one.call) }, h("span", { className: "who" }, `Call ${one.call}`, h("span", { className: "when" }, when(one.at))), h("span", {}, one.why))))));
+  const question = (text) => copyButton("Copy a question for your AI app", () => text);
+  function drawTenant(data) {
+    const link = (row) => h("button", { type: "button", className: "link", onclick: () => go(row.name, "bad_quality") }, row.person ? `${row.person} (${row.name})` : row.name);
+    const worst = data.worst;
+    return [h("section", { className: "card stack" }, h("div", {}, h("h2", {}, data.headline), h("p", { className: "muted" }, [data.sure !== "none" && `${SURE[data.sure]}.`, `${data.checked} of the latest calls checked, ${data.badCalls} sounded bad.`, data.failed > 0 && `${data.failed} could not be read.`].filter(Boolean).join(" "))), data.where !== "unknown" && path(data.where, data.where === "customer network"),
+        h("div", { className: "row" }, worst && h("button", { type: "button", className: "main", onclick: () => go(worst.phone, "bad_quality") }, `Look closer at ${worst.phone}`), question(`Use the Vodia MCP to find out where bad sound comes from on tenant ${data.domain}. Say which phone or line stands out, how sure you are, and walk me through proving it one step at a time.`))),
+      data.phones.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Phones, worst first"), table("Phone", data.phones.slice(0, 25).map((row) => [link(row), row])), data.phones.length > 25 && h("p", { className: "muted small" }, `Showing 25 of ${data.phones.length}.`), small),
+      data.trunks.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Carrier lines"), table("Line", data.trunks.slice(0, 10).map((row) => [row.name, row])))];
+  }
+  function drawPhone(data) {
+    const { sound } = data, proven = sound && sound.where === data.verdict && sound.where !== "unknown", others = data.findings.filter((one) => one.source !== "Compared with the other phones");
+    const GROUPS = [["phone", `Phone ${data.extension}`], ["site", "Other phones, same location"], ["elsewhere", "Phones at other locations"], ["carrier", "Carrier lines"]];
+    const text = proven || (sound && data.verdict === "unknown" && !others.some((one) => one.weight > 1)) ? sound.headline : data.headline;
+    return [h("nav", { "aria-label": "Breadcrumb", className: "crumbs" }, to("find", { href: findUrl(data.domain) }, "\u2039 Every phone")),
+      h("section", { className: "card stack" }, h("div", {}, h("h2", {}, text), h("p", { className: "muted" }, [data.confidence !== "none" && `${SURE[data.confidence]}.`, sound?.person && `${sound.person}, extension ${data.extension}.`, sound?.device && `${sound.device}.`].filter(Boolean).join(" "))), data.verdict !== "unknown" && path(data.verdict, proven && data.verdict === "customer network"),
+        proven && h("ul", { className: "because" }, sound.because.map((line) => h("li", {}, line))),
+        h("div", { className: "row" }, question(`Use the Vodia MCP to diagnose extension ${data.extension} on tenant ${data.domain} (${WRONG.find(([id]) => id === data.symptom)[1].toLowerCase()}). Tell me where the problem most likely is and how sure you are, and walk me through proving it one step at a time. If more proof is needed, ask me whether to capture the next bad call.`),
+          data.customerNote && h("button", { type: "button", onclick: () => saveFile(new Blob([data.customerNote], { type: "text/plain" }), `sound-${data.extension}.txt`) }, "Download proof for the customer"))),
+      sound?.groups.phone.calls > 0 && h("section", { className: "card stack" }, titled("h2", "Compared with other phones", "Compared with other phones"), table("Calls of", GROUPS.filter(([id]) => sound.groups[id].calls).map(([id, name]) => [name, sound.groups[id]])), small),
+      proven && proveCard(sound.steps), badCalls(sound, data.domain),
+      others.length > 0 && h("section", { className: "card stack" }, h("h2", {}, proven ? "Also seen" : "What the PBX shows"), others.map((one) => h("details", { open: !proven && one.weight >= 3 }, h("summary", {}, one.headline), h("p", {}, one.fix), h("p", { className: "muted small" }, `${one.source}: ${one.proof}`)))),
+      !proven && data.needMore.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "To be sure"), data.needMore.map((line) => h("p", {}, line))),
+      h("p", { className: "muted small" }, `Looked at the latest calls${data.sources.includes("registrations") ? ", the registration" : ""}${data.sources.includes("capture") ? " and one capture" : ""}. The measurements are the PBX\u2019s own. They show where the sound gets damaged, not yet the exact cause.`)];
+  }
+  async function load() {
+    const mine = visit;
+    if (wantedTenant) { check.disabled = true; spot.replaceChildren(h("p", { className: "muted", role: "status" }, "Comparing the latest calls\u2026 This can take a moment.")); names([wantedTenant]); }
+    try {
+      const data = await api("/find" + (wantedTenant ? "?" + new URLSearchParams({ domain: wantedTenant, phone: wantedPhone, symptom: wantedWrong }) : ""));
+      if (mine !== visit) return;
+      names(data.domains);
+      spot.replaceChildren(...(!wantedTenant ? [] : data.phones ? drawTenant(data) : drawPhone(data)).filter(Boolean));
+    } catch (error) {
+      if (mine !== visit) return; if (error.status === 401) return start();
+      spot.replaceChildren(note("bad", error.message));
+      api("/find").then((data) => mine === visit && names(data.domains)).catch(() => {});
+    } finally { check.disabled = false; }
+  }
+  load();
+  return h("div", {}, box, spot);
 }
 function outagesCard() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
@@ -1461,10 +1535,10 @@ function oneCall({ call, domain, id, pcap }) {
   const facts = (rows) => h("dl", { className: "facts" }, rows.filter(([, value]) => value !== null && value !== undefined && value !== "").map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
   const phones = call.legs.map((leg) => { const q = leg.quality; return h("section", { className: "card stack" }, h("div", { className: "row leg-head" }, h("h2", {}, legName(leg)), h("span", { className: "muted" }, q?.mos ? `MOS ${q.mos.toFixed(1)}, ${q.bad ? "poor" : word(q.mos)}` : "No quality report")),
     q?.bad && note("bad", `This side sounded bad: ${q.why.join(", ")}.`),
-    facts([["Phone or carrier", leg.device], ["Talked", leg.talked ? lasted(leg.talked) : "Not answered"], ["Sound format", leg.codec], ["Lost sound", q && q.lossPct !== null ? `${q.lossPct}%` : ""], ["Uneven sound (jitter)", q && q.jitterMs !== null ? `${q.jitterMs} ms` : ""], ["Delay, there and back", q && q.rttMs !== null ? `${q.rttMs} ms` : ""], ["Packets received", leg.packets?.toLocaleString()], ["Signaling address", leg.address], ["Sound address", leg.media], ["Call-ID", leg.callId]])); });
+    facts([["Phone or carrier", leg.device], ["Talked", leg.talked ? lasted(leg.talked) : "Not answered"], ["Sound format", leg.codec], ["Lost sound", q && q.lossPct !== null ? `${q.lossPct}%` : ""], ["Uneven sound (jitter)", q && q.jitterMs !== null ? `${q.jitterMs} ms` : ""], ["Delay, there and back", q && q.rttMs !== null ? `${q.rttMs} ms` : ""], ["Packets received", leg.packets?.toLocaleString()], ["Signaling address", leg.address], ["Sound address", leg.media], ["Call-ID", leg.callId]]), leg.number && h("div", {}, to("find", { className: "button", href: findUrl(domain, leg.number) }, "Compare with other phones"))); });
   const recordings = call.recordings.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Recordings"), h("p", { className: "muted" }, "Listen to them on the PBX, which keeps track of who played them."),
     h("ul", { className: "people" }, call.recordings.map((one) => h("li", {}, h("span", { className: "who" }, one.of || "Recording", h("span", { className: "when" }, [one.at && clockOf(one.at), one.file].filter(Boolean).join(" \u00b7 ")))))));
-  const overview = [h("section", { className: "card stack" }, titled("h2", "What happened", "What happened"), steps), ...phones, recordings].filter(Boolean);
+  const overview = [h("section", { className: "card stack" }, titled("h2", "What happened", "Steps of the call"), steps), ...phones, recordings].filter(Boolean);
   // SIP trace: one line per message. Open a line for its full text.
   const messageText = (m) => `${offset(m.at - call.start)}  ${m.from} -> ${m.to}  ${legName(call.legs[m.leg])}\n${m.raw}\n`;
   const tool = (placeholder, options, all) => [h("select", { "aria-label": all }, h("option", { value: "" }, all), options.map(([value, name]) => h("option", { value }, name))), h("input", { type: "search", placeholder, "aria-label": placeholder })];

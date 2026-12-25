@@ -10,6 +10,10 @@
 - A **question mark** by page and card titles says in plain words what that part is for, with a link to the guide where one fits.
 - **Calls**, under Activity, takes the place of Call captures. It lists every call. Open one to see what happened step by step, each phone with its call quality, the SIP trace and the event log. Old `/pcap` links still work.
 - **Trends**, under Activity, has two graphs per day, week or month: how many changes were made, and how calls sounded (MOS, 1 to 5). Changes go back as far as this server's log. Call scores are kept from this version on. Home shows the MOS of the last 24 hours.
+- **Find a problem**, under Activity, shows where bad sound comes from. It compares a phone with the other phones at the same location, phones elsewhere and the carrier lines, names the likely place and how sure that is, and gives steps that prove it. Download proof for the customer saves it as a text file. Leave the phone empty to compare every phone of a tenant.
+- **Trends** has a tenant choice, and lists the tenants with the worst sound first.
+- The AI app's diagnosis card uses the same check, works without an extension, shows the comparison and coaches step by step. Its drawing of the path from phone to carrier is fixed.
+- The PBX's own jitter was read about 8 times too high, so some alerts about poor calls were wrong. A SIP trace with a login in it is shown again, with only the login lines hidden.
 - The moving **color waves** have a color wheel at the top right. Pick any color; light and dark each get their own shades of it. It is kept in your browser.
 - Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
 

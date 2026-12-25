@@ -165,6 +165,12 @@ test("the diagnosis tool reads the PBX and the capture and names the customer's 
   assert.match(seen.text, /customer network/);
 });
 
+test("without an extension the diagnosis tool compares every phone, and says so when there is nothing to compare", async () => {
+  const seen = await call("diagnose_phone_problem", { domain: "one.example.com" });
+  assert.equal(seen.bad, false, seen.text);
+  assert.equal(seen.data.where, "unknown"); assert.match(seen.text, /None of the latest calls has a quality report/);
+});
+
 test("the diagnosis tool reads reboot_phones and the other phones before it blames anyone", async () => {
   const seen = await call("diagnose_phone_problem", { domain: "two.example.com", extension: "205", symptom: "registration_drops" });
   assert.equal(seen.bad, false, seen.text);

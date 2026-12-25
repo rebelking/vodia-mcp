@@ -132,7 +132,7 @@ export function readCapture(buffer) {
 }
 
 // Turns the evidence into a verdict. Each finding names a place, how strongly it points there, and its proof.
-export function diagnose({ symptom = "other", extension, registrations = [], history = null, calls = [], capture = [], pbxIps = [], rebootPhones = null, tz = "", others = null }) {
+export function diagnose({ symptom = "other", extension, registrations = [], history = null, calls = [], capture = [], pbxIps = [], rebootPhones = null, tz = "", others = null, sound = null }) {
   const findings = [];
   const add = (where, weight, headline, proof, source, fix) => findings.push({ where, weight, headline, proof, source, fix });
   const regs = registrations;
@@ -189,9 +189,12 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
   const badExt = [], badTrunk = [];
   for (const c of calls) for (const leg of c.legs) if (leg.bad) (leg.kind === "trunk" ? badTrunk : badExt).push({ call: c.id, ...leg });
   const rated = calls.filter((c) => c.legs.some((l) => !l.noReport));
-  if (badExt.length && !badTrunk.length) add("customer network", symptom === "bad_quality" ? 3 : 2, `${new Set(badExt.map((b) => b.call)).size} of ${rated.length} rated calls sounded bad on the phone's side only.`, badExt.slice(0, 4).map((b) => `call ${b.call}: ${b.why.join(", ")}`).join("; "), "Call quality (RTCP-XR)", "The trunk side of the same calls was clean, so the loss happens between the phone and the PBX: the customer's LAN, Wi-Fi, router or upload bandwidth. Check QoS and that nobody saturates the upload.");
-  if (badTrunk.length && !badExt.length) add("carrier", symptom === "bad_quality" ? 3 : 2, `${new Set(badTrunk.map((b) => b.call)).size} rated calls sounded bad on the trunk side only.`, badTrunk.slice(0, 4).map((b) => `call ${b.call} (trunk ${b.name}): ${b.why.join(", ")}`).join("; "), "Call quality (RTCP-XR)", "The phone side was clean, so the problem is between the PBX and the carrier. Send the carrier the call times.");
-  if (badTrunk.length && badExt.length) add("pbx", 2, "Both the phone side and the trunk side of calls sounded bad.", `${badExt.length} phone legs and ${badTrunk.length} trunk legs crossed the limits.`, "Call quality (RTCP-XR)", "When both sides are bad at once, look at the PBX host: its CPU, its network link and its upload bandwidth.");
+  // The comparison with other phones says more than this phone's calls alone, so it takes the place of the next three lines.
+  const compared = Boolean(sound) && sound.where !== "unknown", wantsSound = ["bad_quality", "one_way_audio", "other"].includes(symptom);
+  if (compared) add(sound.where, wantsSound ? { high: 5, medium: 3, low: 2 }[sound.sure] : 1, sound.headline, sound.because.join(" "), "Compared with the other phones", sound.steps[0]);
+  if (!compared && badExt.length && !badTrunk.length) add("customer network", symptom === "bad_quality" ? 3 : 2, `${new Set(badExt.map((b) => b.call)).size} of ${rated.length} rated calls sounded bad on the phone's side only.`, badExt.slice(0, 4).map((b) => `call ${b.call}: ${b.why.join(", ")}`).join("; "), "Call quality (RTCP-XR)", "The trunk side of the same calls was clean, so the loss happens between the phone and the PBX: the customer's LAN, Wi-Fi, router or upload bandwidth. Check QoS and that nobody saturates the upload.");
+  if (!compared && badTrunk.length && !badExt.length) add("carrier", symptom === "bad_quality" ? 3 : 2, `${new Set(badTrunk.map((b) => b.call)).size} rated calls sounded bad on the trunk side only.`, badTrunk.slice(0, 4).map((b) => `call ${b.call} (trunk ${b.name}): ${b.why.join(", ")}`).join("; "), "Call quality (RTCP-XR)", "The phone side was clean, so the problem is between the PBX and the carrier. Send the carrier the call times.");
+  if (!compared && badTrunk.length && badExt.length) add("pbx", 2, "Both the phone side and the trunk side of calls sounded bad.", `${badExt.length} phone legs and ${badTrunk.length} trunk legs crossed the limits.`, "Call quality (RTCP-XR)", "When both sides are bad at once, look at the PBX host: its CPU, its network link and its upload bandwidth.");
   if (rated.length && !badExt.length && !badTrunk.length && symptom === "bad_quality") add("phone", 1, `All ${rated.length} rated calls were within limits.`, "No packet loss, jitter or delay over the limits on either side.", "Call quality (RTCP-XR)", "The network looks clean on these calls. Check the handset or headset, the volume and echo settings, or ask for the time of a bad call.");
 
   // Packet capture

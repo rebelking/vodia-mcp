@@ -23,6 +23,8 @@ import { readCallRecord } from "./call-view-v1.js";
 import { resolveCallRecordId } from "./calls.js";
 import { setAiKeyStore, aiKeyStatus, saveAiKey, removeAiKey, tenantAiKeys } from "./ai-keys-v1.js";
 import { redactSensitive } from "./redact.js";
+import { SYMPTOMS } from "./diagnose-v1.js";
+import { checkPhone, checkTenant } from "./find-problem-v1.js";
 import { checkUpload, majorOf } from "./certs-v1.js";
 import { reachOf, noDns } from "./openai-setup-v1.js";
 import { approvalSnapshot, byPerson, NotApproved, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
@@ -635,7 +637,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   route("get", "/trends", "admin", async (req) => {
     const file = process.env.VODIA_AUDIT_LOG;
     if (file) readChanges ??= createChangeReader(file);
-    return { enabled: Boolean(file), watching: Boolean(troubleNow().watching), ...trends({ by: String(req.query?.by || "day"), zone: req.query?.zone, changes: file ? await readChanges() : [], quality: callQuality }) };
+    // The list of tenants comes from the PBX. When it does not answer, the graphs still work with the tenants already known here.
+    const domains = await tenant().then((found) => found.names).catch(() => callQuality.tenants(0).map((row) => row.domain).sort()), domain = String(req.query?.domain || "").trim().toLowerCase();
+    if (domain && !domains.includes(domain)) throw new Problem(404, "That tenant is not on this PBX.");
+    return { enabled: Boolean(file), watching: Boolean(troubleNow().watching), domains, ...trends({ domain, by: String(req.query?.by || "day"), zone: req.query?.zone, changes: file ? await readChanges() : [], quality: callQuality }) };
   });
   // The PBX at a glance for the Home page. Kept for 30 seconds, and read once however many people open the page.
   let glance = null;
@@ -676,6 +681,20 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (!record || typeof record !== "object" || !record.start || (record.domain && String(record.domain).toLowerCase() !== domain)) throw gone();
     log("call_opened", who, { domain, call_id: id });
     return { ...me(who.user, who.csrf), domains: names, domain, id, pcap: record.pcap === true || record.pcap === "true", call: readCallRecord(record) };
+  });
+  // Where does a problem come from? Without a phone every phone of the tenant is compared. The AI app's diagnosis card uses the same check.
+  route("get", "/find", "admin", async (req, _res, who) => {
+    if (!req.query.domain) return { domains: (await tenant()).names };
+    limit(req, "find", 30);
+    const { names, domain } = await tenant(req.query.domain), phone = String(req.query.phone || "").trim(), symptom = String(req.query.symptom || "bad_quality");
+    if (phone && !/^[\w.+*#-]{1,32}$/.test(phone)) throw new Problem(422, "Type the extension number of the phone, for example 204.");
+    if (!Object.hasOwn(SYMPTOMS, symptom)) throw new Problem(422, "Choose what is wrong.");
+    log("problem_checked", who, { domain, extension: phone, symptom });
+    if (!phone) return { domains: names, ...redactSensitive(await checkTenant({ domain, read: pbxRead })) };
+    const { registrations, history, calls, ...found } = await checkPhone({ domain, extension: phone, symptom, read: pbxRead, readPcap: async (id) => (await retrieveCallPcap({ domain, callId: id, callOperation })).buffer });
+    // Nothing at all was read: say that, instead of "no problem found".
+    if (!found.sources.length) throw new Problem(502, "The PBX did not answer. Try again.");
+    return { domains: names, ...redactSensitive({ ...found, looked: calls.length }) };
   });
   route("get", "/captures/file", "admin", async (req, res, who) => {
     limit(req, "pcap", 60);
