@@ -7,6 +7,8 @@
 - When the PBX can't be reached, the menu stays and Home says so. Before, the page went back to first-time setup.
 - While AI works freely, a red bar with Stop now is on every page.
 - The menu has a **Documentation** link to the guide on doc.vodia.com. On a phone it is under More.
+- A **question mark** by page and card titles says in plain words what that part is for, with a link to the guide where one fits.
+- The moving **color waves** have a color wheel at the top right. Pick any color; light and dark each get their own shades of it. It is kept in your browser.
 - Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
 
 ## December 24, 2026 — An empty PBX log says why (test branch setup-updates)

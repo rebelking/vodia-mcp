@@ -149,9 +149,74 @@ async function signOut() { try { await api("/logout", {}); } catch {} csrf = "";
 function signedIn(who) {
   top_.replaceChildren(h("span", { className: "muted" }, who.email), h("button", { className: "link", type: "button", onclick: signOut }, "Sign out"));
 }
+// --- Help: a question mark by a title, with what the part is for in plain words ---
+// A page is found by its id and a card by its title. The second value is a page of the guide, only where one really covers it.
+// The guide's approvals page still describes the older switches, so AI permissions has no link until that page is rewritten.
+const GUIDE = "https://doc.vodia.com/docs/vodia-mcp-";
+const HELP = {
+  home: ["How your phone system is doing right now, and anything that needs you.", "overview"],
+  approvals: ["When an AI app wants to change something, it asks here first. Nothing happens until you say yes.", "approvals#how-a-change-flows"],
+  history: ["A list of what was changed, who asked for it and when. Use it to find out why something is different today."],
+  watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
+  captures: ["A capture is a copy of everything the phone and the PBX sent each other during a call. Support uses it to find out why a call failed or sounded bad."],
+  permissions: ["Decide how much AI apps may do on your phone system: only look, ask you first, or work alone for a while."],
+  people: ["Invite your team here. For each person you choose whether they can only look things up or also make changes.", "security#sign-in"],
+  apps: ["Connect Claude, ChatGPT or another AI app, so you can ask it about your phone system in your own words.", "ai-apps"],
+  connections: ["The logins this server uses to reach your PBX and other services. AI apps never see them.", "security#secrets"],
+  certificates: ["A certificate lets phones and browsers check that they reached the real PBX, and keeps the connection private. When it runs out, they show warnings or stop connecting."],
+  alerts: ["Get an email when something is changed or goes wrong, so you don\u2019t have to keep this page open.", "email-alerts"],
+  updates: ["Install a newer version of Vodia MCP. If the install fails, the version you have now keeps running.", "upgrading#from-the-setup-page"],
+  signin: ["How you prove it is you, when you sign in and when you approve a change.", "security#sign-in"],
+  phone: ["Puts this page on your phone like an app, so you can approve changes when you are away from your desk."],
+  feedback: ["Tell the people who make Vodia MCP what is broken or missing."],
+  waiting: ["Changes an AI app wants to make. Open one to see exactly what would change, then approve or deny it.", "approvals#how-a-change-flows"],
+  may: ["The rule AI apps follow right now. You can change it at any time."],
+  recent: ["The last things that were changed on your PBX through this server."],
+  outages: ["Phones or trunks that stopped working today, and whether they came back. A trunk is the line that carries calls to and from the outside.", "watch#what-it-looks-for"],
+  "Your PBX": ["Your phone system, and the login this server uses to reach it. AI apps never see that login.", "security#secrets"],
+  "AWS, Microsoft 365 and Cloudflare": ["Only needed if AI apps should also work with these services, for example to set up a web address for a new tenant. You can skip it."],
+  "AI voice agents": ["A voice agent is an AI that answers calls. It needs a key from the company whose AI it uses."],
+  "What happened": ["Every time a phone, a trunk or the call quality had a problem, with how long it lasted.", "watch#what-it-looks-for"],
+  "Watch list": ["Choose which phones matter most, how fast you hear about a problem and where the message goes.", "watch#how-you-hear-about-it"],
+  "Your sign-in": ["A passkey is your fingerprint, face or screen lock used in place of a password. Nobody can guess it or trick you into typing it.", "security#sign-in"],
+  "Google and Microsoft sign-in": ["Lets your team sign in with the work account they already have. People still need an invite from you.", "security#sign-in"],
+};
+// A title with its question mark. title is the text or a heading that was made already.
+function titled(tag, title, key, props = {}) {
+  const heading = title instanceof Element ? title : h(tag, props, title), [text, guide] = HELP[key] || [];
+  if (!text) return heading;
+  const id = "help" + ++ids, name = PAGES[key] || (HELP_NAMES[key] ?? key);
+  const pop = h("div", { className: "help-pop", id, hidden: true }, h("p", {}, text), guide && h("a", { href: GUIDE + guide, target: "_blank", rel: "noopener noreferrer" }, "Read the guide \u2197", h("span", { className: "sr" }, " (opens in a new tab)")));
+  const button = h("button", { type: "button", className: "help", "aria-label": `What is this? ${name}`, "aria-expanded": "false", "aria-describedby": id }, h("span", { "aria-hidden": "true" }, "?"));
+  const box = h("span", { className: "help-box" }, button, pop);
+  let kept = false;
+  const open = (yes) => {
+    if (!yes) kept = false;
+    if (pop.hidden !== yes) return;
+    pop.hidden = !yes; button.setAttribute("aria-expanded", String(yes)); pop.style.left = "0"; pop.classList.remove("above");
+    if (!yes) return;
+    // Keep it on the screen: move it left at the right edge, and above the title when there is no room under it.
+    const place = pop.getBoundingClientRect(), over = place.right - (document.documentElement.clientWidth - 16);
+    if (over > 0) pop.style.left = `${-Math.min(over, place.left - 16)}px`;
+    const bar = document.querySelector(".tabbar")?.getBoundingClientRect().height || 0;
+    if (place.bottom > innerHeight - bar - 8 && button.getBoundingClientRect().top > place.height + 8) pop.classList.add("above");
+  };
+  // A mouse opens it by pointing, a keyboard by moving to it, a finger by tapping. A click keeps it open until the next one.
+  box.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") open(true); });
+  box.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse" && !kept) open(false); });
+  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) open(true); });
+  button.addEventListener("click", () => { if (kept) return open(false); open(true); kept = true; });
+  box.addEventListener("focusout", (event) => { if (!box.contains(event.relatedTarget) && !(box.matches(":hover") && !kept)) open(false); });
+  box.addEventListener("help-close", () => open(false));
+  return h("div", { className: "titled" }, heading, box);
+}
+const HELP_NAMES = { waiting: "Waiting for you", may: "What AI may do", recent: "Recent changes", outages: "Outages today" };
+const closeHelp = (except) => { for (const box of document.querySelectorAll(".help-box")) if (box !== except) box.dispatchEvent(new Event("help-close")); };
+document.addEventListener("click", (event) => closeHelp(event.target.closest?.(".help-box")));
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeHelp(); });
 function section(badge, kind, name, text, right, ...body) {
   return h("section", { className: "card" }, h("div", { className: "head" }, h("div", { className: "badge " + kind, "aria-hidden": "true" }, badge),
-    h("div", { className: "text" }, h("h2", {}, name), h("p", { className: "muted" }, text)), right), ...body);
+    h("div", { className: "text" }, titled("h2", name, name), h("p", { className: "muted" }, text)), right), ...body);
 }
 // How to connect each AI app. Everyone uses the same address; the account they approve with decides what they can do.
 const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"], ["copilot", "Copilot"]];
@@ -393,7 +458,7 @@ function watchSettings(state, link) {
   const check = async () => {
     // A list keeps the focus after a choice, so it only counts as busy for a minute.
     const at = document.activeElement, typing = at?.matches?.("input, textarea") || (at?.matches?.("select") && Date.now() - touched < 60000);
-    const busy = document.hidden || link || typing || document.querySelector("dialog[open], button[disabled][aria-busy], .busy");
+    const busy = document.hidden || link || typing || document.querySelector("dialog[open], button[disabled][aria-busy], .busy, .help-pop:not([hidden])");
     if (!busy) {
       try {
         const next = await api("/state");
@@ -470,7 +535,7 @@ function pageProblem(error) {
 const addressChanged = () => { if (location.href !== drawnAt && !location.pathname.startsWith("/join")) start(); };
 window.addEventListener("popstate", addressChanged); window.addEventListener("hashchange", addressChanged);
 
-const pageTitle = (text, lead) => h("div", { className: "page-head" }, h("h1", { tabIndex: -1 }, text), lead && h("p", { className: "lead" }, lead));
+const pageTitle = (text, lead, key) => h("div", { className: "page-head" }, titled("h1", text, key, { tabIndex: -1 }), lead && h("p", { className: "lead" }, lead));
 const countBadge = () => h("span", { className: "count", hidden: true });
 // The guide on Vodia's own site. It opens in a new tab, so nothing on this page is lost.
 const docsLink = () => h("a", { href: "https://doc.vodia.com/docs/vodia-mcp-overview", target: "_blank", rel: "noopener noreferrer", className: "side-link" }, icon("docs"), h("span", {}, "Documentation \u2197", h("span", { className: "sr" }, " (opens in a new tab)")));
@@ -526,7 +591,7 @@ function onePage(id, card) {
   const lead = text?.querySelector("p")?.textContent;
   text?.remove(); head?.querySelector(":scope > .badge")?.remove();
   if (head && !head.children.length) head.remove();
-  return [pageTitle(PAGES[id], lead), card];
+  return [pageTitle(PAGES[id], lead, id), card];
 }
 // On a phone, Activity and More are lists of pages.
 const listPage = (id, groups) => [pageTitle(PAGES[id]), ...groups.map(([name, items]) => h("div", { className: "list-group" }, groups.length > 1 && h("h2", {}, name),
@@ -560,17 +625,17 @@ function setupPage(state, link) {
   const draw = {
     home: () => homePage(state),
     history: () => onePage(id, historyCard()),
-    watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about."), outagesCard(), watchListCard()],
+    watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
     permissions: () => permissionsPage(state, refresh),
     people: () => peoplePage(state, refresh, showLink, link),
     apps: () => onePage(id, section("", "", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))),
-    connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys."), pbxCard, connectionsCard(), aiKeysCard()],
+    connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys.", id), pbxCard, connectionsCard(), aiKeysCard()],
     certificates: () => onePage(id, certificatesCard()),
     alerts: () => [...onePage(id, emailCard()), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
     updates: () => { const [head, card] = onePage(id, updatesCard()); return [head, updateCard(state), card]; },
     phone: () => onePage(id, phoneCard()),
     feedback: () => onePage(id, feedbackCard()),
-    signin: () => [pageTitle(PAGES[id], "Your own passkeys and connected accounts."), ...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard()],
+    signin: () => [pageTitle(PAGES[id], "Your own passkeys and connected accounts.", id), ...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard()],
     activity: () => listPage(id, [MENU[1]]),
     more: () => listPage(id, MENU.slice(2)),
   }[id];
@@ -581,7 +646,7 @@ function setupPage(state, link) {
 function peoplePage(state, refresh, showLink, link) {
   const email = field("Email", { type: "email", required: true, placeholder: "name@company.com" }), roleId = "r" + ++ids;
   const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
-  return [pageTitle(PAGES.people, "Each person gets a link and chooses their own password."),
+  return [pageTitle(PAGES.people, "Each person gets a link and chooses their own password.", "people"),
     h("section", { className: "card stack" }, note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
       link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
       form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
@@ -605,11 +670,11 @@ function homePage(state) {
   };
   const waves = h("div", { className: "waves", "aria-hidden": "true" });
   waves.innerHTML = '<svg viewBox="0 0 980 90" preserveAspectRatio="none"><path class="w2" d="M0 40C140 0 260 8 420 40S760 70 980 14V90H0Z"/><path class="w3" d="M0 62C160 22 300 34 470 60S800 74 980 42V90H0Z"/><path class="w4" d="M0 80C180 50 330 62 520 78S820 82 980 66V90H0Z"/></svg>';
-  const tile = (name, button) => { const body = h("div", { className: "stack tight" }, h("p", { className: "muted" }, "Loading\u2026")); return { body, card: h("section", { className: "card tile" }, h("h2", {}, name), body, button) }; };
+  const tile = (key, name, button) => { const body = h("div", { className: "stack tight" }, h("p", { className: "muted" }, "Loading\u2026")); return { body, card: h("section", { className: "card tile" }, titled("h2", name, key), body, button) }; };
   const line = (what, more) => h("div", { className: "line" }, h("div", {}, h("b", {}, what)), more && h("div", { className: "muted small" }, more));
-  const ask = tile(state.waiting ? `${state.waiting} request${state.waiting === 1 ? " is" : "s are"} waiting for you` : "Nothing is waiting for you", state.waiting ? to("approvals", { className: "button main" }, "Review requests") : null);
-  const may = tile("What AI may do", to("permissions", { className: "button" }, "Change permissions"));
-  const recent = tile("Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("Outages today", to("watch", { className: "button" }, "See outages and watch list"));
+  const ask = tile("waiting", state.waiting ? `${state.waiting} request${state.waiting === 1 ? " is" : "s are"} waiting for you` : "Nothing is waiting for you", state.waiting ? to("approvals", { className: "button main" }, "Review requests") : null);
+  const may = tile("may", "What AI may do", to("permissions", { className: "button" }, "Change permissions"));
+  const recent = tile("recent", "Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("outages", "Outages today", to("watch", { className: "button" }, "See outages and watch list"));
   may.body.replaceChildren(line(modeName(state), modeText(state)));
   // The list holds more than things that are down: call quality, and outages whose end was not seen.
   const outageText = (item) => {
@@ -645,7 +710,7 @@ function homePage(state) {
     }
   };
   check();
-  return [h("section", { className: "card hero" }, headline, lead, stats, problems, waves), h("div", { className: "tiles" }, ask.card, may.card, recent.card, outages.card)];
+  return [h("section", { className: "card hero" }, titled("h1", headline, "home"), lead, stats, problems, waves), h("div", { className: "tiles" }, ask.card, may.card, recent.card, outages.card)];
 }
 // Phone notifications: a buzz the moment a change is waiting for approval.
 function notificationsBox() {
@@ -1023,7 +1088,7 @@ function permissionsPage(state, refresh) {
   });
   const spot = h("div", { className: "stack" }), normal = isCustom(state) && h("button", { type: "button" }, "Back to normal");
   if (normal) normal.addEventListener("click", () => run(normal, spot, "Saving\u2026", async () => { await sure("/ai-mode", { mode: "ask" }); await refresh(); }));
-  return [pageTitle(PAGES.permissions, "Choose what AI apps may do on your PBX."),
+  return [pageTitle(PAGES.permissions, "Choose what AI apps may do on your PBX.", "permissions"),
     modeChoice(state, refresh),
     h("details", { className: "card advanced", open: advancedOpen, ontoggle: (event) => { advancedOpen = event.target.open; } },
       h("summary", {}, h("span", {}, h("b", {}, "Advanced"), h("span", { className: "muted small" }, open ? "Set each kind of change separately" : "Choose Ask me first to change these"))),
@@ -1176,7 +1241,7 @@ async function approvalPage(mine) {
   };
   const list = data.waiting.sort((a, b) => (b.id === first) - (a.id === first));
   const old = { approved: "This was already approved.", denied: "This was already denied. Nothing was changed.", expired: "This request has expired. Nothing was changed.", gone: "This request is finished or has expired." }[data.state];
-  frame("approvals", data, pageTitle(PAGES.approvals, list.length ? "Only approve what you asked for yourself." : null),
+  frame("approvals", data, pageTitle(PAGES.approvals, list.length ? "Only approve what you asked for yourself." : null, "approvals"),
     old && first && note("note", old), list.map((item) => requestCard(item, done)),
     !list.length && h("section", { className: "card stack" }, h("div", {}, h("h2", {}, "Nothing to approve"), h("p", { className: "muted" }, data.changes ? "When an AI app asks for a change, it shows up here." : "AI apps can only look things up, so they can\u2019t ask for changes.")), !data.changes && h("div", {}, to("permissions", { className: "button" }, "Change permissions"))));
   again();
@@ -1218,7 +1283,7 @@ async function capturePage(mine) {
     if (error.status === 401) throw error;
     const who = await around;
     if (mine !== visit) return;
-    frame("captures", who, pageTitle(PAGES.captures), h("section", { className: "card stack" }, note("bad", error.message), h("div", {}, h("button", { type: "button", onclick: () => openPage({ moved: true }) }, "Try again"))));
+    frame("captures", who, pageTitle(PAGES.captures, null, "captures"), h("section", { className: "card stack" }, note("bad", error.message), h("div", {}, h("button", { type: "button", onclick: () => openPage({ moved: true }) }, "Try again"))));
     return keep();
   }
   const who = await around;
@@ -1241,7 +1306,7 @@ async function capturePage(mine) {
   older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read }; list.append(...rows(next.calls)); older.hidden = !next.more; count(); }));
   count();
   const [first, firstSpot] = wanted ? button(wanted, true) : [];
-  frame("captures", who, pageTitle(PAGES.captures, "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app."),
+  frame("captures", who, pageTitle(PAGES.captures, "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app.", "captures"),
     wanted && h("section", { className: "card stack" }, h("h2", {}, `Call ${wanted}`), h("p", { className: "muted" }, data.domain), h("div", { className: "row" }, first), firstSpot),
     h("section", { className: "card stack" }, h("div", {}, h("label", { htmlFor: id }, "Tenant"), pick), h("h2", {}, "Calls with a capture"), list, none, spot, h("div", { className: "row" }, older),
       note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")));
