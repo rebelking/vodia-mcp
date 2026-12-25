@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { compareSound, customerNote, readSound, siteOf, soundLegs, soundOfTenant } from "../sound-v1.js";
 import { checkPhone, checkTenant } from "../find-problem-v1.js";
-import { rateCall } from "../quality-v1.js";
+import { parseQuality, rateCall, rateLeg } from "../quality-v1.js";
 import { createQualityLog, trends } from "../trends-v1.js";
 import { callRecord, callRow } from "./call-record-helper.js";
 
@@ -74,6 +74,26 @@ test("a call of a few seconds proves nothing, and time on hold is not silence", 
   assert.equal((await readSound({ domain: "one.example.com", read: pbx([callRecord({ rang: 1, talked: 2 })]) })).read, 0);
   const held = callRecord({ talked: 120, sides: [{ packets: 100 }] }); assert.equal(soundLegs(held)[0].silent, true);
   held.states[1].durationhold = "115000"; assert.equal(soundLegs(held)[0].silent, false);
+});
+test("jitter is in sound samples on both sides, and an impossible value is not a bad call", () => {
+  const report = (own, heard) => `VQSessionReport: CallTerm\r\nLocalMetrics:\r\nSessionDesc:PT=8 PD=PCMA SR=8000 FD=20\r\nPacketLoss:NLR=0.0 JDR=0.0\r\nDelay:RTD=0 ESD=0 IAJ=${own}\r\nQualityEst:MOSLQ=4.2 MOSCQ=4.2\r\nRemoteMetrics:\r\nPacketLoss:NLR=0.0 JDR=0.0\r\nDelay:RTD=0 ESD=0 IAJ=${heard}\r\nQualityEst:MOSLQ=4.9 MOSCQ=4.9\r\n`;
+  const q = parseQuality(report(50000000, 48));
+  assert.equal(q.local.jitterMs, null); assert.equal(q.remote.jitterMs, 6); assert.equal(rateLeg(q).bad, false);
+  assert.equal(rateLeg(parseQuality(report(16, 400))).bad, true);
+});
+test("numbers the PBX copied from the phone at the other end do not count against this phone", () => {
+  const record = callRecord({ from: ["", "201"], to: ["", "204"], sides: [at(A, POOR), at(A, POOR)] }), [mine] = record.extensionlegs;
+  mine.quality = mine.quality.replace("PacketLoss:", "JitterBuffer:JBA=3 JBR=1 JBN=45 JBM=192 JBX=240\r\nPacketLoss:");
+  const legs = soundLegs(record);
+  assert.deepEqual(legs.map((leg) => [leg.name, leg.bad, leg.sentBad]), [["201", false, null], ["204", true, true]]);
+  mine.quality = mine.quality.split("RemoteMetrics:")[0].replace(/IAJ=\d+/, "IAJ=9999999");
+  assert.equal(parseQuality(mine.quality), null); assert.equal(soundLegs(record).length, 1);
+});
+test("a side of a few seconds, or never answered, does not count in the call scores", () => {
+  const record = callRecord({ sides: [at(A), at(A, POOR)] }), leg = record.extensionlegs[1];
+  assert.equal(rateCall(record).bad, true);
+  leg.connect = String(Number(leg.end) - 3); assert.equal(rateCall(record).bad, false);
+  leg.connect = ""; assert.equal(rateCall(record).bad, false);
 });
 test("a location is a public address, or an address block inside a private network", () => {
   assert.equal(siteOf("udp:198.51.100.21:5060"), "198.51.100.21"); assert.equal(siteOf("tls:192.168.1.20:5061"), "192.168.1.x"); assert.equal(siteOf("tls:[2001:db8::1]:5061"), "2001:db8::1"); assert.equal(siteOf(""), "");

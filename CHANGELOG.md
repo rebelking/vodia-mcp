@@ -14,7 +14,7 @@
 - Checked against real calls: a phone keeps one location whoever starts the call, offices with the same private addresses are no longer mixed up, a call sent to a cell phone counts for the carrier and not for the desk phone, calls under 5 seconds and time on hold are left out, and carriers show by name.
 - **Trends** has a tenant choice, and lists the tenants with the worst sound first.
 - The AI app's diagnosis card uses the same check, works without an extension, shows the comparison and coaches step by step. Its drawing of the path from phone to carrier is fixed.
-- The PBX's own jitter was read about 8 times too high, so some alerts about poor calls were wrong. A SIP trace with a login in it is shown again, with only the login lines hidden.
+- Jitter was read about 8 times too high, on the PBX's side and the phone's, so some alerts about poor calls were wrong. Impossible jitter after a transfer or hold, numbers the PBX copied from the phone at the other end, and call sides under 5 seconds no longer count against a phone. A SIP trace with a login in it is shown again, with only the login lines hidden.
 - The moving **color waves** have a color wheel at the top right. Pick any color; light and dark each get their own shades of it. It is kept in your browser.
 - Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
 

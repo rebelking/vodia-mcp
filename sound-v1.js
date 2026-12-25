@@ -1,10 +1,10 @@
 // Where does bad sound come from? Compares one phone's calls with the other phones at the same location, with
 // phones elsewhere and with the carrier lines. Whatever the bad calls share is where to look.
 // The PBX measures every call side itself (what arrived from the phone), and many phones report what they heard.
-import { nameOfSide, parseQuality, rateLeg, sidesOf } from "./quality-v1.js";
+import { nameOfSide, parseQuality, rateLeg, sidesOf, SHORTEST } from "./quality-v1.js";
 
 const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/;
-const MIN_CALLS = 3, OFTEN = 0.2, FINE = 0.1, READ_AT_ONCE = 5, SHORTEST = 5; // seconds: a shorter call proves nothing about the sound
+const MIN_CALLS = 3, OFTEN = 0.2, FINE = 0.1, READ_AT_ONCE = 5;
 const hostOf = (address) => (/^(?:\w+:)?\[?([0-9a-f.:]+?)\]?(?::\d+)?$/i.exec(String(address || "").trim()) || [])[1] || "";
 // Phones behind one public address are one location. Inside a private network, one address block is.
 export const siteOf = (address) => { const ip = hostOf(address); return PRIVATE.test(ip) ? ip.replace(/\.\d+$/, ".x") : ip; };
@@ -29,7 +29,8 @@ export function soundLegs(record, id = record?.id, addresses = new Map()) {
     if (!rating && !silent) return [];
     const name = nameOfSide(leg, trunk);
     if (!name) return [];
-    const side = (part) => (part ? rateLeg({ local: part })?.bad === true : null);
+    // Without a score or a loss count, fine jitter alone does not show that a direction was fine.
+    const side = (part) => { const bad = part ? rateLeg({ local: part }).bad : null; return bad || (part && (part.mos !== null || part.lossPct !== null)) ? bad : null; };
     return [{ call: id, at: start, trunk, name, person: String(leg["extension-name"] || "").slice(0, 60), device: String(leg.ua || "").slice(0, 60), site: trunk ? "" : placeOf(leg, report, addresses.get(name)), talked,
       mos: rating?.mos ?? null, lossPct: rating?.lossPct ?? null, jitterMs: rating?.jitterMs ?? null, rttMs: rating?.rttMs ?? null,
       bad: silent || rating?.bad === true, silent, why: silent ? ["no sound arrived from it"] : rating?.why || [], sentBad: silent || side(quality?.local), heardBad: side(quality?.remote) }];
@@ -51,7 +52,7 @@ function kindOf(legs) {
   const bad = legs.filter((leg) => leg.bad), has = (word) => bad.filter((leg) => leg.why.some((why) => why.includes(word))).length;
   const counts = [["silent", has("no sound")], ["loss", has("packet loss")], ["jitter", has("jitter")], ["delay", has("delay")]].sort((a, b) => b[1] - a[1]);
   const heard = bad.filter((leg) => leg.heardBad !== null), sent = bad.filter((leg) => leg.sentBad).length, got = heard.filter((leg) => leg.heardBad).length;
-  return { kind: counts[0][1] ? counts[0][0] : "score", way: heard.length < 2 || heard.length < bad.length / 2 ? null : sent && !got ? "out" : got && !sent ? "in" : "both" };
+  return { kind: counts[0][1] ? counts[0][0] : "score", way: heard.length < 2 || heard.length < bad.length / 2 ? null : sent && !got ? "out" : got && !sent ? (bad.some((leg) => leg.sentBad === null) ? null : "in") : "both" };
 }
 const KIND = { silent: "no sound arrives at all", loss: "parts of the sound get lost", jitter: "the sound arrives unevenly (jitter)", delay: "the sound arrives late", score: "the score is low" };
 const WAY = { out: "Only the sound coming from the phone is damaged. What it hears is fine.", in: "Only the sound going to the phone is damaged. What it sends is fine.", both: "The sound is damaged in both directions." };
