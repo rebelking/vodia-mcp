@@ -4,11 +4,11 @@ let csrf = "";
 function updateCard(state) {
   const parts = String(state.build || "").split(" "), when = parts[1] ? new Date(parts[1]) : null;
   const ok = when && !isNaN(when), fresh = ok && Date.now() - when.getTime() < 86400000;
-  const row = (k, v) => h("div", { style: "display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:4px" }, h("span", { className: "muted", style: "font-size:12px" }, k), h("span", {}, v));
-  return h("div", { className: "update-card", style: "margin:14px 0 0;border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px" },
+  const row = (k, v) => h("div", { style: "display:flex;justify-content:space-between;gap:8px;font-size:14px;margin-top:6px" }, h("span", { className: "muted small" }, k), h("span", {}, v));
+  return h("div", { className: "update-card", style: "margin:0 0 20px;background:var(--card);border:1px solid var(--line,#ddd);border-radius:16px;padding:16px" },
     h("div", { style: "background:" + (fresh ? "var(--ok-bg,#e6f4ea)" : "var(--bg,#f4f4f4)") + ";color:" + (fresh ? "var(--ok,#1e6b34)" : "inherit") + ";border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600" }, fresh ? "Server was updated today" : "Server is running"),
     row("Version", state.version || ""), row("Branch", parts[0] || "unknown"), row("Built", ok ? when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "unknown"),
-    h("p", { className: "muted", style: "font-size:12px;margin:8px 0 0" }, "Just updated? Refresh the connector in your AI app, or start a new chat, so it sees the new tools."));
+    h("p", { className: "muted", style: "font-size:14px;margin:10px 0 0" }, "Just updated? Refresh the connector in your AI app, or start a new chat, so it sees the new tools."));
 }
 
 function h(tag, props = {}, ...kids) {
@@ -112,7 +112,7 @@ async function sure(path, body) {
   }
 }
 const spinner = () => h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin", "aria-hidden": "true" });
-const show = (narrow, ...kids) => { main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
+const show = (narrow, ...kids) => { document.title = "Vodia MCP"; main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
 const title = (text, lead) => [h("h1", {}, text), h("p", { className: "lead" }, lead)];
 const note = (kind, ...kids) => h("div", { className: "msg " + kind, role: kind === "bad" ? "alert" : "status" }, ...kids);
 let ids = 0;
@@ -145,8 +145,9 @@ function copyBox(value, label, button) {
   });
   return h("div", { className: "row" }, h("div", { className: "grow" }, input), copy);
 }
+async function signOut() { try { await api("/logout", {}); } catch {} csrf = ""; start(); }
 function signedIn(who) {
-  top_.replaceChildren(h("span", { className: "muted" }, who.email), h("button", { className: "link", type: "button", onclick: async () => { try { await api("/logout", {}); } catch {} csrf = ""; start(); } }, "Sign out"));
+  top_.replaceChildren(h("span", { className: "muted" }, who.email), h("button", { className: "link", type: "button", onclick: signOut }, "Sign out"));
 }
 function section(badge, kind, name, text, right, ...body) {
   return h("section", { className: "card" }, h("div", { className: "head" }, h("div", { className: "badge " + kind, "aria-hidden": "true" }, badge),
@@ -326,7 +327,7 @@ function mySignIn(who) {
   const list = [...passkeys.map((key) => row(key.name, "Passkey", act("Remove", async () => { await api("/passkeys/remove", { id: key.id }); await start(); }))),
     ...phones.map((item) => row(item.name, "Face ID", act("Remove", async () => { await api("/phone-keys/remove", { id: item.id }); PhoneApp.check(phones.filter((other) => other.id !== item.id)); await start(); }))),
     ...[["google", "Google"], ["microsoft", "Microsoft"]].filter(([id]) => options[id] || accounts[id]).map(([id, name]) => row(accounts[id] || name, accounts[id] ? name : "Not connected",
-      accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true }))))];
+      accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true, back: location.pathname }))))];
   const inApp = PhoneApp.native && h("span", { className: "row" });
   if (inApp) PhoneApp.face().then((face) => { if (face && !PhoneApp.has()) inApp.append(act(`Turn on ${face}`, async () => { await PhoneApp.turnOn(); await start(); }, "")); });
   return section(passkeys.length || phones.length ? "\u2713" : "+", passkeys.length || phones.length ? "ok" : "", "Your sign-in", PhoneApp.native ? "Face ID or your fingerprint signs you in and approves changes in this app. It stops working on a phone after 90 days without use." : "A passkey lets you sign in with your fingerprint, face or PIN. Windows Hello and Touch ID work too.",
@@ -357,6 +358,7 @@ function pbxForm(pbx, cancel) {
 }
 // The server restarts itself after a new login is saved.
 async function waitForPbx() {
+  clearTimeout(watch);
   show(false, title("Connecting\u2026", "The PBX accepted the login. The server is restarting, which takes a few seconds."));
   for (let i = 0; i < 30; i++) {
     await new Promise((done) => setTimeout(done, 1500));
@@ -381,19 +383,27 @@ function peopleList(state, refresh, showLink) {
 // The page checks the server every 15 seconds, and right after a switch's timer ends, so what it
 // shows is what AI apps get. It redraws only when a setting or the waiting list changed, and never
 // while someone is typing or an invite link is on screen.
-let watch = null;
+let watch = null, touched = 0;
+for (const kind of ["pointerdown", "keydown"]) document.addEventListener(kind, () => { touched = Date.now(); }, true);
 function watchSettings(state, link) {
   clearTimeout(watch);
   if (!state.server?.settingsRevision) return;
-  const ends = (state.permissions || []).filter((item) => item.on && item.until).map((item) => item.until - Date.now() + 1500);
+  const mine = visit;
+  const ends = [state.freeMode?.until, state.noAskChangesUntil, ...(state.permissions || []).filter((item) => item.on).flatMap((item) => [item.until, item.noAskUntil])].filter(Boolean).map((until) => until - Date.now() + 1500);
   const check = async () => {
-    const busy = document.hidden || link || document.activeElement?.matches?.("input, select, textarea") || document.querySelector("button[disabled][aria-busy], .busy");
+    // A list keeps the focus after a choice, so it only counts as busy for a minute.
+    const at = document.activeElement, typing = at?.matches?.("input, textarea") || (at?.matches?.("select") && Date.now() - touched < 60000);
+    const busy = document.hidden || link || typing || document.querySelector("dialog[open], button[disabled][aria-busy], .busy");
     if (!busy) {
       try {
         const next = await api("/state");
-        if (newBuild(next)) return;
-        if (next.server?.settingsRevision !== state.server.settingsRevision || next.waiting !== state.waiting || next.changes !== state.changes) return setupPage(next);
-      } catch {}
+        if (mine !== visit || newBuild(next)) return;
+        if (next.server?.settingsRevision !== state.server.settingsRevision || next.waiting !== state.waiting || next.changes !== state.changes) {
+          // Only these pages show the settings themselves. The others keep what is on them, and only the frame changes.
+          if (!pbxSet(state.pbx) || ["home", "permissions"].includes(pageNow())) return openPage();
+          paintFrame(next); return watchSettings(next);
+        }
+      } catch { if (mine !== visit) return; }
     }
     watch = setTimeout(check, 15000);
   };
@@ -408,63 +418,215 @@ function newBuild(state) {
   location.reload();
   return true;
 }
+// --- The menu and the pages ---
+// Every page has its own address, so Back, bookmarks and links work. Approvals and captures keep the addresses they always had.
+const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "watch", "captures"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
+const ACCOUNT = ["signin", "phone", "feedback"];
+const PAGES = {
+  home: "Home", approvals: "Approvals", history: "History", watch: "Outages and watch list", captures: "Call captures", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
+  connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
+};
+const urlOf = (id) => ({ home: "/setup", approvals: "/approve", captures: "/pcap" })[id] || `/setup/${id}`;
+// Links from before the menu was grouped, such as /setup#watch in a notification, still open the right page.
+const OLD_NAMES = { pbx: "connections", voice: "connections", changes: "permissions", email: "alerts" };
+function pageNow() {
+  const path = location.pathname.replace(/\/+$/, "");
+  if (path === "/approve") return "approvals";
+  if (path === "/pcap") return "captures";
+  const old = path === "/setup" ? location.hash.slice(1) : "", asked = old ? OLD_NAMES[old] || old : path.split("/")[2] || "home";
+  const id = Object.hasOwn(PAGES, asked) ? asked : "home";
+  if (old || asked !== id) history.replaceState(null, "", urlOf(id));
+  return id;
+}
+// A link inside the menu. It opens without loading the site again; with Ctrl or Shift it is a normal link.
+function to(id, props, ...kids) {
+  const href = props.href || urlOf(id);
+  return h("a", { ...props, href, onclick: (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (location.pathname + location.search + location.hash !== href) history.pushState(null, "", href);
+    openPage({ moved: true });
+  } }, ...kids);
+}
+// Goes up each time a page opens, so an answer that comes late never draws over the page that is open now.
+let visit = 0, drawnAt = "";
+function newVisit() { clearTimeout(watch); clearTimeout(approvalTimer); return ++visit; }
+async function openPage({ moved = false, link = null } = {}) {
+  const mine = newVisit(), id = pageNow();
+  drawnAt = location.href;
+  if (moved) { main.classList.add("busy"); confirmingFree = false; }
+  try {
+    if (id === "approvals") await approvalPage(mine);
+    else if (id === "captures") await capturePage(mine);
+    else { const state = await api("/state"); if (mine === visit) setupPage(state, link); }
+    if (moved && mine === visit) { scrollTo(0, 0); main.querySelector("h1")?.focus({ preventScroll: true }); }
+  } catch (error) { if (mine === visit) pageProblem(error); }
+}
+function pageProblem(error) {
+  if (error.status === 401) return signInPage();
+  show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again"));
+}
+// Back, Forward and changed addresses.
+const addressChanged = () => { if (location.href !== drawnAt && !location.pathname.startsWith("/join")) start(); };
+window.addEventListener("popstate", addressChanged); window.addEventListener("hashchange", addressChanged);
+
+const pageTitle = (text, lead) => h("div", { className: "page-head" }, h("h1", { tabIndex: -1 }, text), lead && h("p", { className: "lead" }, lead));
+const countBadge = () => h("span", { className: "count", hidden: true });
+// Your email at the top right opens the pages that are about you.
+function accountMenu(who) {
+  // Inside the Vodia MCP phone app there is also a way back to its server picker.
+  const inApp = /VodiaMCPApp/.test(navigator.userAgent), appHome = /iPhone|iPad/.test(navigator.userAgent) ? "capacitor://localhost/?switch" : "https://localhost/?switch";
+  const list = h("div", { className: "account-list", id: "account-list", hidden: true }, ...ACCOUNT.map((id) => to(id, { className: "side-link" }, icon(id), h("span", {}, PAGES[id]))),
+    inApp && h("a", { href: appHome, className: "side-link" }, icon("connections"), h("span", {}, "Switch server")),
+    h("button", { type: "button", className: "side-link", onclick: signOut }, icon("signout"), h("span", {}, "Sign out")));
+  const button = h("button", { type: "button", className: "account", "aria-expanded": "false", "aria-controls": "account-list", "aria-label": `Your account, ${who.email}` },
+    h("span", { className: "account-letter", "aria-hidden": "true" }, String(who.email || "?")[0].toUpperCase()), h("span", { className: "account-email" }, who.email), icon("down"));
+  const open = (yes) => { list.hidden = !yes; button.setAttribute("aria-expanded", String(yes)); };
+  button.addEventListener("click", () => open(list.hidden));
+  const box = h("div", { className: "account-box" }, button, list);
+  box.addEventListener("keydown", (event) => { if (event.key === "Escape" && !list.hidden) { open(false); button.focus(); } });
+  box.addEventListener("focusout", (event) => { if (event.relatedTarget && !box.contains(event.relatedTarget)) open(false); });
+  top_.replaceChildren(box);
+}
+document.addEventListener("click", (event) => { const list = document.getElementById("account-list"); if (list && !list.hidden && !event.target.closest(".account-box")) { list.hidden = true; list.previousElementSibling.setAttribute("aria-expanded", "false"); } });
+// The frame around every page: the menu on the left, or the bar at the bottom on a phone.
+function frame(id, who, ...content) {
+  accountMenu(who);
+  document.getElementById("version-chip")?.remove();
+  document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: who.build ? "Installed " + who.build.split(" ")[1] : "" }, "v" + (who.version || "") + ((who.build || "").split(" ")[0] ? " \u00b7 " + who.build.split(" ")[0] : "")));
+  const here = (yes) => (yes ? { "aria-current": "page" } : {});
+  const side = h("nav", { className: "side", "aria-label": "Main" }, ...MENU.map(([name, items]) => h("div", { className: "side-group" }, name && h("div", { className: "side-name" }, name),
+    ...items.map((item) => to(item, { className: "side-link", ...here(item === id) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())))));
+  const tab = id === "home" || id === "approvals" ? id : id === "activity" || MENU[1][1].includes(id) ? "activity" : ACCOUNT.includes(id) ? "" : "more";
+  const bar = h("nav", { className: "tabbar", "aria-label": "Main" }, ...["home", "approvals", "activity", "more"].map((item) => to(item, { className: "tab", ...here(item === tab) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())));
+  show(false, h("div", { id: "free-slot" }), h("div", { className: "layout" }, side, h("div", { className: "pane" }, ...content)), bar);
+  main.className = "wide"; document.body.className = "app"; document.title = `${PAGES[id]} \u00b7 Vodia MCP`;
+  paintFrame(who);
+}
+// The parts of the frame that can change while a page is open: how many requests wait, and the red bar.
+function paintFrame(who) {
+  const waiting = Array.isArray(who.waiting) ? who.waiting.length : who.waiting || 0;
+  for (const el of document.querySelectorAll(".count")) { el.hidden = !waiting; el.replaceChildren(String(waiting), h("span", { className: "sr" }, " waiting")); }
+  const slot = document.getElementById("free-slot");
+  if (!slot) return;
+  if (!who.freeMode?.on) return slot.replaceChildren();
+  const spot = h("div", { className: "stack" }), stop = h("button", { type: "button" }, "Stop now");
+  stop.addEventListener("click", () => run(stop, spot, "Stopping\u2026", async () => { await sure("/work-freely", { on: false }); await openPage(); }));
+  slot.replaceChildren(h("div", { className: "free-bar", role: "status" }, h("span", {}, `AI is working freely until ${whenText(who.freeMode.until)}`), stop), spot);
+}
+// A page with one card: the card's own text becomes the text under the page's title, so nothing is said twice.
+function onePage(id, card) {
+  const head = card.querySelector(":scope > .head"), text = head?.querySelector(":scope > .text");
+  const lead = text?.querySelector("p")?.textContent;
+  text?.remove(); head?.querySelector(":scope > .badge")?.remove();
+  if (head && !head.children.length) head.remove();
+  return [pageTitle(PAGES[id], lead), card];
+}
+// On a phone, Activity and More are lists of pages.
+const listPage = (id, groups) => [pageTitle(PAGES[id]), ...groups.map(([name, items]) => h("div", { className: "list-group" }, groups.length > 1 && h("h2", {}, name),
+  h("div", { className: "card list-card" }, items.map((item) => to(item, { className: "side-link" }, icon(item), h("span", {}, PAGES[item]))))))];
+// A login is only saved after it worked. So when the PBX is just out of reach, the menu stays, and Home and Connections say what is wrong.
+const pbxSet = (pbx) => pbx.ok || ["unreachable", "other"].includes(pbx.reason);
 function setupPage(state, link) {
   if (!link && newBuild(state)) return;
-  signedIn(state);
   watchSettings(state, link);
-  const { pbx } = state, ready = pbx.ok, refresh = async () => setupPage(await api("/state"));
-  const showLink = async (result) => setupPage(await api("/state"), result);
+  const { pbx } = state, ready = pbxSet(pbx), refresh = () => openPage(), showLink = (result) => openPage({ link: result });
   let pbxCard;
-  if (ready) {
+  if (pbx.ok) {
     const host = pbx.address.replace("https://", "");
     const change = h("button", { type: "button", onclick: () => pbxCard.replaceWith(pbxCard = section("1", "now", "Your PBX", "We test the new login before saving it.", null, pbxForm(pbx, h("button", { type: "button", onclick: refresh }, "Cancel")))) }, "Change login");
     pbxCard = section("\u2713", "ok", "Your PBX", `${host} accepted the login.`, change);
   } else pbxCard = section(pbx.reason ? "!" : "1", pbx.reason ? "bad" : "now", "Your PBX", pbx.message || "Use your system administrator login.", null, pbx.reason === "refused" && h("div", { className: "stack" }, apiHelp()), pbxForm(pbx));
-  const email = field("Email", { type: "email", required: true, placeholder: "name@company.com" }), roleId = "r" + ++ids;
-  const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
-  const people = [note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
-    link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
-    form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
-    peopleList(state, refresh, showLink)];
-  const heading = title(ready ? (state.apps.length ? "Everything is connected" : "Your PBX is connected") : "Set up Vodia MCP", ready ? "Pick a part on the left." : "Three parts, all on this page. Start with your PBX.");
   if (!ready) {
-    return show(false, heading, pbxCard,
+    signedIn(state);
+    return show(false, title("Set up Vodia MCP", "Three parts, all on this page. Start with your PBX."), pbxCard,
       section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
-      workFreely(state, refresh),
-      changesCard(state, refresh),
+      h("section", { className: "card stack" }, h("div", {}, h("h2", {}, "What AI may do"), h("p", { className: "muted" }, "You can change this at any time.")), modeChoice(state, refresh)),
       section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
       mySignIn(state), teamSignIn(state.sso),
       h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
   }
-  // Once the PBX is connected the page has a left menu: one part of the settings at a time.
-  const pages = [
-    ["pbx", "Your PBX", () => [pbxCard]],
-    ["apps", "AI apps", () => [section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))]],
-    ["changes", "Changes and approvals", () => [workFreely(state, refresh), changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
-    ["history", "History", () => [historyCard()]],
-    ["email", "Email alerts", () => [emailCard()]],
-    ["watch", "Watch list", () => [outagesCard(), watchListCard()]],
-    ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
-    ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
-    ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
-    ...(state.admin ? [["voice", "AI voice agents", () => [aiKeysCard()]]] : []),
-    ...(state.admin ? [["certificates", "Certificates", () => [certificatesCard()]]] : []),
-    ["phone", "Phone app", () => [phoneCard()]],
-    ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
-    ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
-  ];
-  const wanted = link ? "people" : location.hash.slice(1);
-  const current = pages.find(([id]) => id === wanted) || pages[0];
-  const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
-  const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, icon(id), h("span", {}, name)));
-  // Inside the Vodia MCP phone app, a way back to its server picker.
-  const inApp = /VodiaMCPApp/.test(navigator.userAgent), appHome = /iPhone|iPad/.test(navigator.userAgent) ? "capacitor://localhost/?switch" : "https://localhost/?switch";
-  const outside = [["/pcap", "Call captures", "captures"], ...(inApp ? [[appHome, "Switch server", "connections"]] : [])].map(([href, name, pic]) => h("a", { href, className: "side-link" }, icon(pic), h("span", {}, name + " \u2197")));
-  // The version sits at the top, next to the name.
-  document.getElementById("version-chip")?.remove();
-  document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: state.build ? "Installed " + state.build.split(" ")[1] : "" }, "v" + (state.version || "") + ((state.build || "").split(" ")[0] ? " \u00b7 " + state.build.split(" ")[0] : "")));
-  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, updateCard(state)), h("div", { className: "pane" }, current[2]())));
-  main.className = "wide";
+  const id = pageNow();
+  const draw = {
+    home: () => homePage(state),
+    history: () => onePage(id, historyCard()),
+    watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about."), outagesCard(), watchListCard()],
+    permissions: () => permissionsPage(state, refresh),
+    people: () => peoplePage(state, refresh, showLink, link),
+    apps: () => onePage(id, section("", "", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))),
+    connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys."), pbxCard, connectionsCard(), aiKeysCard()],
+    certificates: () => onePage(id, certificatesCard()),
+    alerts: () => [...onePage(id, emailCard()), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
+    updates: () => { const [head, card] = onePage(id, updatesCard()); return [head, updateCard(state), card]; },
+    phone: () => onePage(id, phoneCard()),
+    feedback: () => onePage(id, feedbackCard()),
+    signin: () => [pageTitle(PAGES[id], "Your own passkeys and connected accounts."), ...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard()],
+    activity: () => listPage(id, [MENU[1]]),
+    more: () => listPage(id, MENU.slice(2)),
+  }[id];
+  // Approvals and captures draw themselves; this only happens when the address changed while an answer was on its way.
+  if (!draw) return openPage();
+  frame(id, state, ...draw());
+}
+function peoplePage(state, refresh, showLink, link) {
+  const email = field("Email", { type: "email", required: true, placeholder: "name@company.com" }), roleId = "r" + ++ids;
+  const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
+  return [pageTitle(PAGES.people, "Each person gets a link and chooses their own password."),
+    h("section", { className: "card stack" }, note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
+      link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
+      form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
+      peopleList(state, refresh, showLink)),
+    teamSignIn(state.sso)];
+}
+// --- Home ---
+// Each card loads by itself, so a slow PBX never holds up the rest. What was seen last is shown while it loads again.
+const seen = {};
+function homePage(state) {
+  const mine = visit, host = state.pbx.address.replace("https://", "");
+  const headline = h("h1", { tabIndex: -1 }, "Checking your PBX\u2026"), lead = h("p", { className: "lead" }, host), stats = h("div", { className: "stats" }), problems = h("ul", { className: "attention" });
+  const time = (value) => new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const drawPbx = (data) => {
+    const count = data.attention.length, known = (value) => (value === null || value === undefined || value === "?" ? "\u2013" : String(value));
+    headline.textContent = !count ? "Your PBX is running well" : count === 1 ? "One thing needs your attention" : `${count} things need your attention`;
+    lead.textContent = `${host}, version ${data.version}. Checked at ${time(data.at)}.${data.tenants > data.counted ? ` Phones and trunks are counted for the first ${data.counted} of ${data.tenants} tenants.` : ""}${data.unread ? ` ${data.unread} tenant${data.unread === 1 ? "" : "s"} did not answer, so the numbers are not complete.` : ""}${data.watching ? "" : " The PBX watch is off, so outages are not followed."}`;
+    const trunks = data.trunksUp === null ? "\u2013" : `${data.trunksUp} of ${data.trunksUp + data.trunksDown}`;
+    stats.replaceChildren(...[[known(data.phones), "phones online"], [trunks, "trunks up"], [known(data.calls), "calls now"], [known(data.disk), "disk used"]].map(([value, name]) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name))));
+    problems.replaceChildren(...data.attention.slice(0, 5).map((item) => h("li", {}, h("b", {}, item.text), item.detail && h("span", {}, item.detail))), ...(count > 5 ? [h("li", {}, `And ${count - 5} more.`)] : []));
+  };
+  const waves = h("div", { className: "waves", "aria-hidden": "true" });
+  waves.innerHTML = '<svg viewBox="0 0 980 90" preserveAspectRatio="none"><path class="w2" d="M0 40C140 0 260 8 420 40S760 70 980 14V90H0Z"/><path class="w3" d="M0 62C160 22 300 34 470 60S800 74 980 42V90H0Z"/><path class="w4" d="M0 80C180 50 330 62 520 78S820 82 980 66V90H0Z"/></svg>';
+  const tile = (name, button) => { const body = h("div", { className: "stack tight" }, h("p", { className: "muted" }, "Loading\u2026")); return { body, card: h("section", { className: "card tile" }, h("h2", {}, name), body, button) }; };
+  const line = (what, more) => h("div", { className: "line" }, h("div", {}, h("b", {}, what)), more && h("div", { className: "muted small" }, more));
+  const ask = tile(state.waiting ? `${state.waiting} request${state.waiting === 1 ? " is" : "s are"} waiting for you` : "Nothing is waiting for you", state.waiting ? to("approvals", { className: "button main" }, "Review requests") : null);
+  const may = tile("What AI may do", to("permissions", { className: "button" }, "Change permissions"));
+  const recent = tile("Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("Outages today", to("watch", { className: "button" }, "See outages and watch list"));
+  may.body.replaceChildren(line(modeName(state), modeText(state)));
+  const load = async (key, path, body, draw) => {
+    if (seen[key]) draw(seen[key]);
+    try { const data = await api(path); if (mine !== visit) return; seen[key] = data; draw(data); }
+    catch (error) { if (mine === visit) body.replaceChildren(note("bad", error.message)); }
+  };
+  if (state.waiting) load("waiting", "/approvals", ask.body, (data) => ask.body.replaceChildren(...data.waiting.slice(0, 3).map((item) => line(item.view.title, `${item.view.where ? item.view.where + ". " : ""}Asked by ${item.app || "an AI app"}.`))));
+  else ask.body.replaceChildren(h("p", { className: "muted" }, state.changes ? "When an AI app asks for a change, it shows up here." : "AI apps can only look things up, so they can\u2019t ask for changes."));
+  load("recent", "/history?group=changes&days=30&limit=3", recent.body, (data) => recent.body.replaceChildren(...(!data.enabled ? [h("p", { className: "muted" }, "History is not turned on.")] : !data.items.length ? [h("p", { className: "muted" }, "No changes lately.")]
+    : data.items.map((item) => line((item.failed ? "Failed: " : "") + (item.detail || item.what), [whenText(Date.parse(item.at)), item.askedBy && `asked by ${item.askedBy}`, item.approvedBy && `approved by ${item.approvedBy}`].filter(Boolean).join(", "))))));
+  load("outages", "/outages?days=1", outages.body, (data) => outages.body.replaceChildren(...(data.items.length ? data.items.slice(0, 3).map((item) => line([item.name, item.domain].filter(Boolean).join(", "), `Down at ${whenText(Date.parse(item.start))}${item.how === "open" ? ", still down" : item.end ? `, back at ${whenText(Date.parse(item.end))}` : ""}`)) : [h("p", { className: "muted" }, data.summary)])));
+  const check = async () => {
+    if (seen.pbx) drawPbx(seen.pbx);
+    for (;;) {
+      if (!document.hidden) {
+        try { const data = await api("/overview"); if (mine !== visit) return; seen.pbx = data; drawPbx(data); }
+        catch (error) {
+          if (mine !== visit) return;
+          delete seen.pbx; headline.textContent = "Your PBX could not be checked"; lead.textContent = `${host}. ${error.message}`; stats.replaceChildren(); problems.replaceChildren(h("li", {}, to("connections", {}, "Check the PBX connection")));
+        }
+      }
+      await new Promise((wait) => setTimeout(wait, 60000));
+      if (mine !== visit) return;
+    }
+  };
+  check();
+  return [h("section", { className: "card hero" }, headline, lead, stats, problems, waves), h("div", { className: "tiles" }, ask.card, may.card, recent.card, outages.card)];
 }
 // Phone notifications: a buzz the moment a change is waiting for approval.
 function notificationsBox() {
@@ -695,20 +857,24 @@ function updatesCard() {
 // Line icons for the left menu. Fixed strings written here, never page data.
 const ICONS = {
   watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
-  pbx: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h3"/><circle cx="16" cy="16" r="1.2"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5M10 21v-6h4v6"/>',
+  permissions: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  activity: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  more: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  signout: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
   certificates: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 8h6M7 11h4"/><circle cx="16" cy="14" r="3"/><path d="M14.5 16.5V21l1.5-1 1.5 1v-4.5"/>',
-  changes: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  approvals: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
-  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  alerts: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14.5c2.2.3 3.6 2 4 4.5"/>',
-  connections: '<path d="M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.5-1.5A4.5 4.5 0 0 1 17.5 18z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/>',
+  connections: '<path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/>',
   updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
   signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
   captures: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
-  voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
 };
 const icon = (name) => { const box = h("span", { className: "side-icon", "aria-hidden": "true" }); box.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`; return box; };
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
@@ -747,110 +913,104 @@ function connectionsCard() {
   open.addEventListener("click", () => run(open, spot, "Unlocking\u2026", async () => { await sure("/connections/unlock", {}); location.href = "/admin-connections/"; }));
   return section("+", "", "AWS, Microsoft 365 and Cloudflare", "These keys are the most sensitive thing on this server. Unlock them with your passkey or password. The page opens for 15 minutes and then locks again. An AI app cannot do this for you.", open, spot);
 }
-// The switch that lets AI apps ask for changes, and the way to the requests.
-// The one button most people need: let AI apps work without approval links for a while.
-function workFreely(state, refresh) {
-  const spot = h("div", { className: "stack" }), id = "w" + ++ids;
-  const free = state.freeMode?.on;
-  const timer = h("select", { id }, [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"], [480, "8 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const go = h("button", { type: "button", className: "main" }, "Let AI work freely"), stop = h("button", { type: "button" }, "Turn off now");
-  go.addEventListener("click", () => run(go, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: true, minutes: Number(timer.value) }); await refresh(); }));
-  stop.addEventListener("click", () => run(stop, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: false }); await refresh(); }));
-  const until = state.freeMode?.until ? ` until ${whenText(state.freeMode.until)}` : "";
-  const names = { sensitive: "sensitive settings", deletes: "deletes", bigdeletes: "tenant deletes", system: "system and software updates" };
-  const missing = Object.keys(names).filter((name) => free && !(state.freeMode.covers || []).includes(name)).map((name) => names[name]);
-  return section(free ? "!" : "\u25B6", free ? "now" : "", free ? `AI is working freely${until}` : "Let AI work freely",
-    free ? "Every change runs right away: no approval links and no cards, deletes and software updates included. A snapshot is taken before each delete, and everything is in History." + (missing.length ? ` Not covered by this server's settings: ${missing.join(", ")}.` : "") + " Only AWS changes still ask."
-      : "One button for everything: everyday and sensitive changes, deletes, tenants, DNS, software updates and reboots run with no approval links and no cards for the time you pick. It turns itself off when the time is up. Updating or restarting this server doesn\u2019t change that.",
-    free ? stop : h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, go), spot);
-}
-function changesCard(state, refresh) {
-  const spot = h("div", { className: "stack" }), on = state.changes;
-  const flip = h("button", { type: "button" }, on ? "Turn off" : "Turn on");
-  flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => { await sure("/changes", { on: !on }); await refresh(); }));
-  return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? (state.noAskChanges ? "AI apps can make everyday changes right away. Risky ones follow the switches below." : "AI apps can ask for a change. Nothing happens until you approve it.") : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
-    h("div", { className: "stack" }, spot, on && h("p", { className: "muted small" }, "Everyday changes: creating accounts, names, buttons, DIDs and similar. Sensitive changes: call forwarding, trunks, dial plans, tenant settings and greetings."), on && goAheadChoice(state, spot, refresh),
-      on && sensitiveRow(state, refresh),
-      on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
-}
-// One choice for everyday and sensitive changes: ask me first, or go ahead for a set time.
-const GO_TIMERS = { 60: "1 hour", 1440: "1 day", 10080: "1 week" };
-function goAheadChoice(state, spot, refresh) {
-  const going = state.noAskChanges, id = "g" + ++ids;
-  const timer = h("select", { id }, Object.entries(GO_TIMERS).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
-  const button = h("button", { type: "button", className: going ? "" : "main" }, going ? "Back to asking me" : "Let AI apps go ahead");
-  button.addEventListener("click", () => run(button, spot, "Saving\u2026", async () => {
-    await sure("/go-ahead", going ? { on: false } : { on: true, ...(timer.value ? { minutes: Number(timer.value) } : {}) });
-    await refresh();
-  }));
-  return h("div", { className: "stack goahead" },
-    h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), going ? "Go ahead" : "Ask me first"),
-    h("p", { className: "muted" }, going
-      ? `AI apps make these changes right away. Each one is logged, and you get a receipt of what changed. ${state.noAskChangesUntil ? `This lasts until ${whenText(state.noAskChangesUntil)}, then it asks again.` : "This stays on until you turn it off."}`
-      : "AI apps show a card, and nothing happens until you approve it on the approval page."),
-    h("div", { className: "perm-act" }, !going && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), button),
-    !going && h("p", { className: "muted small" }, "Going ahead asks for your passkey or password once. It never covers the dangerous changes below."));
-}
-// Sensitive changes keep their own on/off, so forwarding and trunks stay blocked until you allow them.
-function sensitiveRow(state, refresh) {
-  const item = (state.permissions || []).find((one) => one.name === "sensitive");
-  return item && h("div", { className: "stack" }, h("ul", { className: "perms" }, permRow(item, refresh, false)),
-    h("p", { className: "muted small" }, item.on ? (item.noAsk ? "Go ahead covers these too, until the same time." : "These still ask you first.") : "These are blocked until you turn this on. Turning it on asks for your passkey or password."));
-}
-// "Ask me each time" for one kind of change. Off means the AI app does it without a link.
-function askChoice(name, noAsk, spot, refresh) {
-  const id = "a" + ++ids, box = h("input", { type: "checkbox", id, checked: !noAsk });
-  box.addEventListener("change", () => run(box, spot, "Saving\u2026", async () => {
-    try { await sure("/no-ask", { name, noAsk: !box.checked }); } catch (error) { box.checked = !box.checked; throw error; }
-    await refresh();
-  }));
-  return h("div", { className: "ask" }, box, h("label", { htmlFor: id }, "Ask me on the approval page before each change",
-    h("span", { className: "muted small" }, noAsk ? "Off: AI apps do these changes right away, without a link. Each one is still logged." : "Uncheck to let AI apps do these without asking. Needs your passkey or password.")));
-}
-// What AI apps may do: one switch per kind of risky change, with an optional timer.
-const TIMER_NAMES = { 15: "15 minutes", 60: "1 hour", 240: "4 hours", 1440: "1 day" };
-const whenText = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-function permRow(item, refresh, withAsk = true) {
-    const spot = h("div", { className: "stack" }), id = "p" + ++ids;
-    // One hour is the starting choice, so a switch does not stay on by accident. "Until I turn it off" is last.
-    const timer = h("select", { id }, Object.entries(TIMER_NAMES).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
-    const flip = h("button", { type: "button", className: item.on ? "" : "main" }, item.on ? "Turn off" : "Turn on");
-    flip.disabled = !item.on && !item.allowedByProfile;
-    flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => {
-      await sure("/permissions", item.on ? { name: item.name, on: false } : { name: item.name, on: true, ...(timer.value ? { minutes: Number(timer.value) } : {}) });
-      await refresh();
-    }));
-    const status = item.on
-      ? `On${item.until ? `, turns off ${whenText(item.until)}` : ""}. ${item.changedBy === "server settings" ? "Set by the server settings" : `Turned on by ${item.changedBy}${item.changedAt ? `, ${whenText(item.changedAt)}` : ""}`}.`
-      : `Off${item.changedAt && item.changedBy !== "server settings" ? `. Turned off by ${item.changedBy}, ${whenText(item.changedAt)}` : ""}.`;
-    return h("li", { className: "perm" + (item.on ? " is-on" : "") },
-      h("div", { className: "perm-text" }, h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), item.title), h("p", { className: "muted" }, item.covers),
-        h("p", { className: "perm-state" }, status),
-        !item.allowedByProfile && h("p", { className: "muted small" }, `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${item.profileNeeded}.`)),
-      h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip),
-      withAsk && item.on && askChoice(item.name, item.noAsk, spot, refresh), spot);
+// --- What AI apps may do ---
+// Three choices, and under Advanced one level for each kind of change. Allowing less is instant; allowing more asks who is here.
+const LEVEL_NAMES = { block: "Blocked", ask: "Ask me first", run: "Don\u2019t ask" };
+const whenText = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const modeOf = (state) => (state.freeMode?.on ? "free" : !state.changes ? "look" : "ask");
+const kindsOf = (state) => [
+  { name: "everyday", title: "Everyday changes", covers: "Accounts, names, buttons, phone numbers and similar.", level: state.noAskChanges ? "run" : "ask", until: state.noAskChanges ? state.noAskChangesUntil : null, allowed: true },
+  ...(state.permissions || []).map((item) => ({ ...item, level: !item.on ? "block" : item.noAsk ? "run" : "ask", until: item.on ? item.until : null, allowed: item.allowedByProfile })),
+];
+const isCustom = (state) => modeOf(state) === "ask" && kindsOf(state).some((kind) => kind.level !== (kind.name === "everyday" ? "ask" : "block"));
+const MODE_NAMES = { look: "Look only", ask: "Ask me first", free: "Work freely for a set time" };
+const MODE_TEXTS = {
+  look: "AI apps can read and answer questions. They can\u2019t change anything.",
+  ask: "You approve each everyday change. Sensitive changes and deletes stay blocked until you allow them under Advanced.",
+  free: "Every change runs right away for the time you pick, deletes and software updates included. Then it goes back to asking. Only AWS changes still ask.",
+};
+const modeName = (state) => (modeOf(state) === "free" ? `Working freely until ${whenText(state.freeMode.until)}` : MODE_NAMES[modeOf(state)] + (isCustom(state) ? ", with your own settings" : ""));
+function modeText(state) {
+  if (modeOf(state) === "free") {
+    const missed = (state.permissions || []).filter((item) => !(state.freeMode.covers || []).includes(item.name)).map((item) => item.title);
+    return `Every change runs right away. Only AWS changes still ask.${missed.length ? ` Not covered, because the server settings don\u2019t allow it: ${missed.join(", ")}.` : ""}`;
   }
-// One password for all three dangerous switches, with one short timer shared by them.
-function allThree(state, refresh) {
-  const danger = (state.permissions || []).filter((item) => item.name !== "sensitive"), spot = h("div", { className: "stack" }), id = "p" + ++ids;
-  const anyOn = danger.some((item) => item.on), allowed = danger.every((item) => item.allowedByProfile);
-  const timer = h("select", { id }, [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const on = h("button", { type: "button", className: "main" }, "Turn on all three"), off = h("button", { type: "button" }, "Turn all off");
-  on.disabled = !allowed;
-  on.addEventListener("click", () => run(on, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: true, minutes: Number(timer.value) }); await refresh(); }));
-  off.addEventListener("click", () => run(off, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: false }); await refresh(); }));
-  // The "Ask me on the approval page" boxes, all three together. Asking is the safe side, so it is instant.
-  const allOn = danger.every((item) => item.on), askCount = danger.filter((item) => item.on && !item.noAsk).length;
-  const askTimer = h("select", { id: id + "a" }, [[15, "15 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const askAll = h("button", { type: "button" }, "Ask me on all three"), stopAsk = h("button", { type: "button", className: "main" }, "Stop asking on all three");
-  askAll.disabled = !danger.some((item) => item.on && item.noAsk); stopAsk.disabled = !allOn || askCount === 0;
-  askAll.addEventListener("click", () => run(askAll, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: false }); await refresh(); }));
-  stopAsk.addEventListener("click", () => run(stopAsk, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: true, minutes: Number(askTimer.value) }); await refresh(); }));
-  const askText = !allOn ? "Turn all three on first to change how they ask." : askCount === 3 ? "Right now every delete and system change shows you an approval card." : askCount === 0 ? `Right now none of them ask you. They run right away and give you a receipt${danger[0].noAskUntil ? `. Asking comes back ${whenText(danger[0].noAskUntil)}` : ""}.` : `Right now ${askCount} of 3 ask you first.`;
-  return h("div", { className: "stack" }, h("p", { className: "muted" }, "Doing a big clean-up? One password turns on all three, for the same short time."),
-    h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, on, anyOn && off),
-    h("p", { className: "muted" }, h("b", {}, "Ask me on the approval page before each change. "), askText),
-    h("div", { className: "perm-act" }, h("label", { htmlFor: id + "a", className: "sr" }, "How long to stop asking"), askTimer, stopAsk, askAll), spot);
+  if (!isCustom(state)) return MODE_TEXTS[modeOf(state)];
+  const kinds = kindsOf(state), list = (level) => kinds.filter((kind) => kind.level === level).map((kind) => kind.title).join(", ");
+  return [["run", "Runs without asking"], ["ask", "Asks you first"], ["block", "Blocked"]].filter(([level]) => list(level)).map(([level, name]) => `${name}: ${list(level)}.`).join(" ");
+}
+let confirmingFree = false, freeMinutes = "60", advancedOpen = false, levelMinutes = "60";
+function modeChoice(state, refresh) {
+  const mode = modeOf(state), spot = h("div", { className: "stack" }), confirm = h("div", {});
+  const sensitive = (state.permissions || []).find((item) => item.name === "sensitive");
+  const buttons = Object.keys(MODE_NAMES).map((id) => {
+    const on = id === mode, name = on ? modeName(state) : MODE_NAMES[id];
+    const button = h("button", { type: "button", className: "mode", "aria-pressed": String(on) }, h("span", { className: "mode-dot", "aria-hidden": "true" }), h("span", { className: "mode-text" }, h("b", {}, name), h("span", { className: "muted" }, on ? modeText(state) : MODE_TEXTS[id])));
+    button.addEventListener("click", async () => {
+      spot.replaceChildren();
+      if (id === "free") { if (on) return; confirmingFree = true; drawConfirm(); return confirm.scrollIntoView({ block: "center" }); }
+      confirmingFree = false; drawConfirm();
+      if (on) return;
+      buttons.forEach((other) => { other.disabled = true; });
+      try { await sure("/ai-mode", { mode: id }); await refresh(); }
+      catch (error) { if (error.status === 401) return start(); spot.replaceChildren(note("bad", error.message)); }
+      finally { buttons.forEach((other) => { other.disabled = false; }); }
+    });
+    return button;
+  });
+  function drawConfirm() {
+    if (!confirmingFree || mode === "free") return confirm.replaceChildren();
+    const id = "w" + ++ids, box = h("div", { className: "stack" });
+    const timer = h("select", { id, onchange: (event) => { freeMinutes = event.target.value; } }, [["15", "15 minutes"], ["60", "1 hour"], ["240", "4 hours"], ["480", "8 hours"]].map(([value, text]) => h("option", { value, selected: value === freeMinutes }, text)));
+    const go = h("button", { type: "button", className: "main" }, "Let AI work freely");
+    const allowed = sensitive?.allowedByProfile !== false, missed = (state.permissions || []).filter((item) => !item.allowedByProfile).map((item) => item.title);
+    go.disabled = !allowed;
+    go.addEventListener("click", () => run(go, box, "Saving\u2026", async () => { await sure("/work-freely", { on: true, minutes: Number(timer.value) }); confirmingFree = false; await refresh(); }));
+    confirm.replaceChildren(h("section", { className: "card stack confirm-free" }, h("div", {}, h("h2", {}, "Let AI work freely?"),
+      h("p", { className: "muted" }, "Changes, deletes, software updates and reboots will run with no approval links and no cards. A snapshot is taken before accounts are deleted, and everything is in History. Only AWS changes still ask.")),
+      !allowed ? note("bad", `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${sensitive.profileNeeded}.`) : missed.length > 0 && note("note", `The server settings don\u2019t allow these, so they stay blocked: ${missed.join(", ")}.`),
+      h("div", { className: "row" }, h("div", {}, h("label", { htmlFor: id }, "For how long"), timer), go, h("button", { type: "button", onclick: () => { confirmingFree = false; drawConfirm(); } }, "Cancel")), box));
+  }
+  drawConfirm();
+  return h("div", { className: "stack" }, h("div", { className: "modes", role: "group", "aria-label": "What AI may do" }, buttons), spot, confirm);
+}
+function permissionsPage(state, refresh) {
+  const open = modeOf(state) === "ask", look = modeOf(state) === "look";
+  // With Look only, nothing can change whatever each kind was set to before, so every row says Blocked.
+  const kinds = kindsOf(state).map((kind) => (look ? { ...kind, level: "block", until: null, changedBy: null } : kind)), everyday = kinds[0], timerId = "t" + ++ids;
+  const timer = h("select", { id: timerId, disabled: !open, onchange: (event) => { levelMinutes = event.target.value; } }, [["60", "1 hour"], ["240", "4 hours"], ["1440", "1 day"], ["", "Until I change it"]].map(([value, text]) => h("option", { value, selected: value === levelMinutes }, text)));
+  const rows = kinds.map((kind) => {
+    const id = `level-${kind.name}`, spot = h("div", { className: "stack" });
+    // While everyday changes don't ask, sensitive settings that are allowed don't ask either.
+    const follows = kind.name === "sensitive" && everyday.level === "run";
+    const choices = kind.name === "everyday" && !look ? ["ask", "run"] : ["block", "ask", "run"];
+    const select = h("select", { id, disabled: !open || (!kind.allowed && kind.level === "block") }, choices.map((level) => h("option", { value: level, selected: level === kind.level, disabled: level !== kind.level && ((level !== "block" && !kind.allowed) || (follows && level === "ask")) }, LEVEL_NAMES[level])));
+    select.addEventListener("change", async () => {
+      const level = select.value;
+      select.disabled = true; spot.replaceChildren();
+      try { await sure("/permission-level", { name: kind.name, level, ...(timer.value ? { minutes: Number(timer.value) } : {}) }); await refresh(); document.getElementById(id)?.focus({ preventScroll: true }); }
+      catch (error) { if (error.status === 401) return start(); select.value = kind.level; select.disabled = false; spot.replaceChildren(note("bad", error.message)); }
+    });
+    const status = [
+      kind.until && kind.level !== "block" && `${kind.name === "everyday" ? "Asks again" : "Blocked again"} ${whenText(kind.until)}.`,
+      kind.name !== "everyday" && kind.level === "run" && kind.noAskUntil && kind.noAskUntil !== kind.until && !(kind.until && kind.until < kind.noAskUntil) && `Asks again ${whenText(kind.noAskUntil)}.`,
+      kind.changedBy && (kind.changedBy === "server settings" ? kind.level !== "block" && "Set by the server settings." : `Last changed by ${kind.changedBy}${kind.changedAt ? `, ${whenText(kind.changedAt)}` : ""}.`),
+      follows && kind.level === "run" && "Follows everyday changes.",
+      kind.name === "everyday" && kinds.some((item) => item.name === "sensitive" && item.level === "ask") && "If you choose Don\u2019t ask here, sensitive settings stop asking too.",
+      !kind.allowed && `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${kind.profileNeeded}.`,
+    ].filter(Boolean).join(" ");
+    return h("li", { className: "level" }, h("div", { className: "perm-text" }, h("label", { htmlFor: id }, kind.title), h("p", { className: "muted small" }, kind.covers), status && h("p", { className: "perm-state" + (open && kind.level !== "block" && kind.name !== "everyday" ? " is-on" : "") }, status)), select, spot);
+  });
+  const spot = h("div", { className: "stack" }), normal = isCustom(state) && h("button", { type: "button" }, "Back to normal");
+  if (normal) normal.addEventListener("click", () => run(normal, spot, "Saving\u2026", async () => { await sure("/ai-mode", { mode: "ask" }); await refresh(); }));
+  return [pageTitle(PAGES.permissions, "Choose what AI apps may do on your PBX."),
+    modeChoice(state, refresh),
+    h("details", { className: "card advanced", open: advancedOpen, ontoggle: (event) => { advancedOpen = event.target.open; } },
+      h("summary", {}, h("span", {}, h("b", {}, "Advanced"), h("span", { className: "muted small" }, open ? "Set each kind of change separately" : "Choose Ask me first to change these"))),
+      h("div", { className: "stack" }, h("div", { className: "level-time" }, h("label", { htmlFor: timerId }, "When I allow more, it lasts"), timer),
+        h("ul", { className: "perms levels" }, rows), normal && h("div", { className: "row" }, normal, h("p", { className: "muted small" }, "Everyday changes ask first, everything else is blocked.")), spot)),
+    h("p", { className: "muted" }, "Allowing more asks for your passkey or password. Allowing less is instant. Creating a tenant, DNS and AWS changes always ask, except that AI working freely covers tenants and DNS."),
+    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`)];
 }
 // Email alerts: the administrator's own mail server, who gets the emails, and which alerts to send.
 function emailCard() {
@@ -956,42 +1116,49 @@ function watchListCard() {
   }
   return card;
 }
-function permissionsCard(state, refresh) {
-  const rows = (state.permissions || []).filter((item) => item.name !== "sensitive").map((item) => permRow(item, refresh));
-  return section("\u26BF", "", "Dangerous changes", "Deleting things and system-wide changes are always off until you turn one on. Each has its own switch and timer, and you choose whether you\u2019re asked before each change.", null,
-    allThree(state, refresh),
-    h("ul", { className: "perms" }, rows),
-    note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."),
-    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`));
-}
 // Where a person approves or denies what an AI app asked for.
 let approvalTimer = 0;
-async function approvalPage() {
+async function approvalPage(mine) {
   clearTimeout(approvalTimer);
   const first = location.hash.slice(1);
   const data = await api("/approvals" + (first ? "?id=" + encodeURIComponent(first) : ""));
-  if (!data.admin) return;
-  signedIn(data);
-  const again = () => { approvalTimer = setTimeout(async () => { if (document.querySelector("dialog[open]") || main.querySelector("button:disabled")) return again(); try { const next = await api("/approvals"); if (next.changes !== data.changes || next.waiting.map((item) => item.id).join() !== data.waiting.map((item) => item.id).join()) return approvalPage(); } catch (error) { if (error.status === 401) return start(); } again(); }, 3000); };
+  if (!data.admin || mine !== visit) return;
+  let decided = false;
+  const again = () => { approvalTimer = setTimeout(async () => {
+    if (document.querySelector("dialog[open]") || main.querySelector("button:disabled")) return again();
+    try {
+      const next = await api("/approvals");
+      if (mine !== visit || decided) return;
+      if (next.changes !== data.changes || next.waiting.map((item) => item.id).join() !== data.waiting.map((item) => item.id).join()) return await approvalPage(mine);
+      paintFrame(next);
+    } catch (error) { if (mine !== visit) return; if (error.status === 401) return start(); }
+    again();
+  }, 3000); };
   const done = async (yes, item, applying) => {
-    history.replaceState(null, "", "/approve"); clearTimeout(approvalTimer);
-    const back = h("a", { className: "button", href: "/approve" }, "See other requests");
-    if (!yes) return show(true, title("Denied", "Nothing was changed."), back);
-    if (!applying) return show(true, title("Approved", `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.`), back);
-    show(true, title("Approved. Applying it now\u2026", "You don\u2019t need to go back to your AI app. It will read the result by itself."), back);
+    if (mine !== visit) return;
+    decided = true; clearTimeout(approvalTimer);
+    history.replaceState(null, "", "/approve"); drawnAt = location.href;
+    const rest = { ...data, waiting: data.waiting.filter((other) => other.id !== item.id) };
+    const back = () => to("approvals", { className: "button" }, "See other requests"), tell = (head, text, ...more) => { if (mine === visit) frame("approvals", rest, pageTitle(head, text), ...more, back()); };
+    if (!yes) return tell("Denied", "Nothing was changed.");
+    if (!applying) return tell("Approved", `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.`);
+    tell("Approved. Applying it now\u2026", "You don\u2019t need to go back to your AI app. It will read the result by itself.");
     // Wait for the change to finish, then show what happened.
     for (let tries = 0; tries < 60; tries++) {
       await new Promise((wait) => setTimeout(wait, 1500));
+      if (mine !== visit) return;
       let next; try { next = await api("/approvals?id=" + encodeURIComponent(item.id)); } catch (error) { if (error.status === 401) return start(); continue; }
-      if (next.state === "done") return show(true, title(next.failed ? "It did not go through" : "Done", next.failed ? "Nothing may have changed. Check the details below before trying again." : "The change was applied. Your AI app will report the same result."), next.result && h("pre", { className: "scroll" }, next.result), back);
+      rest.waiting = next.waiting; rest.freeMode = next.freeMode;
+      if (next.state === "done") return tell(next.failed ? "It did not go through" : "Done", next.failed ? "Nothing may have changed. Check the details below before trying again." : "The change was applied. Your AI app will report the same result.", ...(next.result ? [h("pre", { className: "scroll" }, next.result)] : []));
       if (next.state === "gone") break;
     }
-    show(true, title("Still working, or finished", `Ask ${item.app || "your AI app"} for the result, or check the PBX.`), back);
+    tell("Still working, or finished", `Ask ${item.app || "your AI app"} for the result, or check the PBX.`);
   };
   const list = data.waiting.sort((a, b) => (b.id === first) - (a.id === first));
   const old = { approved: "This was already approved.", denied: "This was already denied. Nothing was changed.", expired: "This request has expired. Nothing was changed.", gone: "This request is finished or has expired." }[data.state];
-  show(false, title(list.length ? "Approve this change?" : "Nothing to approve", !data.changes ? "Changes are turned off. AI apps can only look things up." : list.length ? "Only approve what you asked for yourself." : old || "When an AI app asks for a change, it shows up here."),
-    list.length > 0 && old && first && note("note", old), list.map((item) => requestCard(item, done)), h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+  frame("approvals", data, pageTitle(PAGES.approvals, list.length ? "Only approve what you asked for yourself." : null),
+    old && first && note("note", old), list.map((item) => requestCard(item, done)),
+    !list.length && h("section", { className: "card stack" }, h("div", {}, h("h2", {}, "Nothing to approve"), h("p", { className: "muted" }, data.changes ? "When an AI app asks for a change, it shows up here." : "AI apps can only look things up, so they can\u2019t ask for changes.")), !data.changes && h("div", {}, to("permissions", { className: "button" }, "Change permissions"))));
   again();
 }
 const NAMES = { cfa: "Forward all calls to", cfb: "Forward to when busy", ani: "Outgoing caller ID", e911: "Emergency number" };
@@ -1013,14 +1180,15 @@ function requestCard(item, done) {
     spot, h("div", { className: "row" }, approve, deny));
 }
 // Lists the calls that have a capture, and saves the chosen file on this computer.
-async function capturePage() {
+async function capturePage(mine) {
   const ask = new URLSearchParams(location.search), wanted = ask.get("call") || "";
   let last = ""; try { last = localStorage.getItem("vodia-tenant") || ""; } catch {}
   let data;
   const load = (domain, page) => api("/captures?" + new URLSearchParams({ domain, page }));
+  const around = api("/approvals"); around.catch(() => {});
   try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
-  if (!data.admin) return;
-  signedIn(data);
+  const who = await around;
+  if (!data.admin || mine !== visit) return;
   const person = (text) => { const found = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(text); if (!found) return text || "Unknown"; const [, name, number] = found; return !name || name === number || number.startsWith("+") ? name || number : `${name} (${number})`; };
   const save = async (call) => {
     const reply = await fetch("/setup-api/captures/file?" + new URLSearchParams({ domain: data.domain, call })).catch(() => { throw new Error("The server did not answer. Try again."); });
@@ -1029,7 +1197,7 @@ async function capturePage() {
     document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
   const button = (call, main) => { const spot = h("div", { className: "stack" }), el = h("button", { type: "button", className: main ? "main" : "" }, "Download"); el.addEventListener("click", () => run(el, spot, "Downloading\u2026", async () => { await save(call); spot.replaceChildren(note("good", "Saved. Open it with Wireshark.")); })); return [el, spot]; };
-  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", "/pcap?" + new URLSearchParams({ domain })); await start(); };
+  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", "/pcap?" + new URLSearchParams({ domain })); await openPage(); };
   const id = "t" + ++ids, pick = h("select", { id, onchange: (event) => choose(event.target.value) }, data.domains.map((name) => h("option", { value: name, selected: name === data.domain }, name)));
   const rows = (calls) => calls.map((call) => { const [el, spot] = button(call.id); const long = Math.max(0, Math.round(call.end - call.start));
     return h("li", {}, h("span", { className: "who" }, `${person(call.from)} \u2192 ${person(call.to)}`, h("span", { className: "when" }, `${new Date(call.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} \u00b7 ${call.answered ? (long < 60 ? `${long} seconds` : `${Math.floor(long / 60)} min ${long % 60} s`) : "not answered"} \u00b7 call ${call.id}`)), el, spot); });
@@ -1039,11 +1207,13 @@ async function capturePage() {
   older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read }; list.append(...rows(next.calls)); older.hidden = !next.more; count(); }));
   count();
   const [first, firstSpot] = wanted ? button(wanted, true) : [];
-  show(false, title("Download a call capture", "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app."),
+  frame("captures", who, pageTitle(PAGES.captures, "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app."),
     wanted && h("section", { className: "card stack" }, h("h2", {}, `Call ${wanted}`), h("p", { className: "muted" }, data.domain), h("div", { className: "row" }, first), firstSpot),
     h("section", { className: "card stack" }, h("div", {}, h("label", { htmlFor: id }, "Tenant"), pick), h("h2", {}, "Calls with a capture"), list, none, spot, h("div", { className: "row" }, older),
-      note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")),
-    h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+      note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")));
+  // Keeps the menu's badge and the red bar right while this page is open.
+  const keep = () => { watch = setTimeout(async () => { if (!document.hidden) { const next = await api("/approvals").catch(() => null); if (mine !== visit) return; if (next) paintFrame(next); } keep(); }, 15000); };
+  keep();
 }
 async function joinPage(token) {
   top_.replaceChildren();
@@ -1060,12 +1230,17 @@ async function joinPage(token) {
   password.input.focus();
 }
 async function start() {
-  clearTimeout(approvalTimer);
+  const mine = newVisit();
+  drawnAt = location.href;
   const token = location.pathname.startsWith("/join") ? location.hash.slice(1) : "";
   if (token) return joinPage(token);
   const pair = location.pathname === "/setup" ? new URLSearchParams(location.search).get("pair") : null;
-  try { const who = await api("/me"); PhoneApp.check(who.signIn?.phones); if (pair && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(pair)) return pairHerePage(pair); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin && location.pathname.startsWith("/pcap")) await capturePage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
-  catch (error) { if (error.status === 401) signInPage(); else show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again")); }
+  try {
+    const who = await api("/me");
+    if (mine !== visit) return;
+    PhoneApp.check(who.signIn?.phones);
+    if (pair && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(pair)) return pairHerePage(pair);
+    if (who.admin) await openPage(); else personPage(who);
+  } catch (error) { if (mine === visit) pageProblem(error); }
 }
-window.addEventListener("hashchange", () => { if (location.pathname.startsWith("/approve") && location.hash) start(); });
 start();

@@ -17,6 +17,7 @@ import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
 import QRCode from "qrcode";
 import { createPush } from "./push-v1.js";
+import { buildOverview } from "./overview-v1.js";
 import { setAiKeyStore, aiKeyStatus, saveAiKey, removeAiKey, tenantAiKeys } from "./ai-keys-v1.js";
 import { redactSensitive } from "./redact.js";
 import { checkUpload, majorOf } from "./certs-v1.js";
@@ -336,7 +337,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const permissionNow = (name) => desk.permission(name);
   route("get", "/approvals", "admin", (req, _res, who) => {
     const one = req.query.id ? desk.get(req.query.id) : null;
-    return { ...me(who.user, who.csrf), changes: desk.changesOn(), time: now(), waiting: desk.waiting().map(shown), ...(req.query.id ? { state: one?.state || "gone", ...(one?.state === "done" ? { result: String(one.result?.content?.[0]?.text || "").slice(0, 3000), failed: Boolean(one.result?.isError) } : {}) } : {}) };
+    return { ...me(who.user, who.csrf), changes: desk.changesOn(), freeMode: desk.freeMode(), time: now(), waiting: desk.waiting().map(shown), ...(req.query.id ? { state: one?.state || "gone", ...(one?.state === "done" ? { result: String(one.result?.content?.[0]?.text || "").slice(0, 3000), failed: Boolean(one.result?.isError) } : {}) } : {}) };
   });
   route("post", "/approvals/decide", "admin", (req, _res, who) => {
     const id = String(req.body?.id || ""), seal = String(req.body?.seal || ""), yes = req.body?.yes === true;
@@ -429,6 +430,54 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     log(on ? "setup_permission_on" : "setup_permission_off", who, { permission: name, minutes });
     return { ok: true, permissions: permissionList(), server: approvalSnapshot() };
   });
+  // --- The AI permissions page: one choice (look only, ask me first, work freely), and one level per kind of change. ---
+  // "Work freely" itself is /work-freely above. Every step that allows less is instant; every step that allows more needs proof.
+  const permissionAnswer = () => ({ ok: true, changes: desk.changesOn(), permissions: permissionList(), noAskChanges: desk.noAsk("changes"), noAskChangesUntil: desk.goAheadUntil("changes"), freeMode: desk.freeMode(), server: approvalSnapshot() });
+  route("post", "/ai-mode", "admin", (req, _res, who) => {
+    const mode = String(req.body?.mode || ""), by = `user:${who.user.id}`;
+    if (mode !== "look" && mode !== "ask") throw new Problem(422, "Choose Look only or Ask me first.");
+    if (mode === "ask" && !desk.changesOn()) extra.prove(req, who, "changes-on");
+    // Free mode ends in both cases. Otherwise it would come back when changes are turned on again.
+    if (desk.freeMode().on) desk.stopFree(by);
+    if (mode === "look") { if (desk.changesOn()) desk.setChanges(false, by); }
+    else {
+      if (!desk.changesOn()) desk.setChanges(true, by);
+      // Back to normal: everyday changes ask, every other kind is blocked until a person allows it again.
+      if (desk.noAsk("changes")) desk.setNoAsk("changes", false, by);
+      for (const name of Object.keys(PERMISSIONS)) {
+        if (desk.permission(name).on) desk.setPermission(name, false, null, by);
+      }
+    }
+    log("setup_ai_permissions", who, { kind: mode === "look" ? "Look only" : "Ask me first, everything else blocked" });
+    return permissionAnswer();
+  });
+  const LEVELS = ["block", "ask", "run"], LEVEL_TIMERS = [60, 240, 1440];
+  const levelOf = (name) => name === "everyday" ? (desk.noAsk("changes") ? "run" : "ask") : !desk.permission(name).on ? "block" : desk.noAsk(name) ? "run" : "ask";
+  route("post", "/permission-level", "admin", (req, _res, who) => {
+    const name = String(req.body?.name || ""), level = String(req.body?.level || ""), by = `user:${who.user.id}`;
+    if (name !== "everyday" && !Object.hasOwn(PERMISSIONS, name)) throw new Problem(422, "Choose a kind of change.");
+    if (!LEVELS.includes(level)) throw new Problem(422, "Choose Blocked, Ask me first or Don't ask.");
+    if (name === "everyday" && level === "block") throw new Problem(422, "To block everyday changes, choose Look only.");
+    const minutes = req.body?.minutes == null || req.body.minutes === "" ? null : Number(req.body.minutes);
+    if (minutes !== null && !LEVEL_TIMERS.includes(minutes)) throw new Problem(422, "Choose how long it lasts.");
+    if (!desk.changesOn()) throw new Problem(409, "Choose Ask me first before changing these.");
+    if (desk.freeMode().on) throw new Problem(409, "AI is working freely. Stop that first.");
+    if (name === "sensitive" && level === "ask" && desk.noAsk("changes")) throw new Problem(409, "Sensitive settings follow everyday changes while those don't ask. Set everyday changes to Ask me first.");
+    const before = levelOf(name);
+    if (before === level) return permissionAnswer();
+    if (LEVELS.indexOf(level) > LEVELS.indexOf(before)) {
+      if (name !== "everyday" && !profileAllows(name)) throw new Problem(409, `The server settings do not allow this. Set VODIA_ADMIN_PROFILE=${PERMISSIONS[name].profile} on the server first.`);
+      extra.prove(req, who, `permission-level:${name}:${level}:${minutes ?? "always"}`);
+    }
+    if (name === "everyday") desk.setNoAsk("changes", level === "run", by, minutes);
+    else if (level === "block") desk.setPermission(name, false, null, by);
+    else {
+      if (before === "block") desk.setPermission(name, true, minutes, by);
+      if (level === "run" || before === "run") desk.setNoAsk(name, level === "run", by, minutes);
+    }
+    log("setup_ai_permissions", who, { permission: name, kind: { block: "Blocked", ask: "Ask me first", run: "Don't ask" }[level], ...(minutes && LEVELS.indexOf(level) > LEVELS.indexOf(before) ? { minutes } : {}) });
+    return permissionAnswer();
+  });
   // The three dangerous switches together: one password or passkey turns them all on, for one shared timer. Off is instant.
   const DANGER = () => Object.keys(PERMISSIONS).filter((name) => name !== "sensitive");
   const ALL_TIMERS = [15, 60, 240], NO_ASK_TIMERS = [15, 60, 120, 240];
@@ -513,9 +562,11 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const group = String(req.query?.group || "changes"), match = GROUPS[group] || GROUPS.changes;
     const find = String(req.query?.find || "").trim().toLowerCase().slice(0, 100);
     const days = Math.min(365, Math.max(1, Number(req.query?.days) || 30)), since = Date.now() - days * 86_400_000;
+    // Home only wants the newest few, so it reads only the end of the log.
+    const few = Math.min(500, Math.max(0, Math.floor(Number(req.query?.limit)) || 0));
     const file = process.env.VODIA_AUDIT_LOG;
     if (!file || !existsSync(file)) return { items: [], enabled: false, group, days };
-    const size = statSync(file).size, from = Math.max(0, size - 16 * 1024 * 1024), fd = openSync(file, "r");
+    const size = statSync(file).size, from = Math.max(0, size - (few ? 2 : 16) * 1024 * 1024), fd = openSync(file, "r");
     let text = "";
     try { const buffer = Buffer.alloc(size - from); readSync(fd, buffer, 0, buffer.length, from); text = buffer.toString("utf8"); } finally { closeSync(fd); }
     // First pass: who asked and who approved each change, so every row can say so.
@@ -539,12 +590,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
       const item = lineOf(event), key = String(d.change_id || d.request_id || "");
       if (!item.who && approver.get(key)) item.who = approver.get(key);
       item.approvedBy = event.tool === "change_done_without_asking" ? "" : (approver.get(key) || (event.tool === "change_applied_from_page" ? item.who : ""));
-      item.askedBy = String(d.requested_by || asker.get(key) || (event.tool === "change_done_without_asking" ? d.actor : "") || "").slice(0, 80);
+      const askedBy = String(d.requested_by || asker.get(key) || (event.tool === "change_done_without_asking" ? d.actor : "") || "");
+      item.askedBy = String((askedBy && whoIs(askedBy)) || askedBy).slice(0, 80);
       item.pbxUser = typeof d.pbx_user === "string" ? d.pbx_user.slice(0, 80) : "";
       if (find && !`${item.what} ${item.detail} ${item.who} ${item.approvedBy} ${item.askedBy} ${item.pbxUser} ${item.changeId}`.toLowerCase().includes(find)) continue;
       items.push(item);
     }
-    return { items: items.reverse().slice(0, 500), enabled: true, group, days, truncated: Boolean(from) };
+    return { items: items.reverse().slice(0, few || 500), enabled: true, group, days, truncated: Boolean(from) };
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;
@@ -564,6 +616,26 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (wanted && !names.includes(wanted)) throw new Problem(404, "That tenant is not on this PBX.");
     return { names, domain: wanted || names[0] || "" };
   }
+  // The PBX at a glance for the Home page. Kept for 30 seconds, and read once however many people open the page.
+  let glance = null;
+  route("get", "/overview", "admin", async () => {
+    if (!glance || glance.until < Date.now()) {
+      const reading = { until: Date.now() + 30_000 };
+      reading.work = (async () => {
+        const names = tenantNames(await pbxRead("get_rest_system_domains", {})), trouble = troubleNow();
+        const seen = await buildOverview({ readPbx: pbxRead, domains: async () => names, trouble });
+        const tile = (label) => seen.tiles.find((item) => item.label === label) || {}, version = tile("PBX version").value;
+        // Reads that fail inside the overview are left out there. Without a version nothing answered, so say that instead of showing zeros.
+        if (!version || version === "?") throw new Problem(502, "The PBX did not answer. Try again.");
+        const sum = (key) => { const known = seen.tenants.filter((item) => item[key] !== null); return known.length ? known.reduce((total, item) => total + item[key], 0) : null; };
+        return { at: seen.at, version, phones: sum("registered"), trunksUp: sum("trunksUp"), trunksDown: sum("trunksDown"), calls: tile("Calls now").value, disk: tile("Disk").value,
+          tenants: names.length, counted: seen.tenants.length, unread: seen.tenants.filter((item) => item.registered === null || item.trunksUp === null).length, attention: seen.attention.map(({ level, text, detail }) => ({ level, text, detail: detail || "" })), watching: Boolean(trouble.watching) };
+      })();
+      reading.work.catch(() => { if (glance === reading) glance = null; });
+      glance = reading;
+    }
+    return glance.work;
+  });
   route("get", "/captures", "admin", async (req, _res, who) => {
     const { names, domain } = await tenant(req.query.domain), page = Math.max(1, Math.min(1000, Math.floor(Number(req.query.page)) || 1));
     const rows = domain ? await pbxRead("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page, size: 200 } }) : [];
@@ -643,7 +715,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     }
     const sent = await mail.sendTo(FEEDBACK_TO, `[Vodia MCP] ${kind}: ${title}`, text + (attachments.length ? "\nA debug report is attached.\n" : ""), undefined, attachments);
     log("setup_feedback_sent", who, { kind, title, sent });
-    if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Email alerts, or use the GitHub link below."), { more: { github: true } });
+    if (!sent) throw Object.assign(new Problem(409, "This server can't send email yet. Set it up under Alerts, or use the GitHub link below."), { more: { github: true } });
     return { ok: true };
   });
   // Sign in a phone from a computer that is already signed in, like signing in to a TV:
@@ -733,7 +805,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (view.problems.length) throw new Problem(422, `Not sent to the PBX: ${view.problems.join("; ")}.`);
     extra.prove(req, who, `certificate:${domain}`);
     try { await byPerson(who.user.email, "setup_certificate", () => putCertificateOnPbx({ certificate, privateKey })); }
-    catch (error) { throw new Problem(error instanceof NotApproved ? 409 : 502, error instanceof NotApproved ? "Changes are turned off on this server. Turn them on under Changes and approvals first." : error.message); }
+    catch (error) { throw new Problem(error instanceof NotApproved ? 409 : 502, error instanceof NotApproved ? "Changes are turned off on this server. Turn them on under AI permissions first." : error.message); }
     log("setup_certificate_applied", who, { domain, issuer: view.issuer, until: view.until });
     return { ...view, ok: true, live: view.hasDns ? await waitForCertificate(domain, 3) : { good: false, problem: "it has no DNS record" } };
   });
@@ -771,6 +843,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   app.use("/setup-api", api);
   // The phone app's background worker. Served from the top so it can open the approval page.
   app.get("/setup-sw.js", (_req, res) => { res.setHeader("Service-Worker-Allowed", "/"); res.setHeader("Cache-Control", "no-cache"); res.type("application/javascript").sendFile(join(WEB, "sw.js")); });
-  app.get(["/setup", "/setup/", "/join", "/join/", "/approve", "/approve/", "/pcap", "/pcap/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
+  // Each part of the setup page has its own address, such as /setup/history. The page itself picks the part.
+  app.get(["/setup", "/setup/", "/setup/:page", "/join", "/join/", "/approve", "/approve/", "/pcap", "/pcap/"], (_req, res) => res.sendFile(join(WEB, "index.html"), { cacheControl: false }));
   app.use("/setup-assets", express.static(WEB, { index: false, cacheControl: false }));
 }

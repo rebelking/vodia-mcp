@@ -1,3 +1,13 @@
+## December 25, 2026 — A new menu, a Home page and simpler AI permissions (branch setup-redesign)
+
+- The setup page has a grouped menu: Home, Approvals, Activity, Access and Settings. On a phone it is a bar at the bottom. My sign-in, Phone app and feedback are under your email at the top right.
+- Every page has its own address, such as `/setup/history`, so Back, Forward and bookmarks work. Older links such as `/setup#watch` still open the right page. Approvals and call captures now show the menu too.
+- **Home** shows how the PBX is doing, what waits for your approval, what AI may do, recent changes and today's outages.
+- **AI permissions** replaces Changes and approvals. Choose Look only, Ask me first, or Work freely for a set time. Under Advanced, each kind of change is Blocked, Ask me first or Don't ask. Allowing more needs your passkey or password; allowing less is instant. What you had set stays as it was.
+- When the PBX can't be reached, the menu stays and Home says so. Before, the page went back to first-time setup.
+- While AI works freely, a red bar with Stop now is on every page.
+- Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
+
 ## December 24, 2026 — An empty PBX log says why (test branch setup-updates)
 
 - The PBX stops logging by itself after its time limit, usually one hour, even when the log levels still show 9. get_pbx_log now says so when the log is empty, and how to start it again.
