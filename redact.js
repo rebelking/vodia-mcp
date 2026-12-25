@@ -50,6 +50,8 @@ function redactString(value, depth, context) {
       }
     } catch {}
   }
+  // A SIP trace: hide its login lines, so the rest of the call can still be read. Whatever else looks like a login hides all of it, as below.
+  if (/\bSIP\/2\.0\b/.test(value)) value = value.replace(/^((?:Proxy-|WWW-)?Authenticat(?:e|ion)|(?:Proxy-)?Authorization)[ \t]*:.*(?:\r?\n[ \t]+.*)*/gim, "$1: [REDACTED]");
   if (/-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----|\b(?:Basic|Bearer|Digest)\s+[A-Za-z0-9+/=_:.-]{8,}/i.test(value)) {
     return "[REDACTED]";
   }

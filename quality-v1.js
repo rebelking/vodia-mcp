@@ -27,7 +27,11 @@ export function parseQuality(text) {
   const report = String(text || "");
   if (!/VQSessionReport/.test(report)) return null;
   const at = report.indexOf("RemoteMetrics:");
-  const local = readBlock(at >= 0 ? report.slice(0, at) : report);
+  const own = at >= 0 ? report.slice(0, at) : report, local = readBlock(own);
+  // The PBX counts its own jitter in sound samples: 15 at 8000 samples a second is 1.9 ms, as its call page shows.
+  // G.722 says 16000 but its clock runs at 8000 (RFC 3551).
+  const rate = /\bPD=G722\b/i.test(own) ? 8000 : num(own, "SR");
+  if (local?.jitterMs && rate) local.jitterMs = Math.round((local.jitterMs / rate) * 10_000) / 10;
   const remote = at >= 0 ? readBlock(report.slice(at)) : null;
   if (!local && !remote) return null;
   return { local, remote };
