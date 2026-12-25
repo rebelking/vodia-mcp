@@ -15,7 +15,8 @@
 - **Trends** has a tenant choice, and lists the tenants with the worst sound first.
 - The AI app's diagnosis card uses the same check, works without an extension, shows the comparison and coaches step by step. Its drawing of the path from phone to carrier is fixed.
 - Jitter was read about 8 times too high, on the PBX's side and the phone's, so some alerts about poor calls were wrong. Impossible jitter after a transfer or hold, numbers the PBX copied from the phone at the other end, and call sides under 5 seconds no longer count against a phone. A SIP trace with a login in it is shown again, with only the login lines hidden.
-- The moving **color waves** have a color wheel at the top right. Pick any color; light and dark each get their own shades of it. It is kept in your browser.
+- **Connections** is first in the menu, and first under More on a phone, because connecting the PBX is where everybody starts.
+- **Color**, at the top right, colors the waves, the background, the letters and the buttons. Use the wheel, type a color code, or pick one of the ready-made schemes, which never run out. Save up to 12 of your own. Light and dark each get their own shades, and letters are always kept light or dark enough to read. It is kept in your browser, and a wave color you picked before stays.
 - Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
 
 ## December 24, 2026 — An empty PBX log says why (test branch setup-updates)

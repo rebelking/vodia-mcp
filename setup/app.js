@@ -494,7 +494,8 @@ function newBuild(state) {
 }
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
-const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
+// Connections comes first: a reseller starts by connecting the PBX.
+const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
   home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
@@ -603,7 +604,7 @@ function onePage(id, card) {
   return [pageTitle(PAGES[id], lead, id), card];
 }
 // On a phone, Activity and More are lists of pages.
-const listPage = (id, groups) => [pageTitle(PAGES[id]), ...groups.map(([name, items]) => h("div", { className: "list-group" }, groups.length > 1 && h("h2", {}, name),
+const listPage = (id, groups) => [pageTitle(PAGES[id]), ...groups.map(([name, items]) => h("div", { className: "list-group" }, groups.length > 1 && name && h("h2", {}, name),
   h("div", { className: "card list-card" }, items.map((item) => to(item, { className: "side-link" }, icon(item), h("span", {}, PAGES[item])))))), id === "more" && h("div", { className: "list-group" }, h("div", { className: "card list-card" }, docsLink()))];
 // A login is only saved after it worked. So when the PBX is just out of reach, the menu stays, and Home and Connections say what is wrong.
 const pbxSet = (pbx) => pbx.ok || ["unreachable", "other"].includes(pbx.reason);
@@ -648,7 +649,7 @@ function setupPage(state, link) {
     feedback: () => onePage(id, feedbackCard()),
     signin: () => [pageTitle(PAGES[id], "Your own passkeys and connected accounts.", id), ...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard()],
     activity: () => listPage(id, [MENU[1]]),
-    more: () => listPage(id, MENU.slice(2)),
+    more: () => listPage(id, [["", ["connections"]], ...MENU.slice(2)]),
   }[id];
   // Approvals and calls draw themselves; this only happens when the address changed while an answer was on its way.
   if (!draw) return openPage();
