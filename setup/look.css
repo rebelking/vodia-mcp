@@ -7,7 +7,8 @@ html{background:var(--bg)}body{position:relative;z-index:0}
 #theme{display:inline-flex;align-items:center;border-radius:10px;border:1px solid var(--edge);color:var(--ink);font-family:inherit;font-weight:600;cursor:pointer;gap:8px;min-height:44px;padding:0 14px;font-size:15px;background:var(--card)}
 @media(max-width:600px){#theme span{display:none}#theme{padding:0 12px}}
 .brand{display:flex;align-items:flex-end;gap:10px}.logo{display:block;height:38px;width:auto}.logo .vl-red{fill:#e2231a}.logo .vl-ink{fill:var(--ink)}header .brand strong{font-size:20px;line-height:1;font-weight:600;color:var(--muted)}
-/* The color wheel for the waves */
+/* The color picker: waves, background, letters and buttons */
+:root{--accent:#d71920;--accent-ink:#fff}
 header:has(.color-box){gap:12px}header:has(.color-box) #top{margin-left:auto}.color-box{position:relative}
 #color{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:10px;background:var(--card);color:var(--ink);font-family:inherit;font-size:15px;font-weight:600;cursor:pointer}
 .color-dot{width:20px;height:20px;border-radius:50%;background:var(--wave-4);border:2px solid var(--ink)}
@@ -17,3 +18,11 @@ header:has(.color-box){gap:12px}header:has(.color-box) #top{margin-left:auto}.co
 .color-name{margin:0;font-weight:600}.color-reset{min-height:44px;padding:0 14px;border:1px solid var(--edge);border-radius:10px;background:none;color:var(--ink);font:600 15px/1.3 inherit;font-family:inherit;cursor:pointer}
 @media(max-width:900px){#color span,.color-box+#theme span{display:none}#color,.color-box+#theme{padding:0 12px}}
 @media(max-width:600px){header:has(.color-box){gap:8px 6px;padding:16px}header:has(.color-box) .account{gap:4px;padding:0 6px}}
+.color-panel{width:320px;gap:12px;max-height:calc(100vh - 150px);overflow:auto;overscroll-behavior:contain}.color-panel>*{width:100%}.color-panel>.wheel{flex:none;width:180px}
+.parts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.parts button{justify-content:flex-start;gap:8px;min-height:44px;padding:0 10px;font-size:15px}.parts button[aria-pressed=true]:not(.main):not(.link){background:var(--chip);border-color:var(--ink)}
+.part-dot{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);background:var(--wave-4)}.part-back{background:var(--bg)}.part-text{background:var(--ink)}.part-button{background:var(--accent)}
+.color-name{text-align:center}.color-field{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:10px}.color-field label{margin:0}.color-field input{height:44px}.color-field input[type=range]{padding:0;border:0;background:none;accent-color:var(--accent)}
+.color-hint{margin:0;color:var(--muted);font-size:14px}.color-hint:empty{display:none}.color-label{margin:4px 0 0;font-weight:600;font-size:15px}
+.looks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.looks .look:not(.main):not(.link){position:relative;width:100%;min-height:52px;padding:0 0 14px;overflow:hidden;font-size:17px}.look i{position:absolute;bottom:0;left:0;width:50%;height:14px}.look i+i{left:50%}
+.kept{position:relative}.look-off:not(.main):not(.link){position:absolute;top:-6px;right:-6px;min-height:28px;width:28px;padding:0;border-radius:50%;font-size:16px}.color-end{display:grid;gap:8px}.color-panel .looks+.color-reset{margin:0}.color-panel>div>.looks{margin-top:10px}
+@media(max-width:600px){.color-panel{position:fixed;inset:auto 12px calc(80px + env(safe-area-inset-bottom));width:auto;max-height:62vh}}
