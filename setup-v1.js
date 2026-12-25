@@ -397,6 +397,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // tenant deletes, system-wide, software updates, tenants and DNS) runs with no approval link and no
   // card, for the time picked. Ends on its timer or on Stop, not on an update or restart. AWS still asks.
   const FREE_TIMERS = [15, 60, 240, 480];
+  // Every kind but everyday changes: blocked until a person allows it again.
+  const blockKinds = (by) => { for (const name of Object.keys(PERMISSIONS)) if (desk.permission(name).on) desk.setPermission(name, false, null, by); };
   route("post", "/work-freely", "admin", (req, _res, who) => {
     const on = req.body?.on === true, by = `user:${who.user.id}`;
     let covered = null;
@@ -405,6 +407,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
       if (!FREE_TIMERS.includes(minutes)) throw new Problem(422, "Choose 15 minutes, 1 hour, 4 hours or 8 hours.");
       if (!profileAllows("sensitive")) throw new Problem(409, `The server settings do not allow sensitive changes. Set VODIA_ADMIN_PROFILE=${PERMISSIONS.sensitive.profile} on the server first.`);
       extra.prove(req, who, `work-freely:${minutes}`);
+      // With changes off the page says everything is blocked, so nothing allowed before that may be left when free mode ends.
+      if (!desk.changesOn()) blockKinds(by);
       covered = desk.startFree(minutes, by, profileAllows);
       log("setup_work_freely_on", who, { minutes, covers: covered.covers, skipped: covered.skipped });
     } else {
@@ -442,12 +446,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (mode === "look") { if (desk.changesOn()) desk.setChanges(false, by); }
     else {
       if (!desk.changesOn()) desk.setChanges(true, by);
-      // Back to normal: everyday changes ask, every other kind is blocked until a person allows it again.
+      // Back to normal: everyday changes ask.
       if (desk.noAsk("changes")) desk.setNoAsk("changes", false, by);
-      for (const name of Object.keys(PERMISSIONS)) {
-        if (desk.permission(name).on) desk.setPermission(name, false, null, by);
-      }
     }
+    blockKinds(by);
     log("setup_ai_permissions", who, { kind: mode === "look" ? "Look only" : "Ask me first, everything else blocked" });
     return permissionAnswer();
   });
@@ -472,7 +474,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (name === "everyday") desk.setNoAsk("changes", level === "run", by, minutes);
     else if (level === "block") desk.setPermission(name, false, null, by);
     else {
-      if (before === "block") desk.setPermission(name, true, minutes, by);
+      // The time picked counts from now. A shorter time left from before must not end it early.
+      const { until } = desk.permission(name), short = level === "run" && until && (minutes === null || until < Date.now() + minutes * 60_000);
+      if (before === "block" || short) desk.setPermission(name, true, minutes, by);
       if (level === "run" || before === "run") desk.setNoAsk(name, level === "run", by, minutes);
     }
     log("setup_ai_permissions", who, { permission: name, kind: { block: "Blocked", ask: "Ask me first", run: "Don't ask" }[level], ...(minutes && LEVELS.indexOf(level) > LEVELS.indexOf(before) ? { minutes } : {}) });
@@ -562,41 +566,45 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const group = String(req.query?.group || "changes"), match = GROUPS[group] || GROUPS.changes;
     const find = String(req.query?.find || "").trim().toLowerCase().slice(0, 100);
     const days = Math.min(365, Math.max(1, Number(req.query?.days) || 30)), since = Date.now() - days * 86_400_000;
-    // Home only wants the newest few, so it reads only the end of the log.
+    // Home only wants the newest few, so it reads the end of the log first, and more only when they are not in there.
     const few = Math.min(500, Math.max(0, Math.floor(Number(req.query?.limit)) || 0));
     const file = process.env.VODIA_AUDIT_LOG;
     if (!file || !existsSync(file)) return { items: [], enabled: false, group, days };
-    const size = statSync(file).size, from = Math.max(0, size - (few ? 2 : 16) * 1024 * 1024), fd = openSync(file, "r");
-    let text = "";
-    try { const buffer = Buffer.alloc(size - from); readSync(fd, buffer, 0, buffer.length, from); text = buffer.toString("utf8"); } finally { closeSync(fd); }
-    // First pass: who asked and who approved each change, so every row can say so.
-    const events = [], approver = new Map(), asker = new Map(), shown = new Set();
-    for (const line of text.split("\n").slice(from ? 1 : 0)) {
-      let event; try { event = JSON.parse(line); } catch { continue; }
-      if (!event?.tool) continue;
-      events.push(event);
-      const d = event.details || {}, key = String(d.change_id || d.request_id || "");
-      if (!key) continue;
-      if (event.tool === "change_approved" && typeof d.actor === "string") approver.set(key, whoIs(d.actor));
-      if (event.tool === "change_approval_requested" && typeof d.actor === "string") asker.set(key, d.actor);
-      if (event.tool === "change_applied_from_page" || event.tool === "change_done_without_asking") shown.add(String(d.change_id || ""));
-    }
-    const items = [];
-    for (const event of events) {
-      if (!match.test(event.tool) || Date.parse(event.timestamp) < since) continue;
-      const d = event.details || {};
-      // The tool's own "applied" line repeats the page's line for the same change.
-      if (event.tool !== "change_applied_from_page" && event.tool !== "change_done_without_asking" && /_applied$/.test(event.tool) && shown.has(String(d.change_id || ""))) continue;
-      const item = lineOf(event), key = String(d.change_id || d.request_id || "");
-      if (!item.who && approver.get(key)) item.who = approver.get(key);
-      item.approvedBy = event.tool === "change_done_without_asking" ? "" : (approver.get(key) || (event.tool === "change_applied_from_page" ? item.who : ""));
-      const askedBy = String(d.requested_by || asker.get(key) || (event.tool === "change_done_without_asking" ? d.actor : "") || "");
-      item.askedBy = String((askedBy && whoIs(askedBy)) || askedBy).slice(0, 80);
-      item.pbxUser = typeof d.pbx_user === "string" ? d.pbx_user.slice(0, 80) : "";
-      if (find && !`${item.what} ${item.detail} ${item.who} ${item.approvedBy} ${item.askedBy} ${item.pbxUser} ${item.changeId}`.toLowerCase().includes(find)) continue;
-      items.push(item);
-    }
-    return { items: items.reverse().slice(0, few || 500), enabled: true, group, days, truncated: Boolean(from) };
+    const look = (megabytes) => {
+      const size = statSync(file).size, from = Math.max(0, size - megabytes * 1024 * 1024), fd = openSync(file, "r");
+      let text = "";
+      try { const buffer = Buffer.alloc(size - from); readSync(fd, buffer, 0, buffer.length, from); text = buffer.toString("utf8"); } finally { closeSync(fd); }
+      // First pass: who asked and who approved each change, so every row can say so.
+      const events = [], approver = new Map(), asker = new Map(), shown = new Set();
+      for (const line of text.split("\n").slice(from ? 1 : 0)) {
+        let event; try { event = JSON.parse(line); } catch { continue; }
+        if (!event?.tool) continue;
+        events.push(event);
+        const d = event.details || {}, key = String(d.change_id || d.request_id || "");
+        if (!key) continue;
+        if (event.tool === "change_approved" && typeof d.actor === "string") approver.set(key, whoIs(d.actor));
+        if (event.tool === "change_approval_requested" && typeof d.actor === "string") asker.set(key, d.actor);
+        if (event.tool === "change_applied_from_page" || event.tool === "change_done_without_asking") shown.add(String(d.change_id || ""));
+      }
+      const items = [];
+      for (const event of events) {
+        if (!match.test(event.tool) || Date.parse(event.timestamp) < since) continue;
+        const d = event.details || {};
+        // The tool's own "applied" line repeats the page's line for the same change.
+        if (event.tool !== "change_applied_from_page" && event.tool !== "change_done_without_asking" && /_applied$/.test(event.tool) && shown.has(String(d.change_id || ""))) continue;
+        const item = lineOf(event), key = String(d.change_id || d.request_id || "");
+        if (!item.who && approver.get(key)) item.who = approver.get(key);
+        item.approvedBy = event.tool === "change_done_without_asking" ? "" : (approver.get(key) || (event.tool === "change_applied_from_page" ? item.who : ""));
+        const askedBy = String(d.requested_by || asker.get(key) || (event.tool === "change_done_without_asking" ? d.actor : "") || "");
+        item.askedBy = String((askedBy && whoIs(askedBy)) || askedBy).slice(0, 80);
+        item.pbxUser = typeof d.pbx_user === "string" ? d.pbx_user.slice(0, 80) : "";
+        if (find && !`${item.what} ${item.detail} ${item.who} ${item.approvedBy} ${item.askedBy} ${item.pbxUser} ${item.changeId}`.toLowerCase().includes(find)) continue;
+        items.push(item);
+      }
+      return { items: items.reverse().slice(0, few || 500), enabled: true, group, days, truncated: Boolean(from) };
+    };
+    const end = few ? look(2) : null;
+    return end && (end.items.length >= few || !end.truncated) ? end : look(16);
   });
   route("post", "/changes", "admin", (req, _res, who) => {
     const on = req.body?.on === true;

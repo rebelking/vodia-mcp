@@ -403,7 +403,7 @@ function watchSettings(state, link) {
           if (!pbxSet(state.pbx) || ["home", "permissions"].includes(pageNow())) return openPage();
           paintFrame(next); return watchSettings(next);
         }
-      } catch { if (mine !== visit) return; }
+      } catch (error) { if (mine !== visit) return; if (error.status === 401) return start(); }
     }
     watch = setTimeout(check, 15000);
   };
@@ -509,7 +509,11 @@ function paintFrame(who) {
   for (const el of document.querySelectorAll(".count")) { el.hidden = !waiting; el.replaceChildren(String(waiting), h("span", { className: "sr" }, " waiting")); }
   const slot = document.getElementById("free-slot");
   if (!slot) return;
-  if (!who.freeMode?.on) return slot.replaceChildren();
+  const until = who.freeMode?.on ? String(who.freeMode.until) : "";
+  // Drawn again only when it changed, so the button keeps the focus.
+  if ((slot.dataset.until || "") === until) return;
+  slot.dataset.until = until;
+  if (!until) return slot.replaceChildren();
   const spot = h("div", { className: "stack" }), stop = h("button", { type: "button" }, "Stop now");
   stop.addEventListener("click", () => run(stop, spot, "Stopping\u2026", async () => { await sure("/work-freely", { on: false }); await openPage(); }));
   slot.replaceChildren(h("div", { className: "free-bar", role: "status" }, h("span", {}, `AI is working freely until ${whenText(who.freeMode.until)}`), stop), spot);
@@ -530,7 +534,11 @@ const pbxSet = (pbx) => pbx.ok || ["unreachable", "other"].includes(pbx.reason);
 function setupPage(state, link) {
   if (!link && newBuild(state)) return;
   watchSettings(state, link);
-  const { pbx } = state, ready = pbxSet(pbx), refresh = () => openPage(), showLink = (result) => openPage({ link: result });
+  const { pbx } = state, ready = pbxSet(pbx), refresh = () => openPage(), showLink = (result) => {
+    // The link is shown once, on this page. Go back to it if the person opened another page meanwhile.
+    if (pageNow() !== "people") history.pushState(null, "", urlOf("people"));
+    return openPage({ link: result });
+  };
   let pbxCard;
   if (pbx.ok) {
     const host = pbx.address.replace("https://", "");
@@ -587,7 +595,7 @@ function homePage(state) {
   const time = (value) => new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const drawPbx = (data) => {
     const count = data.attention.length, known = (value) => (value === null || value === undefined || value === "?" ? "\u2013" : String(value));
-    headline.textContent = !count ? "Your PBX is running well" : count === 1 ? "One thing needs your attention" : `${count} things need your attention`;
+    headline.textContent = !count ? (data.unread ? "Part of your PBX could not be checked" : "Your PBX is running well") : count === 1 ? "One thing needs your attention" : `${count} things need your attention`;
     lead.textContent = `${host}, version ${data.version}. Checked at ${time(data.at)}.${data.tenants > data.counted ? ` Phones and trunks are counted for the first ${data.counted} of ${data.tenants} tenants.` : ""}${data.unread ? ` ${data.unread} tenant${data.unread === 1 ? "" : "s"} did not answer, so the numbers are not complete.` : ""}${data.watching ? "" : " The PBX watch is off, so outages are not followed."}`;
     const trunks = data.trunksUp === null ? "\u2013" : `${data.trunksUp} of ${data.trunksUp + data.trunksDown}`;
     stats.replaceChildren(...[[known(data.phones), "phones online"], [trunks, "trunks up"], [known(data.calls), "calls now"], [known(data.disk), "disk used"]].map(([value, name]) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name))));
@@ -601,16 +609,24 @@ function homePage(state) {
   const may = tile("What AI may do", to("permissions", { className: "button" }, "Change permissions"));
   const recent = tile("Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("Outages today", to("watch", { className: "button" }, "See outages and watch list"));
   may.body.replaceChildren(line(modeName(state), modeText(state)));
+  // The list holds more than things that are down: call quality, and outages whose end was not seen.
+  const outageText = (item) => {
+    const quality = item.kind === "quality", began = `${quality ? "Poor call quality from" : "Down at"} ${whenText(Date.parse(item.start))}`;
+    if (item.how === "open") return `${began}, still ${quality ? "poor" : "down"}`;
+    if (item.how === "joined") return `${began}, then part of a bigger outage`;
+    if (item.how === "unknown") return `${began}. This server restarted, so the end was not seen`;
+    return `${began}, ${quality ? "good again" : "back"} at ${whenText(Date.parse(item.end))}`;
+  };
   const load = async (key, path, body, draw) => {
     if (seen[key]) draw(seen[key]);
     try { const data = await api(path); if (mine !== visit) return; seen[key] = data; draw(data); }
-    catch (error) { if (mine === visit) body.replaceChildren(note("bad", error.message)); }
+    catch (error) { if (mine !== visit) return; if (error.status === 401) return start(); body.replaceChildren(note("bad", error.message)); }
   };
   if (state.waiting) load("waiting", "/approvals", ask.body, (data) => ask.body.replaceChildren(...data.waiting.slice(0, 3).map((item) => line(item.view.title, `${item.view.where ? item.view.where + ". " : ""}Asked by ${item.app || "an AI app"}.`))));
   else ask.body.replaceChildren(h("p", { className: "muted" }, state.changes ? "When an AI app asks for a change, it shows up here." : "AI apps can only look things up, so they can\u2019t ask for changes."));
   load("recent", "/history?group=changes&days=30&limit=3", recent.body, (data) => recent.body.replaceChildren(...(!data.enabled ? [h("p", { className: "muted" }, "History is not turned on.")] : !data.items.length ? [h("p", { className: "muted" }, "No changes lately.")]
     : data.items.map((item) => line((item.failed ? "Failed: " : "") + (item.detail || item.what), [whenText(Date.parse(item.at)), item.askedBy && `asked by ${item.askedBy}`, item.approvedBy && `approved by ${item.approvedBy}`].filter(Boolean).join(", "))))));
-  load("outages", "/outages?days=1", outages.body, (data) => outages.body.replaceChildren(...(data.items.length ? data.items.slice(0, 3).map((item) => line([item.name, item.domain].filter(Boolean).join(", "), `Down at ${whenText(Date.parse(item.start))}${item.how === "open" ? ", still down" : item.end ? `, back at ${whenText(Date.parse(item.end))}` : ""}`)) : [h("p", { className: "muted" }, data.summary)])));
+  load("outages", "/outages?days=1", outages.body, (data) => outages.body.replaceChildren(...(data.items.length ? data.items.slice(0, 3).map((item) => line([item.name, item.domain].filter(Boolean).join(", "), outageText(item))) : [h("p", { className: "muted" }, data.summary)])));
   const check = async () => {
     if (seen.pbx) drawPbx(seen.pbx);
     for (;;) {
@@ -618,6 +634,7 @@ function homePage(state) {
         try { const data = await api("/overview"); if (mine !== visit) return; seen.pbx = data; drawPbx(data); }
         catch (error) {
           if (mine !== visit) return;
+          if (error.status === 401) return start();
           delete seen.pbx; headline.textContent = "Your PBX could not be checked"; lead.textContent = `${host}. ${error.message}`; stats.replaceChildren(); problems.replaceChildren(h("li", {}, to("connections", {}, "Check the PBX connection")));
         }
       }
@@ -1186,7 +1203,21 @@ async function capturePage(mine) {
   let data;
   const load = (domain, page) => api("/captures?" + new URLSearchParams({ domain, page }));
   const around = api("/approvals"); around.catch(() => {});
-  try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
+  // Keeps the menu's badge and the red bar right while this page is open.
+  const keep = () => { watch = setTimeout(async () => {
+    if (!document.hidden) { const next = await api("/approvals").catch((error) => error); if (mine !== visit) return; if (next.status === 401) return start(); if (next.waiting) paintFrame(next); }
+    keep();
+  }, 15000); };
+  try {
+    try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
+  } catch (error) {
+    // The PBX did not answer: say so inside the page, so the menu stays.
+    if (error.status === 401) throw error;
+    const who = await around;
+    if (mine !== visit) return;
+    frame("captures", who, pageTitle(PAGES.captures), h("section", { className: "card stack" }, note("bad", error.message), h("div", {}, h("button", { type: "button", onclick: () => openPage({ moved: true }) }, "Try again"))));
+    return keep();
+  }
   const who = await around;
   if (!data.admin || mine !== visit) return;
   const person = (text) => { const found = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(text); if (!found) return text || "Unknown"; const [, name, number] = found; return !name || name === number || number.startsWith("+") ? name || number : `${name} (${number})`; };
@@ -1211,8 +1242,6 @@ async function capturePage(mine) {
     wanted && h("section", { className: "card stack" }, h("h2", {}, `Call ${wanted}`), h("p", { className: "muted" }, data.domain), h("div", { className: "row" }, first), firstSpot),
     h("section", { className: "card stack" }, h("div", {}, h("label", { htmlFor: id }, "Tenant"), pick), h("h2", {}, "Calls with a capture"), list, none, spot, h("div", { className: "row" }, older),
       note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")));
-  // Keeps the menu's badge and the red bar right while this page is open.
-  const keep = () => { watch = setTimeout(async () => { if (!document.hidden) { const next = await api("/approvals").catch(() => null); if (mine !== visit) return; if (next) paintFrame(next); } keep(); }, 15000); };
   keep();
 }
 async function joinPage(token) {

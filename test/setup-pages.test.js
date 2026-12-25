@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
@@ -132,4 +132,35 @@ test("working freely blocks single levels; Look only ends it and it does not com
   assert.equal((await web("/permission-level", { name: "sensitive", level: "ask" })).status, 409);
   const ask = await sure("/ai-mode", { mode: "ask" });
   assert.equal(ask.freeMode.on, false); assert.deepEqual(levels(ask), NORMAL);
+});
+
+test("what was allowed before Look only does not come back after working freely", async () => {
+  await sure("/permission-level", { name: "sensitive", level: "ask" });
+  await web("/ai-mode", { mode: "look" });
+  await sure("/work-freely", { on: true, minutes: 15 });
+  assert.deepEqual(levels(await web("/work-freely", { on: false }).then(() => web("/state"))), NORMAL);
+  // The same when changes were turned off another way, such as before this page had Look only.
+  await sure("/permission-level", { name: "sensitive", level: "ask" });
+  await web("/changes", { on: false });
+  await sure("/work-freely", { on: true, minutes: 15 });
+  await web("/work-freely", { on: false });
+  assert.deepEqual(levels(await web("/state")), NORMAL);
+});
+
+test("Don't ask lasts as long as was picked, also when Ask me first had a shorter time", async () => {
+  const hours = (answer) => { const { until } = answer.permissions.find((item) => item.name === "sensitive"); return until && Math.round((until - Date.now()) / 3_600_000); };
+  await sure("/permission-level", { name: "sensitive", level: "ask", minutes: 60 });
+  const longer = await sure("/permission-level", { name: "sensitive", level: "run", minutes: 240 });
+  assert.equal(levels(longer).sensitive, "run"); assert.equal(hours(longer), 4);
+  await web("/permission-level", { name: "sensitive", level: "ask" });
+  assert.equal(hours(await sure("/permission-level", { name: "sensitive", level: "run", minutes: 60 })), 4);
+  await web("/permission-level", { name: "sensitive", level: "ask" });
+  assert.equal(hours(await sure("/permission-level", { name: "sensitive", level: "run" })), null);
+  await web("/ai-mode", { mode: "ask" });
+});
+
+test("Home finds the last changes behind many lookups", async () => {
+  const lookup = JSON.stringify({ timestamp: new Date().toISOString(), tool: "read_vodia_api", details: { operation_id: "x".repeat(1000) } }) + "\n";
+  appendFileSync(AUDIT, lookup.repeat(3000));
+  assert.deepEqual((await web("/history?group=changes&limit=3")).items.map((item) => item.detail), ["Fourth", "Third", "Second"]);
 });
