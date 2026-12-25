@@ -8,6 +8,7 @@
 - While AI works freely, a red bar with Stop now is on every page.
 - The menu has a **Documentation** link to the guide on doc.vodia.com. On a phone it is under More.
 - A **question mark** by page and card titles says in plain words what that part is for, with a link to the guide where one fits.
+- **Trends**, under Activity, has two graphs per day, week or month: how many changes were made, and how calls sounded (MOS, 1 to 5). Changes go back as far as this server's log. Call scores are kept from this version on. Home shows the MOS of the last 24 hours.
 - The moving **color waves** have a color wheel at the top right. Pick any color; light and dark each get their own shades of it. It is kept in your browser.
 - Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
 

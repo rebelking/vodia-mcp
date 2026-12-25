@@ -157,6 +157,9 @@ const HELP = {
   home: ["How your phone system is doing right now, and anything that needs you.", "overview"],
   approvals: ["When an AI app wants to change something, it asks here first. Nothing happens until you say yes.", "approvals#how-a-change-flows"],
   history: ["A list of what was changed, who asked for it and when. Use it to find out why something is different today."],
+  trends: ["Two graphs over time. One counts the changes made on your phone system. The other shows how calls sounded, from 1 (bad) to 5 (perfect)."],
+  "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
+  "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
   watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
   captures: ["A capture is a copy of everything the phone and the PBX sent each other during a call. Support uses it to find out why a call failed or sounded bad."],
   permissions: ["Decide how much AI apps may do on your phone system: only look, ask you first, or work alone for a while."],
@@ -485,10 +488,10 @@ function newBuild(state) {
 }
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals and captures keep the addresses they always had.
-const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "watch", "captures"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
+const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "watch", "captures"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", watch: "Outages and watch list", captures: "Call captures", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", captures: "Call captures", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve", captures: "/pcap" })[id] || `/setup/${id}`;
@@ -625,6 +628,7 @@ function setupPage(state, link) {
   const draw = {
     home: () => homePage(state),
     history: () => onePage(id, historyCard()),
+    trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
     watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
     permissions: () => permissionsPage(state, refresh),
     people: () => peoplePage(state, refresh, showLink, link),
@@ -665,7 +669,7 @@ function homePage(state) {
     headline.textContent = !count ? (data.unread ? "Part of your PBX could not be checked" : "Your PBX is running well") : count === 1 ? "One thing needs your attention" : `${count} things need your attention`;
     lead.textContent = `${host}, version ${data.version}. Checked at ${time(data.at)}.${data.tenants > data.counted ? ` Phones and trunks are counted for the first ${data.counted} of ${data.tenants} tenants.` : ""}${data.unread ? ` ${data.unread} tenant${data.unread === 1 ? "" : "s"} did not answer, so the numbers are not complete.` : ""}${data.watching ? "" : " The PBX watch is off, so outages are not followed."}`;
     const trunks = data.trunksUp === null ? "\u2013" : `${data.trunksUp} of ${data.trunksUp + data.trunksDown}`;
-    stats.replaceChildren(...[[known(data.phones), "phones online"], [trunks, "trunks up"], [known(data.calls), "calls now"], [known(data.disk), "disk used"]].map(([value, name]) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name))));
+    stats.replaceChildren(...[[known(data.phones), "phones online"], [trunks, "trunks up"], [known(data.calls), "calls now"], [known(data.disk), "disk used"], [data.quality?.mos ? data.quality.mos.toFixed(1) : "\u2013", "call quality today (MOS)"]].map(([value, name]) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name))));
     problems.replaceChildren(...data.attention.slice(0, 5).map((item) => h("li", {}, h("b", {}, item.text), item.detail && h("span", {}, item.detail))), ...(count > 5 ? [h("li", {}, `And ${count - 5} more.`)] : []));
   };
   const waves = h("div", { className: "waves", "aria-hidden": "true" });
@@ -955,6 +959,7 @@ const ICONS = {
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14.5c2.2.3 3.6 2 4 4.5"/>',
   connections: '<path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/>',
   updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  trends: '<path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-6"/>',
   docs: '<path d="M12 6c-2-1.500-4.500-2-8-2v14c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2V4c-3.500 0-6 .5-8 2z"/><path d="M12 6v14"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
@@ -1133,6 +1138,104 @@ function emailCard() {
   return card;
 }
 // What happened: a summary of the phones and trunks that went down, then one line for each.
+// --- Trends: two graphs with one choice of days, weeks or months above them ---
+const svg = (tag, props = {}, ...kids) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [key, value] of Object.entries(props)) el.setAttribute(key, value); el.append(...kids); return el; };
+// rows: one per day, week or month. value(row) is a number, or null for "no data". Columns count, a line follows a score.
+function graph({ rows, value, line, low = 0, high, ticks, limit, name, tip, axis }) {
+  const plot = h("div", { className: "plot", tabIndex: 0, role: "img", "aria-label": name }), bubble = h("div", { className: "plot-tip", hidden: true });
+  const box = h("div", { className: "plot-box" }, plot, bubble), height = 230, top = 22, bottom = 30, left = 40, right = 14;
+  let chosen = -1, wide = 0;
+  const y = (v) => top + (height - top - bottom) * (1 - (v - low) / (high - low));
+  const band = () => (wide - left - right) / rows.length, x = (i) => left + band() * (i + 0.5);
+  const choose = (i) => {
+    if (i === chosen) return;
+    plot.querySelector(`[data-i="${chosen}"]`)?.classList.remove("is-on"); chosen = i;
+    plot.querySelector(`[data-i="${i}"]`)?.classList.add("is-on");
+    const cross = plot.querySelector(".plot-cross"); bubble.hidden = i < 0; cross?.setAttribute("visibility", i < 0 ? "hidden" : "visible");
+    if (i < 0) return;
+    cross?.setAttribute("x1", x(i)); cross?.setAttribute("x2", x(i));
+    const [strong, ...more] = tip(rows[i]);
+    bubble.replaceChildren(h("b", {}, strong), ...more.filter(Boolean).map((text) => h("div", { className: "muted small" }, text)));
+    bubble.style.left = `${Math.max(0, Math.min(wide - bubble.offsetWidth, x(i) - bubble.offsetWidth / 2))}px`;
+    bubble.style.top = `${Math.max(0, y(value(rows[i]) ?? low) - bubble.offsetHeight - 14)}px`;
+  };
+  const draw = () => {
+    const room = Math.floor(box.clientWidth);
+    if (!room || room === wide) return;
+    wide = room; choose(-1);
+    const art = svg("svg", { width: wide, height, viewBox: `0 0 ${wide} ${height}`, "aria-hidden": "true" });
+    for (const tick of ticks) art.append(svg("line", { class: "plot-grid", x1: left, x2: wide - right, y1: y(tick), y2: y(tick) }), svg("text", { class: "plot-text", x: left - 8, y: y(tick) + 4, "text-anchor": "end" }, String(tick)));
+    // Dates from the newest back, as many as fit.
+    const step = Math.max(1, Math.ceil(58 / band()));
+    rows.forEach((row, i) => { if ((rows.length - 1 - i) % step === 0) art.append(svg("text", { class: "plot-text", x: Math.min(x(i), wide - 24), y: height - 8, "text-anchor": "middle" }, axis(row))); });
+    const known = rows.map((row, i) => [i, value(row)]).filter(([, v]) => v !== null);
+    if (line) {
+      art.append(svg("line", { class: "plot-limit", x1: left, x2: wide - right, y1: y(limit.at), y2: y(limit.at) }), svg("text", { class: "plot-text", x: left + 4, y: y(limit.at) + 16 }, limit.name), svg("line", { class: "plot-cross", y1: top, y2: height - bottom, visibility: "hidden" }));
+      // A day without calls is a gap, not a line through it.
+      let path = ""; known.forEach(([i, v], n) => { path += `${n && known[n - 1][0] === i - 1 ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; });
+      art.append(svg("path", { class: "plot-line", d: path }), ...known.map(([i, v]) => svg("circle", { class: "plot-dot", "data-i": i, cx: x(i), cy: y(v), r: 5 })));
+    } else for (const [i, v] of known) if (v > 0) {
+      const w = Math.max(2, Math.min(24, band() - 2)), r = Math.min(4, w / 2, height - bottom - y(v)), a = x(i) - w / 2, b = y(v), floor = height - bottom;
+      art.append(svg("path", { class: "plot-bar", "data-i": i, d: `M${a} ${floor}V${b + r}Q${a} ${b} ${a + r} ${b}H${a + w - r}Q${a + w} ${b} ${a + w} ${b + r}V${floor}Z` }));
+    }
+    // One number on the graph: the newest score, or the highest column.
+    const mark = line ? known.at(-1) : known.reduce((most, one) => (one[1] > (most?.[1] ?? 0) ? one : most), null);
+    if (mark) art.append(svg("text", { class: "plot-text plot-value", x: Math.min(x(mark[0]), wide - 20), y: y(mark[1]) - 10, "text-anchor": "middle" }, line ? mark[1].toFixed(1) : mark[1].toLocaleString()));
+    plot.replaceChildren(art);
+  };
+  plot.addEventListener("pointermove", (event) => { const at = event.clientX - plot.getBoundingClientRect().left - left; choose(Math.max(0, Math.min(rows.length - 1, Math.floor(at / band())))); });
+  plot.addEventListener("pointerleave", () => choose(-1)); plot.addEventListener("blur", () => choose(-1));
+  plot.addEventListener("focus", () => { if (plot.matches(":focus-visible")) choose(rows.length - 1); });
+  plot.addEventListener("keydown", (event) => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (event.key === "Escape") return choose(-1);
+    if (!move) return;
+    event.preventDefault(); choose(Math.max(0, Math.min(rows.length - 1, (chosen < 0 ? rows.length : chosen) + move)));
+  });
+  new ResizeObserver(draw).observe(box);
+  return box;
+}
+let trendBy = "day";
+function trendsCards() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, spot = h("div", {}, h("p", { className: "muted" }, "Loading\u2026")), NAMES = { day: "Days", week: "Weeks", month: "Months" };
+  const buttons = Object.entries(NAMES).map(([id, name]) => h("button", { type: "button", "aria-pressed": String(id === trendBy), onclick: () => { trendBy = id; buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(Object.keys(NAMES)[i] === id))); load(); } }, name));
+  const dateOf = (row) => { const [y, m, d] = row.start.split("-").map(Number); return new Date(y, m - 1, d); };
+  const short = (row) => dateOf(row).toLocaleDateString([], trendBy === "month" ? { month: "short" } : { month: "short", day: "numeric" });
+  const long = (row) => (trendBy === "month" ? dateOf(row).toLocaleDateString([], { month: "long", year: "numeric" }) : (trendBy === "week" ? "Week of " : "") + dateOf(row).toLocaleDateString([], { weekday: trendBy === "day" ? "short" : undefined, month: "short", day: "numeric", year: "numeric" }));
+  const many = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`, word = (mos) => (mos >= 4 ? "Good" : mos >= 3.6 ? "Fair" : "Poor");
+  const table = (heads, rows) => h("details", {}, h("summary", {}, "Show as a table"), h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell))))))));
+  let asked = 0;
+  async function load() {
+    const mine = ++asked; spot.classList.add("is-loading");
+    try {
+      const data = await api(`/trends?by=${trendBy}&zone=${encodeURIComponent(zone)}`);
+      if (mine !== asked) return;
+      const newest = data.rows.at(-1), now = (row) => row === newest && "So far", back = [...data.rows].reverse(), period = { day: "the last 30 days", week: "the last 12 weeks", month: "the last 12 months" }[trendBy];
+      const most = Math.max(4, ...data.rows.map((row) => row.changes)), power = 10 ** Math.floor(Math.log10(most / 4)), step = Math.max(1, [1, 2, 5, 10].map((n) => n * power).find((n) => n * 4 >= most)), high = Math.ceil(most / step) * step;
+      const sum = data.rows.reduce((all, row) => all + row.changes, 0), scores = data.rows.map((row) => row.mos).filter((mos) => mos !== null), low = Math.max(1, Math.min(3, Math.floor(Math.min(5, ...scores)))), quality = data.quality;
+      const stat = (value, name) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name));
+      const changes = h("section", { className: "card stack" }, titled("h2", "Changes made", "Changes made"));
+      if (!data.enabled) changes.append(note("note", "Changes are not being logged. Set VODIA_AUDIT_LOG in /etc/vodia-mcp.env, then restart the service."));
+      else changes.append(h("div", { className: "stats" }, stat(data.totals.today.toLocaleString(), "today"), stat(data.totals.week.toLocaleString(), "this week"), stat(data.totals.month.toLocaleString(), "this month")),
+        sum ? graph({ rows: data.rows, value: (row) => row.changes, high, ticks: Array.from({ length: Math.round(high / step) + 1 }, (_, i) => i * step), axis: short,
+          name: `Changes made in ${period}: ${sum}. The numbers are in the table below.`, tip: (row) => [many(row.changes, "change"), long(row), row.failed > 0 && `${row.failed} more failed`, now(row)] }) : h("p", { className: "muted" }, `No changes in ${period}.`),
+        ...(sum ? [table(["When", "Changes", "Failed"], back.map((row) => [long(row), row.changes.toLocaleString(), row.failed.toLocaleString()]))] : []),
+        ...(data.firstChange ? [h("p", { className: "muted small" }, `Counted since ${new Date(data.firstChange).toLocaleDateString([], { dateStyle: "medium" })}, the first change in this server\u2019s log. Weeks start on Monday.`)] : []));
+      const sound = h("section", { className: "card stack" }, titled("h2", "How calls sounded", "How calls sounded"));
+      if (quality.mos !== null) sound.append(h("div", { className: "stats" }, stat(quality.mos.toFixed(1), `average MOS, out of 5: ${word(quality.mos).toLowerCase()}`), stat(quality.calls.toLocaleString(), "calls checked"), stat(quality.bad.toLocaleString(), "sounded bad")),
+        graph({ rows: data.rows, value: (row) => row.mos, line: true, low, high: 5, ticks: Array.from({ length: 6 - low }, (_, i) => low + i), limit: { at: 3.6, name: "3.6: people start to complain" }, axis: short,
+          name: `Average MOS in ${period}: ${quality.mos.toFixed(1)} out of 5. The numbers are in the table below.`, tip: (row) => (row.mos === null ? ["No calls checked", long(row)] : [`MOS ${row.mos.toFixed(2)}, ${word(row.mos).toLowerCase()}`, long(row), `${many(row.calls, "call")} checked, ${row.bad} sounded bad`, now(row)]) }),
+        table(["When", "MOS", "Calls checked", "Sounded bad"], back.filter((row) => row.calls).map((row) => [long(row), row.mos.toFixed(2), row.calls.toLocaleString(), row.bad.toLocaleString()])));
+      else sound.append(h("p", { className: "muted" }, quality.since ? `No calls were checked in ${period}.` : "No scores yet. The graph fills up as new calls are made. Older calls are not added."));
+      if (!data.watching) sound.append(note("note", "The PBX watch is off, so new calls are not checked. It is set with VODIA_WATCH in /etc/vodia-mcp.env."));
+      else sound.append(h("p", { className: "muted small" }, `${quality.since ? `Kept since ${new Date(quality.since).toLocaleDateString([], { dateStyle: "medium" })}. ` : ""}A call counts with its worst side. The PBX must report call quality, and very busy tenants are sampled.`));
+      spot.replaceChildren(changes, sound);
+    } catch (error) { if (mine !== asked) return; if (error.status === 401) return start(); spot.replaceChildren(note("bad", error.message)); }
+    finally { if (mine === asked) spot.classList.remove("is-loading"); }
+  }
+  load();
+  return h("div", {}, h("div", { className: "choice", role: "group", "aria-label": "Show per" }, buttons), spot);
+}
 function outagesCard() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
   const range = h("select", { "aria-label": "How far back" }, ...[[1, "Last 24 hours"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));

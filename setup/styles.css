@@ -151,3 +151,11 @@ button.help:not(.main):not(.link):is(:hover, [aria-expanded=true]) { background:
 .help-pop { position: absolute; top: 100%; left: 0; z-index: 12; width: min(300px, calc(100vw - 32px)); padding: 14px 16px; background: var(--card); border: 1px solid var(--edge); border-radius: 12px; color: var(--ink); font-size: 15px; font-weight: 400; line-height: 1.5; text-align: left; }
 .help-pop[hidden] { display: none; } .help-pop.above { top: auto; bottom: 100%; } .help-pop p { margin: 0; } .help-pop a { display: inline-block; margin-top: 8px; font-weight: 600; }
 @media (max-width: 760px) { button.help:not(.main):not(.link) { width: 44px; height: 44px; } .help-box { margin: -10px 0; } }
+/* Trends */
+:root { --plot: #3987e5; } :root[data-theme=light] { --plot: #2a78d6; } @media (prefers-color-scheme: light) { :root:not([data-theme=dark]) { --plot: #2a78d6; } }
+.choice { display: flex; gap: 8px; margin-bottom: 20px; } .choice button { min-height: 44px; } .choice button[aria-pressed=true]:not(.main):not(.link) { background: var(--chip); border-color: var(--ink); }
+.is-loading { opacity: .6; } .plot-box { position: relative; min-width: 0; } .plot { min-height: 230px; border-radius: 6px; touch-action: pan-y; } .plot svg { display: block; }
+.plot-grid { stroke: var(--line); } .plot-limit { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; } .plot-cross { stroke: var(--edge); }
+.plot-text { fill: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; } .plot-value { fill: var(--ink); font-weight: 700; }
+.plot-bar { fill: var(--plot); } .plot-bar.is-on { filter: brightness(1.2); } .plot-line { fill: none; stroke: var(--plot); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .plot-dot { fill: var(--plot); stroke: var(--card); stroke-width: 2; } .plot-dot.is-on { r: 7px; }
+.plot-tip { position: absolute; z-index: 5; max-width: 240px; padding: 8px 12px; background: var(--card); border: 1px solid var(--edge); border-radius: 10px; pointer-events: none; }

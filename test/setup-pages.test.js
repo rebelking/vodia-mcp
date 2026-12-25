@@ -164,3 +164,16 @@ test("Home finds the last changes behind many lookups", async () => {
   appendFileSync(AUDIT, lookup.repeat(3000));
   assert.deepEqual((await web("/history?group=changes&limit=3")).items.map((item) => item.detail), ["Fourth", "Third", "Second"]);
 });
+
+test("Trends counts each change once, on the day of the person who looks", async () => {
+  assert.equal((await fetch(`${base}/setup-api/trends`)).status, 401);
+  const before = await web("/trends?by=day&zone=UTC"), at = new Date().toISOString();
+  assert.equal(before.rows.length, 30); assert.equal(before.quality.mos, null);
+  const line = (tool, details) => JSON.stringify({ timestamp: at, tool, details }) + "\n";
+  // The tool's own line for the same change is not a second change, and a failed one is counted apart.
+  appendFileSync(AUDIT, line("account_batch_applied", { change_id: "t1" }) + line("change_applied_from_page", { change_id: "t1" }) + line("vodia_change_applied", { change_id: "t2" }) + line("change_applied_from_page", { change_id: "t3", failed: true }) + line("read_vodia_api", {}));
+  const after = await web("/trends?by=day&zone=UTC");
+  assert.equal(after.rows.at(-1).changes - before.rows.at(-1).changes, 2); assert.equal(after.rows.at(-1).failed - before.rows.at(-1).failed, 1);
+  assert.equal(after.totals.today, after.rows.at(-1).changes);
+  assert.equal((await web("/trends?by=week&zone=nowhere")).rows.length, 12);
+});

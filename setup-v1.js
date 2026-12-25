@@ -10,6 +10,7 @@ import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { startPbxWatch } from "./watch-v1.js";
 import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
+import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
 import { troubleNow } from "./watch-v1.js";
 import { renderEmail } from "./email-html-v1.js";
@@ -84,6 +85,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const watchList = createWatchList({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "watch-list.json"), audit });
   // What went down, for how long, and what is still down: shown on the Watch list page and to the AI app.
   const outages = createOutageLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "outages.json"), auditFile: process.env.VODIA_AUDIT_LOG, audit });
+  // How calls sounded, hour by hour, for the Trends page.
+  const callQuality = createQualityLog(db);
   // Did each watch alert reach a phone (or the mailbox)? Kept on disk for the debug tool and the setup page.
   const alerts = createAlertLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "alert-log.json"), audit });
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
@@ -94,6 +97,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     readPbx: async (operation, params) => (await callOperation(operation, params)).data,
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onRecord: (event) => outages.add(event),
+    onCalls: (domain, calls) => callQuality.add(domain, calls),
     // Where the alert goes is the administrator's choice on the Watch list page: the phone app by default.
     // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
     onEvent: (event) => {
@@ -551,7 +555,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   // History: who changed what, from this server's own audit log. Reads are left out. Administrators only.
   const GROUPS = {
-    changes: /^(change_applied_from_page|change_done_without_asking|vodia_change_applied|.*_applied|accounts_deleted|temporary_change_.*)$/,
+    changes: CHANGE_EVENTS,
     approvals: /^(change_approval_requested|change_approved|change_denied|change_rejected|change_applying_from_page|change_approval_used)$/,
     plans: /^(plan_.*|change_planned)$/,
     setup: /^(setup_.*|permission_.*|go_ahead_.*|personal_access_token_.*|oauth_user_.*|oauth_client_grant_revoked|learned_operation_.*|email_settings_saved|cloudflare_integration_.*|forgot_password_asked|admin_connections_unlocked|.*approve_learned.*|disable_learned_operation)$/,
@@ -624,6 +628,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (wanted && !names.includes(wanted)) throw new Problem(404, "That tenant is not on this PBX.");
     return { names, domain: wanted || names[0] || "" };
   }
+  // How many changes were made and how calls sounded, per day, week or month.
+  let readChanges = null;
+  route("get", "/trends", "admin", async (req) => {
+    const file = process.env.VODIA_AUDIT_LOG;
+    if (file) readChanges ??= createChangeReader(file);
+    return { enabled: Boolean(file), watching: Boolean(troubleNow().watching), ...trends({ by: String(req.query?.by || "day"), zone: req.query?.zone, changes: file ? await readChanges() : [], quality: callQuality }) };
+  });
   // The PBX at a glance for the Home page. Kept for 30 seconds, and read once however many people open the page.
   let glance = null;
   route("get", "/overview", "admin", async () => {
@@ -642,7 +653,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
       reading.work.catch(() => { if (glance === reading) glance = null; });
       glance = reading;
     }
-    return glance.work;
+    return { ...(await glance.work), quality: lastDay(callQuality) };
   });
   route("get", "/captures", "admin", async (req, _res, who) => {
     const { names, domain } = await tenant(req.query.domain), page = Math.max(1, Math.min(1000, Math.floor(Number(req.query.page)) || 1));
