@@ -53,14 +53,22 @@ export function rateLeg(quality, limits = LIMITS) {
 
 const who = (from) => { const m = /<sip:([^@>]+)@/.exec(String(from || "")); return m ? m[1] : String(from || "").slice(0, 40); };
 
+// The sides of a call as [leg, isTrunk]. A call that rings someone's cell phone lists the carrier's leg twice, once under
+// the extension. That is the carrier's sound, not the desk phone's, so it counts for the trunk only.
+export function sidesOf(cdr) {
+  const trunks = cdr?.trunklegs || [], lines = new Set(trunks.map((leg) => leg.callid).filter(Boolean));
+  return [...(cdr?.extensionlegs || []).filter((leg) => !lines.has(leg.callid)).map((leg) => [leg, false]), ...trunks.map((leg) => [leg, true])];
+}
+// A trunk by its name. The PBX's "trunk" is often only a number.
+export const nameOfSide = (leg, trunk) => String(trunk ? leg["trunk-name"] || leg.trunk || leg.name || "trunk" : leg.extension || "");
+
 // Every leg of one call record, rated. A leg is named by its extension or its trunk.
 export function rateCall(cdr) {
   const legs = [];
-  for (const leg of [...(cdr?.extensionlegs || []), ...(cdr?.trunklegs || [])]) {
+  for (const [leg, isTrunk] of sidesOf(cdr)) {
     const rating = rateLeg(parseQuality(leg.quality));
     if (!rating) continue;
-    const isTrunk = (cdr?.trunklegs || []).includes(leg);
-    const name = isTrunk ? String(leg.trunk || leg["trunk-name"] || leg.name || "trunk") : String(leg.extension || "");
+    const name = nameOfSide(leg, isTrunk);
     legs.push({ target: isTrunk ? `trunk ${name}` : `extension ${name}`, kind: isTrunk ? "trunk" : "extension", name, ua: leg.ua ? String(leg.ua).slice(0, 60) : undefined, ...rating });
   }
   const worst = legs.reduce((a, b) => (a === null || (b.mos ?? 5) < (a.mos ?? 5) ? b : a), null);

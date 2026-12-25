@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { compareSound, customerNote, readSound, siteOf, soundLegs, soundOfTenant } from "../sound-v1.js";
 import { checkPhone, checkTenant } from "../find-problem-v1.js";
+import { rateCall } from "../quality-v1.js";
 import { createQualityLog, trends } from "../trends-v1.js";
 import { callRecord, callRow } from "./call-record-helper.js";
 
@@ -48,6 +49,31 @@ test("a phone whose sound never arrives counts as bad, and a missing count does 
   assert.equal(mine.silent, true); assert.match(mine.why[0], /no sound/);
   const record = callRecord(); record.extensionlegs[0].quality = record.extensionlegs[0].quality.replace(/PACKETS=\d+/, "");
   assert.equal(soundLegs(record)[0].silent, false);
+});
+test("a phone keeps one location whoever starts the call, and two offices with the same private addresses stay apart", () => {
+  // As the PBX records it: the called phone's own private address, although its sound came from the public one.
+  const called = (record, ip) => { record.extensionlegs[1].ipadr = ip; return record; };
+  const [, there] = soundLegs(called(callRecord({ from: ["", "201"], to: ["", "204"], sides: [at(A), at(A)] }), "tcp:192.168.0.141:11941"));
+  assert.equal(there.site, A);
+  const legs = callsOf([...times(5, ["201", "204", at(A), at(A, POOR)]), ...times(5, ["201", "301", at(A), at(B)])]).flatMap((record) => soundLegs(called(record, "tcp:192.168.0.141:11941")));
+  const found = compareSound({ legs, phone: "204" });
+  assert.equal(found.where, "phone"); assert.deepEqual([found.groups.site.phones, found.groups.elsewhere.phones], [1, 1]);
+  // No address in the call: the one it is registered from. A PBX in the same building sees only private ones.
+  const bare = callRecord({ from: ["", "201"] }); bare.extensionlegs[0].ipadr = ""; bare.extensionlegs[0].quality = bare.extensionlegs[0].quality.replace(/RemoteAddr:.*\r\n/, "");
+  assert.equal(soundLegs(bare, 1, new Map([["201", `udp:${B}:5060`]]))[0].site, B);
+  assert.equal(soundLegs(called(callRecord({ sides: [{}, { ip: "192.168.0.141" }] }), "tcp:192.168.0.141:5060"))[1].site, "192.168.0.x");
+});
+test("a call to someone's cell phone counts for the carrier, by name, not for the desk phone", () => {
+  const record = callRecord({ to: ["", "209"], sides: [at(A), at(B, POOR)] }), cell = record.extensionlegs[1];
+  record.trunklegs = [{ ...cell, extension: "209", trunk: "3", "trunk-name": "Main line" }];
+  assert.deepEqual(soundLegs(record).map((leg) => [leg.trunk, leg.name, leg.bad]), [[false, "201", false], [true, "Main line", true]]);
+  assert.deepEqual(rateCall(record).legs.map((leg) => leg.target), ["extension 201", "trunk Main line"]);
+});
+test("a call of a few seconds proves nothing, and time on hold is not silence", async () => {
+  assert.equal(soundLegs(callRecord({ rang: 1, talked: 2 })).length, 0);
+  assert.equal((await readSound({ domain: "one.example.com", read: pbx([callRecord({ rang: 1, talked: 2 })]) })).read, 0);
+  const held = callRecord({ talked: 120, sides: [{ packets: 100 }] }); assert.equal(soundLegs(held)[0].silent, true);
+  held.states[1].durationhold = "115000"; assert.equal(soundLegs(held)[0].silent, false);
 });
 test("a location is a public address, or an address block inside a private network", () => {
   assert.equal(siteOf("udp:198.51.100.21:5060"), "198.51.100.21"); assert.equal(siteOf("tls:192.168.1.20:5061"), "192.168.1.x"); assert.equal(siteOf("tls:[2001:db8::1]:5061"), "2001:db8::1"); assert.equal(siteOf(""), "");

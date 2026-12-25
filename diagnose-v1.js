@@ -3,7 +3,7 @@
 // and says where the problem most likely is, with the lines that prove it.
 // Where: "phone", "customer network", "internet", "pbx", "carrier" or "unknown".
 
-import { parseQuality, rateLeg } from "./quality-v1.js";
+import { parseQuality, rateLeg, sidesOf, nameOfSide } from "./quality-v1.js";
 
 export const SYMPTOMS = {
   one_way_audio: "One-way or no audio",
@@ -85,10 +85,9 @@ export function readRegistrationHistory(rows, now = Date.now() / 1000) {
 // One call record: how long it lasted, and each leg's quality.
 export function readCall(cdr) {
   const legs = [];
-  for (const leg of [...(cdr?.extensionlegs || []), ...(cdr?.trunklegs || [])]) {
-    const isTrunk = (cdr?.trunklegs || []).includes(leg);
+  for (const [leg, isTrunk] of sidesOf(cdr)) {
     const rating = rateLeg(parseQuality(leg.quality));
-    legs.push({ kind: isTrunk ? "trunk" : "extension", name: String(isTrunk ? leg.trunk || leg["trunk-name"] || leg.name || "trunk" : leg.extension || ""), ...(rating || { bad: false, why: [], noReport: true }) });
+    legs.push({ kind: isTrunk ? "trunk" : "extension", name: nameOfSide(leg, isTrunk), ...(rating || { bad: false, why: [], noReport: true }) });
   }
   const start = Number(cdr?.start) || 0, connect = Number(cdr?.connect) || 0, end = Number(cdr?.end) || 0;
   return { id: cdr?.id ?? null, at: start, talked: connect && end ? Math.round(end - connect) : 0, answered: Boolean(connect), legs, pcap: Boolean(cdr?.pcap) };

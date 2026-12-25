@@ -1,26 +1,36 @@
 // Where does bad sound come from? Compares one phone's calls with the other phones at the same location, with
 // phones elsewhere and with the carrier lines. Whatever the bad calls share is where to look.
 // The PBX measures every call side itself (what arrived from the phone), and many phones report what they heard.
-import { parseQuality, rateLeg } from "./quality-v1.js";
+import { nameOfSide, parseQuality, rateLeg, sidesOf } from "./quality-v1.js";
 
 const PRIVATE = /^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/;
-const MIN_CALLS = 3, OFTEN = 0.2, FINE = 0.1, READ_AT_ONCE = 5;
+const MIN_CALLS = 3, OFTEN = 0.2, FINE = 0.1, READ_AT_ONCE = 5, SHORTEST = 5; // seconds: a shorter call proves nothing about the sound
 const hostOf = (address) => (/^(?:\w+:)?\[?([0-9a-f.:]+?)\]?(?::\d+)?$/i.exec(String(address || "").trim()) || [])[1] || "";
 // Phones behind one public address are one location. Inside a private network, one address block is.
 export const siteOf = (address) => { const ip = hostOf(address); return PRIVATE.test(ip) ? ip.replace(/\.\d+$/, ".x") : ip; };
 
-export function soundLegs(record, id = record?.id) {
-  const start = Number(record?.start) || 0;
-  return [...(record?.extensionlegs || []).map((leg) => [leg, false]), ...(record?.trunklegs || []).map((leg) => [leg, true])].flatMap(([leg, trunk]) => {
+// Where a phone is: the address its sound came from. When the PBX calls a phone, its record holds the phone's own private
+// address, and offices everywhere use the same private addresses. So a public address wins, wherever it is found.
+function placeOf(leg, report, registered) {
+  const seen = [(/RemoteAddr:IP=(\S+)/.exec(report.split("RemoteMetrics:")[0]) || [])[1], leg.ipadr, registered].map(hostOf).filter(Boolean);
+  return siteOf(seen.find((ip) => !PRIVATE.test(ip)) || seen[0]);
+}
+
+// addresses: extension -> the address it is registered from, for calls that do not show one.
+export function soundLegs(record, id = record?.id, addresses = new Map()) {
+  const start = Number(record?.start) || 0, held = (record?.states || []).reduce((all, state) => all + (Number(state.durationhold) || 0) / 1000, 0);
+  return sidesOf(record).flatMap(([leg, trunk]) => {
     const report = String(leg.quality || ""), quality = parseQuality(report), rating = rateLeg(quality);
     const talked = leg.connect && leg.end ? Number(leg.end) - Number(leg.connect) : 0, packets = /PACKETS=(\d+)/.exec(report.split("RemoteMetrics:")[0]);
+    if (talked < SHORTEST) return [];
     // An answered side of 10 seconds or more that sent next to nothing: the PBX did not hear it at all.
-    const silent = Boolean(packets) && talked >= 10 && Number(packets[1]) < talked;
+    // A phone that puts the call on hold stops sending, so that time does not count.
+    const open = talked - held, silent = Boolean(packets) && open >= 10 && Number(packets[1]) < open;
     if (!rating && !silent) return [];
-    const name = String(trunk ? leg.trunk || leg["trunk-name"] || leg.name || "trunk" : leg.extension || "");
+    const name = nameOfSide(leg, trunk);
     if (!name) return [];
     const side = (part) => (part ? rateLeg({ local: part })?.bad === true : null);
-    return [{ call: id, at: start, trunk, name, person: String(leg["extension-name"] || "").slice(0, 60), device: String(leg.ua || "").slice(0, 60), site: trunk ? "" : siteOf(leg.ipadr), talked,
+    return [{ call: id, at: start, trunk, name, person: String(leg["extension-name"] || "").slice(0, 60), device: String(leg.ua || "").slice(0, 60), site: trunk ? "" : placeOf(leg, report, addresses.get(name)), talked,
       mos: rating?.mos ?? null, lossPct: rating?.lossPct ?? null, jitterMs: rating?.jitterMs ?? null, rttMs: rating?.rttMs ?? null,
       bad: silent || rating?.bad === true, silent, why: silent ? ["no sound arrived from it"] : rating?.why || [], sentBad: silent || side(quality?.local), heardBad: side(quality?.remote) }];
   });
@@ -78,7 +88,7 @@ export function compareSound({ legs, phone }) {
     where = "carrier"; sure = myTrunks.calls >= 5 && me.state === "fine" ? "high" : "medium"; shown = trunkLegs;
     headline = `The carrier\u2019s side sounds bad, not ${who}.`;
     because = [`${Who}: ${of(me)} calls sounded bad on the phone\u2019s side.`, `The carrier\u2019s side of those calls: ${of(myTrunks)} sounded bad (${[...new Set(trunkLegs.filter((leg) => leg.bad).map((leg) => leg.name))].slice(0, 3).join(", ")}).`];
-  } else if (me.calls < MIN_CALLS) headline = me.calls ? `Only ${plural(me.calls, "call")} of ${who} could be checked. That is too few to say where the problem is.` : `No call of ${who} has a quality report, so its sound can\u2019t be compared.`;
+  } else if (me.calls < MIN_CALLS) headline = me.calls ? `Only ${plural(me.calls, "call")} of ${who} could be checked. That is too few to say where the problem is.` : `No recent call of ${who} lasted ${SHORTEST} seconds or more with a quality report, so its sound can\u2019t be compared.`;
   else { headline = me.bad ? `${of(me)} calls of ${who} sounded bad. That is too few to point at one place.` : `The last ${me.calls} checked calls of ${who} sounded fine.`; }
   const worst = shown.filter((leg) => leg.bad).sort((a, b) => b.at - a.at).slice(0, 8).map((leg) => ({ call: leg.call, at: leg.at, why: leg.why.join(", "), side: leg.trunk ? leg.name : leg.name }));
   const times = legs.map((leg) => leg.at).filter(Boolean);
@@ -98,7 +108,7 @@ export function soundOfTenant(legs) {
   let where = worst?.where || "unknown", sure = worst?.sure || "none", headline;
   if (worst) headline = worst.headline;
   else if (line) { where = "carrier"; sure = line.calls >= 5 && phones.some((row) => row.state === "fine") ? "high" : "medium"; headline = `The carrier line ${line.name} sounds bad: ${of(line)} calls. The phones themselves do not stand out.`; }
-  else headline = !checked ? "None of the latest calls has a quality report." : badCalls ? `${badCalls} of ${checked} calls sounded bad, but no phone or line stands out.` : `All ${checked} checked calls sounded fine.`;
+  else headline = !checked ? `None of the latest calls lasted ${SHORTEST} seconds or more with a quality report.` : badCalls ? `${badCalls} of ${checked} calls sounded bad, but no phone or line stands out.` : `All ${checked} checked calls sounded fine.`;
   return { where, sure, headline, checked, badCalls, phones, trunks, worst, steps: worst ? worst.steps : line ? STEPS.carrier() : [] };
 }
 
@@ -114,9 +124,9 @@ export function customerNote({ domain, result }) {
 // Reads the calls to compare: the phone's own first, then phones at the same location, then the rest.
 // read(operationId, { pathParams, queryParams }) returns the PBX's answer.
 export async function readSound({ domain, phone = "", read, rows, registrations = [], known = new Map(), own = 20, more = 40 }) {
-  const list = (rows || (await read("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: 200 } })) || []).filter((row) => row && row.id !== undefined && Number(row.connect) > 0);
+  const list = (rows || (await read("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: 200 } })) || []).filter((row) => row && row.id !== undefined && Number(row.connect) > 0 && !(Number(row.end) - Number(row.connect) < SHORTEST));
   const has = (row, names) => (row.extensions || []).some((name) => names.has(String(name)));
-  const seen = new Map((Array.isArray(registrations) ? registrations : []).filter((row) => row?.user && !row.event).map((row) => [String(row.user), siteOf(row.adr)]));
+  const addresses = new Map((Array.isArray(registrations) ? registrations : []).filter((row) => row?.user && !row.event).map((row) => [String(row.user), row.adr])), seen = new Map([...addresses].map(([name, adr]) => [name, siteOf(adr)]));
   const site = phone && seen.get(phone), near = new Set(site ? [...seen].filter(([name, at]) => name !== phone && at === site).map(([name]) => name) : []);
   const first = phone ? list.filter((row) => has(row, new Set([phone]))).slice(0, own) : [], rest = list.filter((row) => !first.includes(row) && !(phone && has(row, new Set([phone]))));
   const beside = rest.filter((row) => has(row, near)).slice(0, more / 2), wanted = [...first, ...beside, ...rest.filter((row) => !beside.includes(row)).slice(0, more - beside.length)];
@@ -124,7 +134,7 @@ export async function readSound({ domain, phone = "", read, rows, registrations 
   await Promise.all(Array.from({ length: READ_AT_ONCE }, async () => {
     while (next < wanted.length) {
       const { id } = wanted[next++];
-      try { const data = known.get(String(id)) || (await read("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id } })); legs.push(...soundLegs(Array.isArray(data) ? data[0] : data, id)); } catch { failed += 1; }
+      try { const data = known.get(String(id)) || (await read("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id } })); legs.push(...soundLegs(Array.isArray(data) ? data[0] : data, id, addresses)); } catch { failed += 1; }
     }
   }));
   if (wanted.length && failed === wanted.length) throw new Error("The PBX did not give any call record. Try again.");

@@ -35,7 +35,7 @@ function readLeg(leg, kind) {
   const trunk = kind === "trunk", start = seconds(leg.start), connect = seconds(leg.connect), end = seconds(leg.end);
   const remote = /RemoteAddr:IP=(\S+) PORT=(\d+)/.exec(own), number = trunk ? "" : text(leg.extension, 80);
   return {
-    kind, name: trunk ? text(leg.trunk || leg["trunk-name"] || leg.name || "Trunk", 80) : text(leg["extension-name"], 80), number,
+    kind, name: trunk ? text(leg["trunk-name"] || leg.trunk || leg.name || "Trunk", 80) : text(leg["extension-name"], 80), number,
     started: leg.direction === "I", device: text(leg.ua, 80), address: text(leg.ipadr, 80), media: remote ? `${remote[1]}:${remote[2]}` : "",
     codec: text(leg.codec, 40) || pick(own, /SessionDesc:[^\r\n]*\bPD=(\S+)/), callId: text(leg.callid, 200),
     start, connect, end, talked: length(connect, end), packets: Number(pick(own, /PACKETS=(\d+)/)) || null,
