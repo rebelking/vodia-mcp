@@ -259,7 +259,7 @@ export function installSignIn(app, { auth, audit, route, limit, Problem, signIn,
     const text = String(value || "/setup");
     try {
       const url = new URL(text, base);
-      if (text.startsWith("/") && url.origin === origin && (url.pathname === "/setup" || url.pathname === "/approve" || url.pathname === "/pcap" || url.pathname === "/authorize")) return url.pathname + url.search;
+      if (text.startsWith("/") && url.origin === origin && (/^\/setup(?:\/[a-z]+)?$/.test(url.pathname) || url.pathname === "/approve" || url.pathname === "/pcap" || url.pathname === "/authorize")) return url.pathname + url.search;
     } catch { /* falls through */ }
     return "/setup";
   }

@@ -179,8 +179,8 @@ export function troubleNow() {
 }
 
 // Starts the watch. readPbx(operationId, { pathParams }) returns the PBX answer (data). onEvent gets each
-// trouble/recovered event; onRecord gets those and "joined" ones, for the outage history. domains() returns the tenant names to watch.
-export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () => {}, rules, fast = () => false, quiet = () => false, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS, recheckMs = FAST_RECHECK_MS }) {
+// trouble/recovered event; onCalls(domain, calls) gets the new calls that were rated; onRecord gets those and "joined" ones, for the outage history. domains() returns the tenant names to watch.
+export function startPbxWatch({ readPbx, domains, onEvent, onRecord, onCalls, audit = () => {}, rules, fast = () => false, quiet = () => false, everyMs = Number(process.env.VODIA_WATCH_EVERY_MS) || DEFAULT_EVERY_MS, recheckMs = FAST_RECHECK_MS }) {
   if (state.started || process.env.VODIA_WATCH === "off") return { stop() {}, checkNow: async () => troubleNow() };
   state.started = true;
   const memory = new Map(), qualityMemory = new Map();
@@ -248,6 +248,7 @@ export function startPbxWatch({ readPbx, domains, onEvent, onRecord, audit = () 
           await lookAt(domain, false);
           try {
             const { calls, newest } = await newCalls(domain);
+            try { if (calls.length) onCalls?.(domain, calls); } catch (error) { audit("call_quality_not_saved", { domain, reason: String(error?.message || error).slice(0, 200) }); }
             quality.set(domain, compareQuality(qualityMemory, domain, calls, newest));
           } catch (error) {
             audit("pbx_watch_quality_failed", { domain, reason: String(error?.message || error).slice(0, 200) });

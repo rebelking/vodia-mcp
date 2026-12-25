@@ -86,7 +86,7 @@ This protects changes. An AI app can still *read* everything its user can see.
 
 ## Let AI work freely
 
-One button on the **Changes and approvals** page lets AI apps do everything for 15 minutes, 1, 4 or 8 hours: everyday and sensitive changes, deletes, tenant deletes, tenants and DNS, software updates and restarts. No approval links and no cards. Each change ends with a one-line receipt in the chat and is in **History**. Only AWS changes still ask. It turns itself off when the time is up, when you click **Turn off now**, or when the server restarts. Deletes and system-wide changes are only covered when `VODIA_ADMIN_PROFILE="full"`.
+**Work freely for a set time**, on the **AI permissions** page, lets AI apps do everything for 15 minutes, 1, 4 or 8 hours: everyday and sensitive changes, deletes, tenant deletes, tenants and DNS, software updates and restarts. No approval links and no cards. Each change ends with a one-line receipt in the chat and is in **History**. Only AWS changes still ask. It turns itself off when the time is up or when you click **Stop now**. An update or restart of the server in between does not change it. Deletes and system-wide changes are only covered when `VODIA_ADMIN_PROFILE="full"`.
 
 ## Snapshots
 
@@ -145,7 +145,7 @@ Start with `sudo vodia-mcp status`.
 
 - Google and Microsoft sign-in, and passkeys, are on the setup page.
 - Password sign-ins also need a code from an authenticator app. Lost phone: use a recovery code, or an administrator runs `sudo vodia-mcp reset-2fa name@example.com`.
-- Download the PCAP file of a call at `/pcap`, or ask your AI app for the link.
+- Look up any call at `/setup/calls`: what happened, call quality, SIP trace and event log. Download its PCAP file there, or ask your AI app for the link.
 - AWS, Microsoft 365 and Cloudflare settings are at `/admin-connections/`. Get the key with `sudo vodia-mcp connections-key`.
 - [Which AI model to use](docs/choosing-a-model.md)
 - [PBX changes that have been checked](docs/write-payloads.md)

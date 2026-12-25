@@ -1,28 +1,33 @@
 # Who approves what
 
-No AI app can change your PBX by itself. A change is planned first, shown to you, and applied only after you approve it. This page explains the choices on the **What AI apps may do** page of the setup site.
+No AI app can change your PBX by itself, unless you say so. A change is planned first, shown to you, and applied only after you approve it. This page explains the choices under **AI permissions** on the setup page.
 
-## Everyday changes
+## Three choices
 
-- **Ask me first** (the starting choice). The AI app plans a change and gives you an approval link. You open it, check the card and approve with your passkey, or your password and a code. The page applies the change and shows the result.
-- **Go ahead**, for 1 hour, 1 day or 1 week. The AI app changes extensions and settings right away, and every change is logged with a receipt. It needs your passkey or password once. **Back to asking me** is instant.
+- **Look only.** AI apps read and answer questions. They can't change anything.
+- **Ask me first.** The AI app plans a change and gives you an approval link. You open it, check the card and approve with your passkey, or your password and a code. The page applies the change and shows the result. Only everyday changes can be asked for; everything else is blocked until you allow it under Advanced.
+- **Work freely for a set time** (15 minutes, 1, 4 or 8 hours). Every change runs right away, deletes and software updates included. Then it goes back to asking. A red bar on every page shows until when, with **Stop now**.
 
-## Dangerous changes
+Allowing more asks for your passkey, or your password and a code. Allowing less is instant.
 
-Deletes, tenant and history deletes, and system-wide changes are always off until you turn them on. Each has its own switch and timer.
+## Advanced
 
-- **Turn on all three** turns on all three for one shared time (15 minutes, 1 hour or 4 hours) with one password. **Turn all off** is instant.
-- **Stop asking on all three** lets those changes run without an approval link, for a time you pick (15 minutes, 1 hour, 2 hours or 4 hours). It needs your password once and only works while all three switches are on. When the time runs out, asking comes back by itself. **Ask me on all three** brings it back at once.
-- While asking is stopped, only the timer limits a delete. Use it for spare test accounts.
+Each kind of change has its own level: **Blocked**, **Ask me first** or **Don't ask**. The kinds are everyday changes, sensitive settings, deletes, tenant and history deletes, and system-wide changes.
 
-## Always asks, whatever you set
+- Pick how long it lasts: 1 hour, 4 hours, 1 day, or until you change it. When the time is up, the kind you allowed is blocked again, or asks again.
+- Everyday changes ask or don't ask. To block them, choose **Look only**.
+- While everyday changes are on **Don't ask**, sensitive settings that you allowed don't ask either.
+- **Back to normal** makes everyday changes ask and blocks everything else. Going from **Look only** to **Ask me first** does the same.
+- While deletes don't ask, only the time limit holds them back. Use it for spare test accounts.
 
-**Creating a tenant (a domain) always needs your approval on the approval page.** The same is true for DNS changes and AWS changes. "Go ahead" and "Stop asking" never cover them, and neither does a timer.
+## Always asks
+
+**Creating a tenant (a domain) always needs your approval on the approval page.** The same is true for DNS changes and AWS changes. "Don't ask" never covers them. **Work freely** covers tenants and DNS, but not AWS.
 
 ## How a change flows
 
 1. The AI app plans the change. Nothing is changed yet, and the plan tells it to call apply next.
-2. With **Ask me first**, apply gives you an approval link. You open it, read the card and approve. The page then applies the change and shows "Applying", then "Done" with the receipt. With **Go ahead**, apply changes it right away and says "Done without asking".
+2. With **Ask me first**, apply gives you an approval link. You open it, read the card and approve. The page then applies the change and shows "Applying", then "Done" with the receipt. With **Don't ask**, apply changes it right away and says "Done without asking".
 3. Afterward the server reads the PBX again and checks each change. A name or value that did not save is reported, not hidden.
 
 ## Names

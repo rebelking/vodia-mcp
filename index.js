@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { receiptMeta, withReport, registrationsReport, genericReport } from "./receipt.js";
 import { registerMspGuidedApp } from "./msp-guided-app-v1.js";
 import {
   checkSavedCloudflareConnection,
@@ -68,7 +69,7 @@ import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { cleanPhoneFile } from "./phone-file-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
-import { cleanLogDeep, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
+import { cleanLogDeep, emptyLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
 import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
 import { assertPlainRead } from "./read-guard-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
@@ -2265,6 +2266,7 @@ server.registerTool(
       title: definition.title,
       description: definition.description,
       inputSchema: definition.inputSchema,
+      _meta: receiptMeta,
       outputSchema: toolOutputSchema,
       annotations: {
         readOnlyHint: true,
@@ -2276,11 +2278,13 @@ server.registerTool(
       scopedAudit(name, args);
       try {
         const result = await callOperation(operationId, await mapArguments(args || {}));
-        return scopedSuccess(
+        const done = scopedSuccess(
           transformData(result.data),
           result.meta,
           `${definition.title} completed using read-only Vodia data.`
         );
+        const reportOf = definition.report || ((a, data) => genericReport(definition.title, a.domain || a.account || null, data));
+        return withReport(done, reportOf(args || {}, done.structuredContent.data));
       } catch (error) {
         return failure(error);
       }
@@ -3064,6 +3068,7 @@ registerPbXReadTool(
     title: "List SIP and push registrations",
     description: "Show registered phones, apps and push registrations for a Vodia tenant.",
     inputSchema: { domain: z.string().min(1) },
+    report: ({ domain }, data) => registrationsReport(domain, data),
   },
   "get_rest_domain_domain_registrations",
   ({ domain }) => ({ pathParams: { domain } })
@@ -6403,7 +6408,7 @@ server.registerTool(
       const notes = [];
       if (levels.low.length) notes.push(`The log level is too low for ${levels.low.join(", ")}, so lines about connections may be missing. plan_sip_trace_logging turns them up for a while; then the person calls again.`);
       if (levels.exposesLogins) notes.push("The web server log level is high, so the PBX writes web requests with their logins into its log. Lower log_event_webserver when the test is done.");
-      if (!found.lines.length) notes.push(found.read ? "No line matched. Try more minutes or fewer words." : "The PBX's log is empty.");
+      if (!found.lines.length) notes.push(found.read ? "No line matched. Try more minutes or fewer words." : emptyLogNote(config));
       if (found.left) notes.push(`${found.left} older matching lines were left out.`);
       return scopedSuccess({ ...found, logLevels: levels.levels, notes }, { source: "/rest/system/log", secretsHidden: true }, `${found.lines.length} log line${found.lines.length === 1 ? "" : "s"} of ${found.matched} that match.${notes.length ? ` ${notes.join(" ")}` : ""}`);
     } catch (error) { return failure(error); }
@@ -6584,6 +6589,7 @@ server.registerTool(
     title: "Check call quality",
     description: `Rate the most recent calls of a tenant from the PBX's own RTCP-XR reports: MOS, packet loss, jitter and round-trip delay for each extension and trunk leg, and which extensions or trunks the bad calls share. A leg sounds bad below MOS ${QUALITY_LIMITS.mos}, or at ${QUALITY_LIMITS.lossPct}% packet loss, ${QUALITY_LIMITS.jitterMs} ms jitter or ${QUALITY_LIMITS.rttMs} ms delay. Read-only. Use it when people complain about choppy, robotic or one-way audio, or after get_pbx_trouble reports poor call quality.`,
     inputSchema: { domain: z.string().min(1), calls: z.number().int().min(1).max(50).default(20).describe("How many of the newest calls to rate"), extension: z.string().min(1).optional().describe("Only calls with this extension") },
+    _meta: receiptMeta,
     outputSchema: toolOutputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
@@ -6602,7 +6608,9 @@ server.registerTool(
       const line = !summary.checked ? "None of these calls carried a quality report (the phones or trunks may not send RTCP-XR)."
         : summary.bad ? `${summary.bad} of ${summary.checked} calls sounded bad. Most affected: ${summary.targets.slice(0, 3).map((t) => `${t.target} (${t.calls} call${t.calls === 1 ? "" : "s"}${t.worstMos ? `, worst MOS ${t.worstMos}` : ""})`).join(", ")}.`
         : `All ${summary.checked} calls sounded fine (average MOS ${summary.averageMos ?? "n/a"}).`;
-      return scopedSuccess({ domain, limits: QUALITY_LIMITS, summary, calls: rated }, {}, line);
+      const done = scopedSuccess({ domain, limits: QUALITY_LIMITS, summary, calls: rated }, {}, line);
+      const qrows = (summary.targets || []).slice(0, 20).map((t) => ({ label: String(t.target), status: "bad", note: `${t.calls} bad call${t.calls === 1 ? "" : "s"}${t.worstMos ? ` \u00b7 worst MOS ${t.worstMos}` : ""}` }));
+      return withReport(done, { title: "Call quality", tenant: domain, rows: summary.checked ? (qrows.length ? qrows : [{ label: `${summary.checked} calls checked`, status: "ok", note: `Average MOS ${summary.averageMos ?? "n/a"}` }]) : [{ label: "No quality reports", status: "unchecked", note: "The phones or trunks may not send RTCP-XR." }], headline: line });
     } catch (error) { return failure(error); }
   }
 );

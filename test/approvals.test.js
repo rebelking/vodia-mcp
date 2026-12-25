@@ -233,8 +233,8 @@ test("inviting people and password links need proof too", async () => {
   assert.equal((await web("/sso/settings", { provider: "google", off: true })).status, 428);
 });
 test("an administrator can download a call's capture, whole, and nobody else can", async () => {
-  const list = await web("/captures?domain=one.example.com");
-  assert.deepEqual(list.calls.map((call) => call.id), ["7"]); assert.deepEqual(list.domains, ["one.example.com"]);
+  const list = await web("/calls?domain=one.example.com");
+  assert.deepEqual(list.calls.filter((call) => call.pcap).map((call) => call.id), ["7"]); assert.deepEqual(list.domains, ["one.example.com"]);
   const get = (query, who = cookie) => fetch(`${base}/setup-api/captures/file?${query}`, { headers: { cookie: who } });
   const good = await get("domain=one.example.com&call=7"), file = Buffer.from(await good.arrayBuffer());
   assert.equal(good.status, 200); assert.ok(file.equals(CAPTURE)); assert.match(good.headers.get("content-disposition"), /attachment; filename="call-7\.pcap"/);

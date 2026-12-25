@@ -12,6 +12,7 @@ const el = (tag, props = {}, ...kids) => {
 const show = (value) => value === null || value === undefined || value === "" ? "(empty)" : typeof value === "object" ? JSON.stringify(value) : String(value);
 const when = (iso) => { try { return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch { return iso || ""; } };
 const WORDS = { ok: "\u2713 Kept", bad: "\u2717 Not kept", unchecked: "Not checked", skipped: "Skipped" };
+const REPORT_WORDS = { ok: "\u2713 OK", bad: "\u2717 Problem", unchecked: "Check", skipped: "Skipped" };
 
 function theme(context) {
   const mode = context?.theme;
@@ -25,12 +26,13 @@ function render(receipt) {
   $("icon").textContent = kind === "bad" ? "\u2717" : kind === "warn" ? "!" : "\u2713";
   $("headline").textContent = receipt.headline;
   $("sub").textContent = [receipt.title, receipt.tenant, when(receipt.at)].filter(Boolean).join(" \u00b7 ");
+  const words = receipt.kind === "report" ? REPORT_WORDS : WORDS;
   $("rows").replaceChildren(...receipt.rows.map((row) => el("div", { className: `row${row.status === "bad" ? " badrow" : ""}` },
     el("div", { className: "label" }, row.label),
-    el("span", { className: `chip ${row.status}` }, WORDS[row.status] || row.status),
+    el("span", { className: `chip ${row.status}` }, words[row.status] || row.status),
     row.before !== undefined || row.after !== undefined ? el("div", { className: "change" }, el("span", { className: "from" }, show(row.before)), el("span", { className: "arrow" }, "\u2192"), el("strong", {}, show(row.after))) : null,
     row.note ? el("div", { className: "note" }, row.note) : null)));
-  const a = receipt.approval, foot = [];
+  const a = receipt.kind === "report" ? null : receipt.approval, foot = [];
   if (a) foot.push(a.asked ? `Approved by ${a.approvedBy || "an administrator"}${a.at ? ` at ${when(a.at)}` : ""}.` : "Done without asking: the setup page lets this kind of change run without an approval link. It is logged.");
   if (receipt.reason) foot.push(`Reason: ${receipt.reason}`);
   if (receipt.changeId) foot.push(el("span", {}, "Change ID ", el("span", { className: "code" }, receipt.changeId)));
@@ -54,7 +56,7 @@ function waiting(url) {
 
 app.ontoolresult = (result) => {
   const sc = result?.structuredContent;
-  const receipt = (sc?.data || sc)?.receipt;
+  const receipt = (sc?.data || sc)?.receipt || sc?.meta?.receipt;
   const text = (result?.content || []).map((part) => part?.text || "").join(" ");
   const link = /NOT DONE YET[\s\S]*?(https:\/\/[^\s"'<>]+\/approve#[\w-]+)/.exec(text)?.[1];
   // Free mode: no card at all. The AI app says the one-line receipt in the chat instead.

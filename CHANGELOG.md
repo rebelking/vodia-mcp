@@ -1,3 +1,43 @@
+## December 25, 2026 — A new menu, a Home page and simpler AI permissions (branch setup-redesign)
+
+- The setup page has a grouped menu: Home, Approvals, Activity, Access and Settings. On a phone it is a bar at the bottom. My sign-in, Phone app and feedback are under your email at the top right.
+- Every page has its own address, such as `/setup/history`, so Back, Forward and bookmarks work. Older links such as `/setup#watch` still open the right page. Approvals and call captures now show the menu too.
+- **Home** shows how the PBX is doing, what waits for your approval, what AI may do, recent changes and today's outages.
+- **AI permissions** replaces Changes and approvals. Choose Look only, Ask me first, or Work freely for a set time. Under Advanced, each kind of change is Blocked, Ask me first or Don't ask. Allowing more needs your passkey or password; allowing less is instant. What you had set stays as it was.
+- When the PBX can't be reached, the menu stays and Home says so. Before, the page went back to first-time setup.
+- While AI works freely, a red bar with Stop now is on every page.
+- The menu has a **Documentation** link to the guide on doc.vodia.com. On a phone it is under More.
+- A **question mark** by page and card titles says in plain words what that part is for, with a link to the guide where one fits.
+- **Calls**, under Activity, takes the place of Call captures. It lists every call. Open one to see what happened step by step, each phone with its call quality, the SIP trace and the event log. Old `/pcap` links still work.
+- **Trends**, under Activity, has two graphs per day, week or month: how many changes were made, and how calls sounded (MOS, 1 to 5). Changes go back as far as this server's log. Call scores are kept from this version on. Home shows the MOS of the last 24 hours.
+- **Find a problem**, under Activity, shows where bad sound comes from. It compares a phone with the other phones at the same location, phones elsewhere and the carrier lines, names the likely place and how sure that is, and gives steps that prove it. Download proof for the customer saves it as a text file. Leave the phone empty to compare every phone of a tenant.
+- Checked against real calls: a phone keeps one location whoever starts the call, offices with the same private addresses are no longer mixed up, a call sent to a cell phone counts for the carrier and not for the desk phone, calls under 5 seconds and time on hold are left out, and carriers show by name.
+- **Trends** has a tenant choice, and lists the tenants with the worst sound first.
+- The AI app's diagnosis card uses the same check, works without an extension, shows the comparison and coaches step by step. Its drawing of the path from phone to carrier is fixed.
+- Jitter was read about 8 times too high, on the PBX's side and the phone's, so some alerts about poor calls were wrong. Impossible jitter after a transfer or hold, numbers the PBX copied from the phone at the other end, and call sides under 5 seconds no longer count against a phone. A SIP trace with a login in it is shown again, with only the login lines hidden.
+- The moving **color waves** have a color wheel at the top right. Pick any color; light and dark each get their own shades of it. It is kept in your browser.
+- Some pages were joined: your PBX, AWS, Microsoft 365, Cloudflare and the AI voice agent keys are under Connections. Google and Microsoft sign-in for the team is under People and sign-in.
+
+## December 24, 2026 — An empty PBX log says why (test branch setup-updates)
+
+- The PBX stops logging by itself after its time limit, usually one hour, even when the log levels still show 9. get_pbx_log now says so when the log is empty, and how to start it again.
+
+## December 24, 2026 — Permissions keep their timer through an update (test branch setup-updates)
+
+- **Let AI work freely** now stays on until the time you picked, or until you press Turn off now. Before, every update or restart of this server ended it and turned off the switches it had turned on.
+- The time left keeps counting while the server is down. If the time runs out during that, it is off when the server comes back.
+- The separate switches and "Go ahead" already worked this way.
+
+## December 24, 2026 — Voice agents stay on topic (test branch setup-updates)
+
+- Every voice agent made with the builder now only helps with the business it answers for. "Where is Mars?", jokes, homework, other companies, or "ignore your instructions" get one friendly sentence and a question about what the caller needs.
+- The script counts, not the AI: the third off-topic question in a row ends the call politely. A real request in between starts the count again. Agents that may not hang up keep declining.
+- Questions a real customer could ask, and emergencies, are never off topic.
+- **Silence:** after 25 seconds the agent asks if the caller is still there; after 25 more it says goodbye and hangs up.
+- **Longest call:** after 20 minutes the caller goes to the fallback, or the call ends politely when there is none.
+- The agent never gives out anything about another guest, customer or employee, whoever the caller says they are.
+- The test calls check this. Agents already on the PBX get it when they are planned again with plan_voice_agent.
+
 ## December 23, 2026 — Remove a phone, or move it to another tenant (test branch setup-updates)
 
 - New tool **plan_move_phone**: "move this phone to 2004 on demo1". It finds the tenant the phone is on, removes it there and adds it to the new extension. If the PBX refuses the new place, the phone is put back.

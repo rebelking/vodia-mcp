@@ -240,7 +240,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
   }
   // Free mode: one timer, every kind of PBX change runs with no approval link and no card.
   // Stored as 'free' = {until, by, turnedOn:[switches it turned on]}. Ends on its timer, on Stop,
-  // or when the server starts again, and then turns off exactly the switches it turned on.
+  // and then turns off exactly the switches it turned on. An update or restart in between changes nothing.
   function freeRow() { const row = db.prepare("SELECT value FROM mcp_settings WHERE name='free'").get(); if (!row) return null; try { return JSON.parse(row.value); } catch { return null; } }
   function endFree(by, why) {
     const row = freeRow(); if (!row) return false;
@@ -260,8 +260,9 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
     if (row.until && row.until <= Date.now()) { endFree("timer", "timer ran out"); return { on: false, until: null }; }
     return { on: true, until: row.until || null, by: row.by || null, covers: row.covers || [] };
   }
-  // A restart always ends free mode, so it never comes back on by surprise.
-  endFree("server", "server started");
+  // The end time is a clock time on disk, so an update or restart keeps what is left of it. A server that was
+  // down past that time ends it here, before anything can use it. A row without an end time is not trusted.
+  if (freeRow()?.until) freeMode(); else endFree("server", "no end time");
   // Whether a person must approve this change on the page. Plans that say what they need
   // (account and PBX changes) can skip it; anything else (tenants, AWS, DNS) always asks,
   // except in free mode, where only AWS (money) still asks.

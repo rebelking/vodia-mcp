@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseSipFromPcap, summarizeSipDialog } from "./pcap.js";
-import { containsRedacted, isSensitiveKey } from "./redact.js";
+import { containsRedacted, isSensitiveKey, redactSensitive as redactText } from "./redact.js";
 import { approvalInfo, approvalSnapshot, changeView, finishing, keepPlans, NotApproved, PERMISSIONS, permissionOn, permissionState, requireApproved } from "./approvals.js";
 import { assertNotAction, assertPlainRead } from "./read-guard-v1.js";
 import { createPbxSnapshot, newSnapshotName, pbxSnapshots, restorePbxSnapshot, validSnapshotName } from "./pbx-snapshots-v1.js";
@@ -12,7 +12,7 @@ import { compareVersions, followUpdate, publishedVersions, RESTART_NOW, RESTART_
 import { resolveCallRecordId } from "./calls.js";
 import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "./follow-ups.js";
 import { CONNECTOR_VERSION } from "./version.js";
-import { readRegistrations, readRegistrationHistory, readCall, readCapture, diagnose, droppedTogether } from "./diagnose-v1.js";
+import { checkPhone, checkTenant } from "./find-problem-v1.js";
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
 import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
 import { testAgentCalls, checkAgentScript } from "./voice-test-v1.js";
@@ -23,7 +23,7 @@ import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { issueCertificate } from "./acme-v1.js";
-import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt } from "./receipt.js";
+import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport, genericReport } from "./receipt.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
   approveLearnedOperation,
@@ -328,7 +328,12 @@ export function privacySafeAuditValue(field, value, depth = 0) {
   const isSwitch = typeof value === "boolean" || (typeof value === "string" && /^(?:true|false)$/i.test(value.trim()));
   if (isPrivateAuditField(field) && !(value === "" || value == null || isSwitch)) return "[REDACTED]";
   if (value == null || typeof value === "boolean" || typeof value === "number") return value;
-  if (typeof value === "string") return looksPrivate(value.trim()) ? "[REDACTED]" : value.slice(0, 256);
+  if (typeof value === "string") {
+    // Hide secrets inside the text first (a key in a script, a login in a link), and only then cut it short:
+    // cutting first would leave most of a key showing.
+    const safe = String(redactText(value));
+    return looksPrivate(safe.trim()) ? "[REDACTED]" : safe.slice(0, 256);
+  }
   if (depth >= 4) return "[REDACTED-COMPLEX]";
   if (Array.isArray(value)) return value.slice(0, 25).map((item) => privacySafeAuditValue(field, item, depth + 1));
   if (typeof value === "object") {
@@ -2067,9 +2072,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   }));
   server.registerTool("diagnose_phone_problem", {
     title: "Find where a phone problem is",
-    description: "For complaints like one-way audio, choppy or robotic audio, dropped calls or a phone losing registration: reads the extension's current registration (private address behind NAT, transport, duplicate devices), its registration history (how often and how long it dropped, public IP changes, drops at the same time every night and whether the PBX's own nightly phone reboot explains them), its recent calls (calls that end at about 32 seconds, RTCP-XR quality on the phone side versus the trunk side) and the packet capture of a call when there is one (private audio address in the SDP, 200 OK never acknowledged, who sent the BYE). Returns a verdict of where the problem most likely is (phone, customer network, internet, Vodia PBX or carrier), how sure it is, each finding with the line that proves it, the fix, and what to capture next when the evidence is thin. Shows a card. Read-only.",
+    description: "For complaints like one-way audio, choppy or robotic audio, dropped calls or a phone losing registration: reads the extension's current registration (private address behind NAT, transport, duplicate devices), its registration history (how often and how long it dropped, public IP changes, drops at the same time every night and whether the PBX's own nightly phone reboot explains them), its recent calls (calls that end at about 32 seconds, RTCP-XR quality on the phone side versus the trunk side) and the packet capture of a call when there is one (private audio address in the SDP, 200 OK never acknowledged, who sent the BYE). Returns a verdict of where the problem most likely is (phone, customer network, internet, Vodia PBX or carrier), how sure it is, each finding with the line that proves it, the fix, and what to capture next when the evidence is thin. Shows a card. Read-only. It also compares the phone's sound with other phones at the same location, phones elsewhere and the carrier lines, and gives steps that prove where the fault is. Leave extension out when nobody knows which phone it is: every phone that made calls lately is compared and the one that stands out is named. Afterwards coach the person: say where the problem most likely is and how sure that is, walk through the steps one at a time, and when more proof is needed ask whether they want to capture the next bad call (plan_extension_pcap).",
     inputSchema: {
-      domain: z.string().min(1), extension: z.string().min(1).max(32),
+      domain: z.string().min(1), extension: z.string().trim().min(1).max(32).optional().describe("Leave out to compare every phone of the tenant and find the one that stands out"),
       symptom: z.enum(["one_way_audio", "bad_quality", "dropped_calls", "registration_drops", "other"]).default("other"),
       call_id: z.string().max(256).optional().describe("A call that showed the problem, if the person knows it (record number or Call-ID)"),
       calls: z.number().int().min(1).max(30).default(10).describe("How many of the extension's newest calls to look at"),
@@ -2077,45 +2082,22 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     outputSchema,
     _meta: { ui: { resourceUri: DIAGNOSE_CARD_URI }, "ui/resourceUri": DIAGNOSE_CARD_URI },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-  }, async ({ domain, extension, symptom, call_id, calls: howMany }) => {
+  }, async ({ domain, extension, symptom, call_id, calls }) => {
     audit("diagnose_phone_problem", { actor, domain, extension, symptom, call_id });
     try {
       enforceTenant({ domain });
-      const ext = String(extension).trim(), account = `${ext}@${domain}`, sources = {}, missing = {};
-      const read = async (name, operationId, args) => { try { const data = (await callOperation(operationId, args)).data; sources[name] = true; return data; } catch (error) { missing[name] = String(error?.message || error).slice(0, 200); return null; } };
-      const [regRows, histRows, list] = await Promise.all([
-        read("registrations", "get_rest_domain_domain_registrations", { pathParams: { domain } }),
-        read("registrationHistory", "get_rest_user_account_reghist", { pathParams: { account } }),
-        read("callRecords", "get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page: 1, size: 200 } }),
-      ]);
-      let rows = (Array.isArray(list) ? list : []).filter((row) => row && (row.extensions || []).map(String).includes(ext));
-      if (call_id) { const wanted = rows.filter((row) => String(row.id) === String(call_id) || row.call_id === call_id); rows = [...wanted, ...rows.filter((row) => !wanted.includes(row))]; }
-      rows = rows.slice(0, howMany);
-      const calls = [];
-      for (const row of rows) { try { const cdr = (await callOperation("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id: row.id } })).data; calls.push(readCall({ ...(Array.isArray(cdr) ? cdr[0] : cdr), pcap: row.pcap, id: row.id })); } catch {} }
-      let capture = [], capturedCall = null;
-      const withPcap = call_id ? rows.find((row) => (String(row.id) === String(call_id) || row.call_id === call_id) && row.pcap) : rows.find((row) => row.pcap);
-      if (withPcap) { try { capture = readCapture((await retrieveCallPcap({ domain, callId: String(withPcap.id), callOperation })).buffer); capturedCall = withPcap.id; sources.capture = true; } catch (error) { missing.capture = String(error?.message || error).slice(0, 200); } }
-      const registrations = readRegistrations(regRows, ext);
-      const history = Array.isArray(histRows) ? readRegistrationHistory(histRows) : null;
-      // Drops at the same time every night: is it the PBX's own nightly reboot, and did other phones drop too?
-      let rebootPhones = null, tz = "", others = null;
-      if (history?.nightly) {
-        const settings = currentRow(await read("tenantSettings", "get_rest_domain_domain_settings", { pathParams: { domain } }));
-        if (settings.reboot_phones !== undefined) rebootPhones = String(settings.reboot_phones).toLowerCase() === "true";
-        tz = String(settings.tz || "");
-        const moments = history.nightly.drops.map((d) => d.at).slice(-3);
-        const peers = [...new Set((Array.isArray(regRows) ? regRows : []).filter((row) => row?.user && row.contact && !row.event && String(row.user) !== ext).map((row) => String(row.user)))].slice(0, 8);
-        const seen = await Promise.all(peers.map(async (peer) => {
-          try { const rows = (await callOperation("get_rest_user_account_reghist", { pathParams: { account: `${peer}@${domain}` } })).data; return Array.isArray(rows) && rows.length ? droppedTogether(moments, readRegistrationHistory(rows).drops) >= Math.min(2, moments.length) : null; } catch { return null; }
-        }));
-        const known = seen.filter((value) => value !== null);
-        others = { checked: known.length, together: known.filter(Boolean).length };
+      const read = async (operationId, args) => (await callOperation(operationId, args)).data, tools = { captureTool: "plan_extension_pcap", applyTool: "apply_vodia_change" };
+      const steps = (list) => (list?.length ? ["How to prove it:", ...list.map((step, i) => `${i + 1}. ${step}`)] : []);
+      if (!extension) {
+        const found = await checkTenant({ domain, read });
+        const bad = found.phones.filter((row) => row.state === "bad"), sure = found.sure === "none" ? "" : ` How sure: ${found.sure}.`;
+        return success(redactSensitive({ ...found, ...tools }), { verdict: found.where, confidence: found.sure }, [found.headline + sure, `${found.checked} calls checked, ${found.badCalls} sounded bad.`,
+          ...bad.slice(0, 5).map((row) => `- Extension ${row.name}: ${row.bad} of ${row.calls} calls sounded bad`), ...steps(found.steps), ...(bad.length ? [`Offer to look closer at extension ${bad[0].name}: call this tool again with it.`] : [])].join("\n"));
       }
-      const result = diagnose({ symptom, extension: ext, registrations, history, calls, capture, rebootPhones, tz, others });
-      const data = redactSensitive({ domain, ...result, registrations, history: history ? { ...history, drops: history.drops.slice(-10), nightly: history.nightly ? { ...history.nightly, drops: history.nightly.drops.length, rebootPhones, otherPhones: others } : null } : null, calls: calls.map(({ id, at, talked, answered, legs, pcap }) => ({ id, at, talked, answered, pcap, legs })), capturedCall, sources: Object.keys(sources), unavailable: missing, captureTool: "plan_extension_pcap", applyTool: "apply_vodia_change" });
-      const lines = [result.headline, ...result.findings.slice(0, 3).map((f) => `- ${f.headline}`), ...(result.needMore.length ? [`Next: ${result.needMore[0]}`] : [])];
-      return success(data, { verdict: result.verdict, confidence: result.confidence }, lines.join("\n"));
+      const result = await checkPhone({ domain, extension, symptom, callId: call_id, calls, read, readPcap: async (id) => (await retrieveCallPcap({ domain, callId: id, callOperation })).buffer });
+      const proven = result.sound && result.sound.where === result.verdict;
+      const lines = [result.headline, ...result.findings.slice(0, 3).map((f) => `- ${f.headline} ${f.source === "Compared with the other phones" ? f.proof : ""}`.trim()), ...(proven ? steps(result.sound.steps) : []), ...(result.needMore.length ? [`Next: ${result.needMore[0]}`] : [])];
+      return success(redactSensitive({ ...result, ...tools }), { verdict: result.verdict, confidence: result.confidence }, lines.join("\n"));
     } catch (error) { return failure(error, "diagnosis"); }
   });
 
@@ -2972,6 +2954,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       mac: z.string().min(12).max(32),
     },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, mac }) => {
     audit("get_mac_provisioning_history", { actor, domain, mac });
@@ -2983,7 +2966,8 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         pathParams: { domain },
         queryParams: { mac: normalizedMac },
       });
-      return success(redactSensitive(result.data), { domain, normalizedMac }, "MAC provisioning history retrieved with embedded credentials redacted.");
+      const done = success(redactSensitive(result.data), { domain, normalizedMac }, "MAC provisioning history retrieved with embedded credentials redacted.");
+      return withReport(done, provisioningReport(domain, normalizedMac, done.structuredContent.data));
     } catch (error) { return failure(error); }
   });
 
@@ -3222,13 +3206,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Read the DID policy and DID assignments for one tenant.",
     inputSchema: { domain: z.string().min(1) },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain }) => {
     audit("list_tenant_dids", { actor, domain });
     try {
       enforceTenant({ domain });
       const result = await callOperation("get_rest_domain_domain_did", { pathParams: { domain } });
-      return success(redactSensitive(result.data), { didCount: didRows(result.data).length }, "Tenant DID entries retrieved.");
+      const done = success(redactSensitive(result.data), { didCount: didRows(result.data).length }, "Tenant DID entries retrieved.");
+      return withReport(done, genericReport("Tenant DIDs", domain, didRows(result.data)));
     } catch (error) { return failure(error); }
   });
 
@@ -3971,13 +3957,16 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     description: "List snapshots: the ones this MCP server keeps (taken by hand or before deletes, with date, tenants, account count, size and what triggered them) and the PBX's own system snapshots.",
     inputSchema: {},
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async () => {
     try {
       const mcp = listSnapshots().map((row) => ({ ...row, tenants: row.tenants.map((t) => ({ tenant: t.tenant, count: t.count, accounts: t.accounts.slice(0, 50) })) }));
       let pbx = [];
       try { pbx = (await pbxSnapshots(callOperation)).map((row) => ({ id: row.name, at: row.time ? new Date(row.time * 1000).toISOString() : null, state: row.state })); } catch {}
-      return success({ mcpSnapshots: mcp, pbxSnapshots: pbx, keepDays: keepDays(), spaceBytes: snapshotSpace() }, {}, `${mcp.length} MCP snapshot${mcp.length === 1 ? "" : "s"} and ${pbx.length} PBX system snapshot${pbx.length === 1 ? "" : "s"}.`);
+      const done = success({ mcpSnapshots: mcp, pbxSnapshots: pbx, keepDays: keepDays(), spaceBytes: snapshotSpace() }, {}, `${mcp.length} MCP snapshot${mcp.length === 1 ? "" : "s"} and ${pbx.length} PBX system snapshot${pbx.length === 1 ? "" : "s"}.`);
+      const rows = [...mcp.map((r) => ({ label: `Saved by the MCP: ${r.id || r.name || "snapshot"}`, status: "ok", note: [r.at, r.trigger, r.tenants?.length ? `${r.tenants.reduce((n, t) => n + (t.count || 0), 0)} accounts` : ""].filter(Boolean).join(" \u00b7 ") })), ...pbx.map((r) => ({ label: `PBX system: ${r.id}`, status: "ok", note: [r.at, r.state].filter(Boolean).join(" \u00b7 ") }))];
+      return withReport(done, { title: "Snapshots", rows, headline: rows.length ? `${mcp.length} MCP and ${pbx.length} PBX system snapshot${mcp.length + pbx.length === 1 ? "" : "s"}.` : "There are no snapshots yet.", ...(rows.length ? {} : { outcome: "unchecked" }) });
     } catch (error) { return failure(error, "list snapshots"); }
   });
 
@@ -4035,6 +4024,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     description: "Show the PBX version that is running, newer versions Vodia offers, and the progress of any software update. Changes nothing.",
     inputSchema: {},
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   }, async () => {
     try {
@@ -4043,7 +4033,10 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       let update = null; try { update = (await callOperation("get_rest_system_swupdate", {})).data; } catch {}
       const published = await publishedVersions(), newer = await availableVersions(running, published);
       const notes = published.filter((v) => newer.includes(v.name) && v.notes).map((v) => `${v.name}: ${v.notes}`).join(", ") || null;
-      return success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
+      const done = success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
+      const short = (v) => (String(v).length > 120 ? `${String(v).slice(0, 117)}...` : String(v));
+      const rows = [{ label: "Running", status: "ok", note: running || "unknown version" }, { label: "Newer from Vodia", status: newer.length ? "unchecked" : published.length ? "ok" : "unchecked", note: newer.length ? newer.join(", ") : published.length ? "Nothing newer." : "Vodia's version list could not be read." }, ...(update ? [{ label: "Update in progress", status: "unchecked", note: short(typeof update === "object" ? JSON.stringify(update) : String(update)) }] : [])];
+      return withReport(done, { title: "Software version", rows, headline: newer.length ? `Running ${running}. ${newer.length} newer version${newer.length === 1 ? "" : "s"} available.` : `Running ${running || "an unknown version"}.` });
     } catch (error) { return failure(error, "software status"); }
   });
 

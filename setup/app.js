@@ -4,11 +4,11 @@ let csrf = "";
 function updateCard(state) {
   const parts = String(state.build || "").split(" "), when = parts[1] ? new Date(parts[1]) : null;
   const ok = when && !isNaN(when), fresh = ok && Date.now() - when.getTime() < 86400000;
-  const row = (k, v) => h("div", { style: "display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-top:4px" }, h("span", { className: "muted", style: "font-size:12px" }, k), h("span", {}, v));
-  return h("div", { className: "update-card", style: "margin:14px 0 0;border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px" },
+  const row = (k, v) => h("div", { style: "display:flex;justify-content:space-between;gap:8px;font-size:14px;margin-top:6px" }, h("span", { className: "muted small" }, k), h("span", {}, v));
+  return h("div", { className: "update-card", style: "margin:0 0 20px;background:var(--card);border:1px solid var(--line,#ddd);border-radius:16px;padding:16px" },
     h("div", { style: "background:" + (fresh ? "var(--ok-bg,#e6f4ea)" : "var(--bg,#f4f4f4)") + ";color:" + (fresh ? "var(--ok,#1e6b34)" : "inherit") + ";border-radius:8px;padding:6px 10px;font-size:13px;font-weight:600" }, fresh ? "Server was updated today" : "Server is running"),
     row("Version", state.version || ""), row("Branch", parts[0] || "unknown"), row("Built", ok ? when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "unknown"),
-    h("p", { className: "muted", style: "font-size:12px;margin:8px 0 0" }, "Just updated? Refresh the connector in your AI app, or start a new chat, so it sees the new tools."));
+    h("p", { className: "muted", style: "font-size:14px;margin:10px 0 0" }, "Just updated? Refresh the connector in your AI app, or start a new chat, so it sees the new tools."));
 }
 
 function h(tag, props = {}, ...kids) {
@@ -112,7 +112,7 @@ async function sure(path, body) {
   }
 }
 const spinner = () => h("img", { src: "/setup-assets/favicon.svg", alt: "", className: "spin", "aria-hidden": "true" });
-const show = (narrow, ...kids) => { main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
+const show = (narrow, ...kids) => { document.title = "Vodia MCP"; main.className = narrow ? "narrow" : ""; document.body.className = narrow ? "door" : ""; main.replaceChildren(...kids.flat().filter(Boolean)); };
 const title = (text, lead) => [h("h1", {}, text), h("p", { className: "lead" }, lead)];
 const note = (kind, ...kids) => h("div", { className: "msg " + kind, role: kind === "bad" ? "alert" : "status" }, ...kids);
 let ids = 0;
@@ -145,12 +145,87 @@ function copyBox(value, label, button) {
   });
   return h("div", { className: "row" }, h("div", { className: "grow" }, input), copy);
 }
+async function signOut() { try { await api("/logout", {}); } catch {} csrf = ""; start(); }
 function signedIn(who) {
-  top_.replaceChildren(h("span", { className: "muted" }, who.email), h("button", { className: "link", type: "button", onclick: async () => { try { await api("/logout", {}); } catch {} csrf = ""; start(); } }, "Sign out"));
+  top_.replaceChildren(h("span", { className: "muted" }, who.email), h("button", { className: "link", type: "button", onclick: signOut }, "Sign out"));
 }
+// --- Help: a question mark by a title, with what the part is for in plain words ---
+// A page is found by its id and a card by its title. The second value is a page of the guide, only where one really covers it.
+// The guide's approvals page still describes the older switches, so AI permissions has no link until that page is rewritten.
+const GUIDE = "https://doc.vodia.com/docs/vodia-mcp-";
+const HELP = {
+  home: ["How your phone system is doing right now, and anything that needs you.", "overview"],
+  approvals: ["When an AI app wants to change something, it asks here first. Nothing happens until you say yes.", "approvals#how-a-change-flows"],
+  history: ["A list of what was changed, who asked for it and when. Use it to find out why something is different today."],
+  find: ["For complaints such as choppy sound or dropped calls. It compares the phone with other phones, shows which part of the path is the likely cause, and how to prove it."],
+  "Compared with other phones": ["If only this phone is bad, look at the phone. If every phone at the same location is bad, look at that network. If only the carrier lines are bad, look at the carrier."],
+  trends: ["Two graphs over time. One counts the changes made on your phone system. The other shows how calls sounded, from 1 (bad) to 5 (perfect)."],
+  "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
+  "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
+  watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
+  calls: ["Every call on your phone system. Open one to see what happened, how it sounded, and the technical log for support."],
+  "Steps of the call": ["The call from start to end: who rang, for how long, who picked up and who hung up."],
+  "SIP trace": ["The messages the phones and the PBX sent each other to set up and end the call. Support uses them to find out why a call failed."],
+  "Event log": ["What the PBX wrote down while it handled this call, line by line."],
+  Capture: ["A capture is a copy of everything the phone and the PBX sent each other during a call. Support uses it to find out why a call failed or sounded bad."],
+  permissions: ["Decide how much AI apps may do on your phone system: only look, ask you first, or work alone for a while."],
+  people: ["Invite your team here. For each person you choose whether they can only look things up or also make changes.", "security#sign-in"],
+  apps: ["Connect Claude, ChatGPT or another AI app, so you can ask it about your phone system in your own words.", "ai-apps"],
+  connections: ["The logins this server uses to reach your PBX and other services. AI apps never see them.", "security#secrets"],
+  certificates: ["A certificate lets phones and browsers check that they reached the real PBX, and keeps the connection private. When it runs out, they show warnings or stop connecting."],
+  alerts: ["Get an email when something is changed or goes wrong, so you don\u2019t have to keep this page open.", "email-alerts"],
+  updates: ["Install a newer version of Vodia MCP. If the install fails, the version you have now keeps running.", "upgrading#from-the-setup-page"],
+  signin: ["How you prove it is you, when you sign in and when you approve a change.", "security#sign-in"],
+  phone: ["Puts this page on your phone like an app, so you can approve changes when you are away from your desk."],
+  feedback: ["Tell the people who make Vodia MCP what is broken or missing."],
+  waiting: ["Changes an AI app wants to make. Open one to see exactly what would change, then approve or deny it.", "approvals#how-a-change-flows"],
+  may: ["The rule AI apps follow right now. You can change it at any time."],
+  recent: ["The last things that were changed on your PBX through this server."],
+  outages: ["Phones or trunks that stopped working today, and whether they came back. A trunk is the line that carries calls to and from the outside.", "watch#what-it-looks-for"],
+  "Your PBX": ["Your phone system, and the login this server uses to reach it. AI apps never see that login.", "security#secrets"],
+  "AWS, Microsoft 365 and Cloudflare": ["Only needed if AI apps should also work with these services, for example to set up a web address for a new tenant. You can skip it."],
+  "AI voice agents": ["A voice agent is an AI that answers calls. It needs a key from the company whose AI it uses."],
+  "What happened": ["Every time a phone, a trunk or the call quality had a problem, with how long it lasted.", "watch#what-it-looks-for"],
+  "Watch list": ["Choose which phones matter most, how fast you hear about a problem and where the message goes.", "watch#how-you-hear-about-it"],
+  "Your sign-in": ["A passkey is your fingerprint, face or screen lock used in place of a password. Nobody can guess it or trick you into typing it.", "security#sign-in"],
+  "Google and Microsoft sign-in": ["Lets your team sign in with the work account they already have. People still need an invite from you.", "security#sign-in"],
+};
+// A title with its question mark. title is the text or a heading that was made already.
+function titled(tag, title, key, props = {}) {
+  const heading = title instanceof Element ? title : h(tag, props, title), [text, guide] = HELP[key] || [];
+  if (!text) return heading;
+  const id = "help" + ++ids, name = PAGES[key] || (HELP_NAMES[key] ?? key);
+  const pop = h("div", { className: "help-pop", id, hidden: true }, h("p", {}, text), guide && h("a", { href: GUIDE + guide, target: "_blank", rel: "noopener noreferrer" }, "Read the guide \u2197", h("span", { className: "sr" }, " (opens in a new tab)")));
+  const button = h("button", { type: "button", className: "help", "aria-label": `What is this? ${name}`, "aria-expanded": "false", "aria-describedby": id }, h("span", { "aria-hidden": "true" }, "?"));
+  const box = h("span", { className: "help-box" }, button, pop);
+  let kept = false;
+  const open = (yes) => {
+    if (!yes) kept = false;
+    if (pop.hidden !== yes) return;
+    pop.hidden = !yes; button.setAttribute("aria-expanded", String(yes)); pop.style.left = "0"; pop.classList.remove("above");
+    if (!yes) return;
+    // Keep it on the screen: move it left at the right edge, and above the title when there is no room under it.
+    const place = pop.getBoundingClientRect(), over = place.right - (document.documentElement.clientWidth - 16);
+    if (over > 0) pop.style.left = `${-Math.min(over, place.left - 16)}px`;
+    const bar = document.querySelector(".tabbar")?.getBoundingClientRect().height || 0;
+    if (place.bottom > innerHeight - bar - 8 && button.getBoundingClientRect().top > place.height + 8) pop.classList.add("above");
+  };
+  // A mouse opens it by pointing, a keyboard by moving to it, a finger by tapping. A click keeps it open until the next one.
+  box.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") open(true); });
+  box.addEventListener("pointerleave", (event) => { if (event.pointerType === "mouse" && !kept) open(false); });
+  button.addEventListener("focus", () => { if (button.matches(":focus-visible")) open(true); });
+  button.addEventListener("click", () => { if (kept) return open(false); open(true); kept = true; });
+  box.addEventListener("focusout", (event) => { if (!box.contains(event.relatedTarget) && !(box.matches(":hover") && !kept)) open(false); });
+  box.addEventListener("help-close", () => open(false));
+  return h("div", { className: "titled" }, heading, box);
+}
+const HELP_NAMES = { waiting: "Waiting for you", may: "What AI may do", recent: "Recent changes", outages: "Outages today" };
+const closeHelp = (except) => { for (const box of document.querySelectorAll(".help-box")) if (box !== except) box.dispatchEvent(new Event("help-close")); };
+document.addEventListener("click", (event) => closeHelp(event.target.closest?.(".help-box")));
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeHelp(); });
 function section(badge, kind, name, text, right, ...body) {
   return h("section", { className: "card" }, h("div", { className: "head" }, h("div", { className: "badge " + kind, "aria-hidden": "true" }, badge),
-    h("div", { className: "text" }, h("h2", {}, name), h("p", { className: "muted" }, text)), right), ...body);
+    h("div", { className: "text" }, titled("h2", name, name), h("p", { className: "muted" }, text)), right), ...body);
 }
 // How to connect each AI app. Everyone uses the same address; the account they approve with decides what they can do.
 const APPS = [["claude", "Claude"], ["chatgpt", "ChatGPT"], ["codex", "Codex"], ["grok", "Grok"], ["copilot", "Copilot"]];
@@ -326,7 +401,7 @@ function mySignIn(who) {
   const list = [...passkeys.map((key) => row(key.name, "Passkey", act("Remove", async () => { await api("/passkeys/remove", { id: key.id }); await start(); }))),
     ...phones.map((item) => row(item.name, "Face ID", act("Remove", async () => { await api("/phone-keys/remove", { id: item.id }); PhoneApp.check(phones.filter((other) => other.id !== item.id)); await start(); }))),
     ...[["google", "Google"], ["microsoft", "Microsoft"]].filter(([id]) => options[id] || accounts[id]).map(([id, name]) => row(accounts[id] || name, accounts[id] ? name : "Not connected",
-      accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true }))))];
+      accounts[id] ? act("Disconnect", async () => { await api("/accounts/remove", { provider: id }); await start(); }) : act(`Connect ${name}`, () => VodiaSignIn.go(id, { link: true, back: location.pathname }))))];
   const inApp = PhoneApp.native && h("span", { className: "row" });
   if (inApp) PhoneApp.face().then((face) => { if (face && !PhoneApp.has()) inApp.append(act(`Turn on ${face}`, async () => { await PhoneApp.turnOn(); await start(); }, "")); });
   return section(passkeys.length || phones.length ? "\u2713" : "+", passkeys.length || phones.length ? "ok" : "", "Your sign-in", PhoneApp.native ? "Face ID or your fingerprint signs you in and approves changes in this app. It stops working on a phone after 90 days without use." : "A passkey lets you sign in with your fingerprint, face or PIN. Windows Hello and Touch ID work too.",
@@ -357,6 +432,7 @@ function pbxForm(pbx, cancel) {
 }
 // The server restarts itself after a new login is saved.
 async function waitForPbx() {
+  clearTimeout(watch);
   show(false, title("Connecting\u2026", "The PBX accepted the login. The server is restarting, which takes a few seconds."));
   for (let i = 0; i < 30; i++) {
     await new Promise((done) => setTimeout(done, 1500));
@@ -381,19 +457,27 @@ function peopleList(state, refresh, showLink) {
 // The page checks the server every 15 seconds, and right after a switch's timer ends, so what it
 // shows is what AI apps get. It redraws only when a setting or the waiting list changed, and never
 // while someone is typing or an invite link is on screen.
-let watch = null;
+let watch = null, touched = 0;
+for (const kind of ["pointerdown", "keydown"]) document.addEventListener(kind, () => { touched = Date.now(); }, true);
 function watchSettings(state, link) {
   clearTimeout(watch);
   if (!state.server?.settingsRevision) return;
-  const ends = (state.permissions || []).filter((item) => item.on && item.until).map((item) => item.until - Date.now() + 1500);
+  const mine = visit;
+  const ends = [state.freeMode?.until, state.noAskChangesUntil, ...(state.permissions || []).filter((item) => item.on).flatMap((item) => [item.until, item.noAskUntil])].filter(Boolean).map((until) => until - Date.now() + 1500);
   const check = async () => {
-    const busy = document.hidden || link || document.activeElement?.matches?.("input, select, textarea") || document.querySelector("button[disabled][aria-busy], .busy");
+    // A list keeps the focus after a choice, so it only counts as busy for a minute.
+    const at = document.activeElement, typing = at?.matches?.("input, textarea") || (at?.matches?.("select") && Date.now() - touched < 60000);
+    const busy = document.hidden || link || typing || document.querySelector("dialog[open], button[disabled][aria-busy], .busy, .help-pop:not([hidden])");
     if (!busy) {
       try {
         const next = await api("/state");
-        if (newBuild(next)) return;
-        if (next.server?.settingsRevision !== state.server.settingsRevision || next.waiting !== state.waiting || next.changes !== state.changes) return setupPage(next);
-      } catch {}
+        if (mine !== visit || newBuild(next)) return;
+        if (next.server?.settingsRevision !== state.server.settingsRevision || next.waiting !== state.waiting || next.changes !== state.changes) {
+          // Only these pages show the settings themselves. The others keep what is on them, and only the frame changes.
+          if (!pbxSet(state.pbx) || ["home", "permissions"].includes(pageNow())) return openPage();
+          paintFrame(next); return watchSettings(next);
+        }
+      } catch (error) { if (mine !== visit) return; if (error.status === 401) return start(); }
     }
     watch = setTimeout(check, 15000);
   };
@@ -408,63 +492,236 @@ function newBuild(state) {
   location.reload();
   return true;
 }
+// --- The menu and the pages ---
+// Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
+const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
+const ACCOUNT = ["signin", "phone", "feedback"];
+const PAGES = {
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
+  connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
+};
+const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
+// Links from before the menu was grouped, such as /setup#watch in a notification, still open the right page.
+const OLD_NAMES = { pbx: "connections", voice: "connections", changes: "permissions", email: "alerts" };
+function pageNow() {
+  const path = location.pathname.replace(/\/+$/, "");
+  if (path === "/approve") return "approvals";
+  if (path === "/pcap") return "calls"; // The address in links that AI apps gave out before.
+  const old = path === "/setup" ? location.hash.slice(1) : "", asked = old ? OLD_NAMES[old] || old : path.split("/")[2] || "home";
+  const id = Object.hasOwn(PAGES, asked) ? asked : "home";
+  if (old || asked !== id) history.replaceState(null, "", urlOf(id));
+  return id;
+}
+// A link inside the menu. It opens without loading the site again; with Ctrl or Shift it is a normal link.
+function to(id, props, ...kids) {
+  const href = props.href || urlOf(id);
+  return h("a", { ...props, href, onclick: (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (location.pathname + location.search + location.hash !== href) history.pushState(null, "", href);
+    openPage({ moved: true });
+  } }, ...kids);
+}
+// Goes up each time a page opens, so an answer that comes late never draws over the page that is open now.
+let visit = 0, drawnAt = "";
+function newVisit() { clearTimeout(watch); clearTimeout(approvalTimer); return ++visit; }
+async function openPage({ moved = false, link = null } = {}) {
+  const mine = newVisit(), id = pageNow();
+  drawnAt = location.href;
+  if (moved) { main.classList.add("busy"); confirmingFree = false; }
+  try {
+    if (id === "approvals") await approvalPage(mine);
+    else if (id === "calls") await callsPage(mine);
+    else { const state = await api("/state"); if (mine === visit) setupPage(state, link); }
+    if (moved && mine === visit) { scrollTo(0, 0); main.querySelector("h1")?.focus({ preventScroll: true }); }
+  } catch (error) { if (mine === visit) pageProblem(error); }
+}
+function pageProblem(error) {
+  if (error.status === 401) return signInPage();
+  show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again"));
+}
+// Back, Forward and changed addresses.
+const addressChanged = () => { if (location.href !== drawnAt && !location.pathname.startsWith("/join")) start(); };
+window.addEventListener("popstate", addressChanged); window.addEventListener("hashchange", addressChanged);
+
+const pageTitle = (text, lead, key) => h("div", { className: "page-head" }, titled("h1", text, key, { tabIndex: -1 }), lead && h("p", { className: "lead" }, lead));
+const countBadge = () => h("span", { className: "count", hidden: true });
+// The guide on Vodia's own site. It opens in a new tab, so nothing on this page is lost.
+const docsLink = () => h("a", { href: "https://doc.vodia.com/docs/vodia-mcp-overview", target: "_blank", rel: "noopener noreferrer", className: "side-link" }, icon("docs"), h("span", {}, "Documentation \u2197", h("span", { className: "sr" }, " (opens in a new tab)")));
+// Your email at the top right opens the pages that are about you.
+function accountMenu(who) {
+  // Inside the Vodia MCP phone app there is also a way back to its server picker.
+  const inApp = /VodiaMCPApp/.test(navigator.userAgent), appHome = /iPhone|iPad/.test(navigator.userAgent) ? "capacitor://localhost/?switch" : "https://localhost/?switch";
+  const list = h("div", { className: "account-list", id: "account-list", hidden: true }, ...ACCOUNT.map((id) => to(id, { className: "side-link" }, icon(id), h("span", {}, PAGES[id]))),
+    inApp && h("a", { href: appHome, className: "side-link" }, icon("connections"), h("span", {}, "Switch server")),
+    h("button", { type: "button", className: "side-link", onclick: signOut }, icon("signout"), h("span", {}, "Sign out")));
+  const button = h("button", { type: "button", className: "account", "aria-expanded": "false", "aria-controls": "account-list", "aria-label": `Your account, ${who.email}` },
+    h("span", { className: "account-letter", "aria-hidden": "true" }, String(who.email || "?")[0].toUpperCase()), h("span", { className: "account-email" }, who.email), icon("down"));
+  const open = (yes) => { list.hidden = !yes; button.setAttribute("aria-expanded", String(yes)); };
+  button.addEventListener("click", () => open(list.hidden));
+  const box = h("div", { className: "account-box" }, button, list);
+  box.addEventListener("keydown", (event) => { if (event.key === "Escape" && !list.hidden) { open(false); button.focus(); } });
+  box.addEventListener("focusout", (event) => { if (event.relatedTarget && !box.contains(event.relatedTarget)) open(false); });
+  top_.replaceChildren(box);
+}
+document.addEventListener("click", (event) => { const list = document.getElementById("account-list"); if (list && !list.hidden && !event.target.closest(".account-box")) { list.hidden = true; list.previousElementSibling.setAttribute("aria-expanded", "false"); } });
+// The frame around every page: the menu on the left, or the bar at the bottom on a phone.
+function frame(id, who, ...content) {
+  accountMenu(who);
+  document.getElementById("version-chip")?.remove();
+  document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: who.build ? "Installed " + who.build.split(" ")[1] : "" }, "v" + (who.version || "") + ((who.build || "").split(" ")[0] ? " \u00b7 " + who.build.split(" ")[0] : "")));
+  const here = (yes) => (yes ? { "aria-current": "page" } : {});
+  const side = h("nav", { className: "side", "aria-label": "Main" }, ...MENU.map(([name, items]) => h("div", { className: "side-group" }, name && h("div", { className: "side-name" }, name),
+    ...items.map((item) => to(item, { className: "side-link", ...here(item === id) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())))), h("div", { className: "side-group" }, docsLink()));
+  const tab = id === "home" || id === "approvals" ? id : id === "activity" || MENU[1][1].includes(id) ? "activity" : ACCOUNT.includes(id) ? "" : "more";
+  const bar = h("nav", { className: "tabbar", "aria-label": "Main" }, ...["home", "approvals", "activity", "more"].map((item) => to(item, { className: "tab", ...here(item === tab) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())));
+  show(false, h("div", { id: "free-slot" }), h("div", { className: "layout" }, side, h("div", { className: "pane" }, ...content)), bar);
+  main.className = "wide"; document.body.className = "app"; document.title = `${PAGES[id]} \u00b7 Vodia MCP`;
+  paintFrame(who);
+}
+// The parts of the frame that can change while a page is open: how many requests wait, and the red bar.
+function paintFrame(who) {
+  const waiting = Array.isArray(who.waiting) ? who.waiting.length : who.waiting || 0;
+  for (const el of document.querySelectorAll(".count")) { el.hidden = !waiting; el.replaceChildren(String(waiting), h("span", { className: "sr" }, " waiting")); }
+  const slot = document.getElementById("free-slot");
+  if (!slot) return;
+  const until = who.freeMode?.on ? String(who.freeMode.until) : "";
+  // Drawn again only when it changed, so the button keeps the focus.
+  if ((slot.dataset.until || "") === until) return;
+  slot.dataset.until = until;
+  if (!until) return slot.replaceChildren();
+  const spot = h("div", { className: "stack" }), stop = h("button", { type: "button" }, "Stop now");
+  stop.addEventListener("click", () => run(stop, spot, "Stopping\u2026", async () => { await sure("/work-freely", { on: false }); await openPage(); }));
+  slot.replaceChildren(h("div", { className: "free-bar", role: "status" }, h("span", {}, `AI is working freely until ${whenText(who.freeMode.until)}`), stop), spot);
+}
+// A page with one card: the card's own text becomes the text under the page's title, so nothing is said twice.
+function onePage(id, card) {
+  const head = card.querySelector(":scope > .head"), text = head?.querySelector(":scope > .text");
+  const lead = text?.querySelector("p")?.textContent;
+  text?.remove(); head?.querySelector(":scope > .badge")?.remove();
+  if (head && !head.children.length) head.remove();
+  return [pageTitle(PAGES[id], lead, id), card];
+}
+// On a phone, Activity and More are lists of pages.
+const listPage = (id, groups) => [pageTitle(PAGES[id]), ...groups.map(([name, items]) => h("div", { className: "list-group" }, groups.length > 1 && h("h2", {}, name),
+  h("div", { className: "card list-card" }, items.map((item) => to(item, { className: "side-link" }, icon(item), h("span", {}, PAGES[item])))))), id === "more" && h("div", { className: "list-group" }, h("div", { className: "card list-card" }, docsLink()))];
+// A login is only saved after it worked. So when the PBX is just out of reach, the menu stays, and Home and Connections say what is wrong.
+const pbxSet = (pbx) => pbx.ok || ["unreachable", "other"].includes(pbx.reason);
 function setupPage(state, link) {
   if (!link && newBuild(state)) return;
-  signedIn(state);
   watchSettings(state, link);
-  const { pbx } = state, ready = pbx.ok, refresh = async () => setupPage(await api("/state"));
-  const showLink = async (result) => setupPage(await api("/state"), result);
+  const { pbx } = state, ready = pbxSet(pbx), refresh = () => openPage(), showLink = (result) => {
+    // The link is shown once, on this page. Go back to it if the person opened another page meanwhile.
+    if (pageNow() !== "people") history.pushState(null, "", urlOf("people"));
+    return openPage({ link: result });
+  };
   let pbxCard;
-  if (ready) {
+  if (pbx.ok) {
     const host = pbx.address.replace("https://", "");
     const change = h("button", { type: "button", onclick: () => pbxCard.replaceWith(pbxCard = section("1", "now", "Your PBX", "We test the new login before saving it.", null, pbxForm(pbx, h("button", { type: "button", onclick: refresh }, "Cancel")))) }, "Change login");
     pbxCard = section("\u2713", "ok", "Your PBX", `${host} accepted the login.`, change);
   } else pbxCard = section(pbx.reason ? "!" : "1", pbx.reason ? "bad" : "now", "Your PBX", pbx.message || "Use your system administrator login.", null, pbx.reason === "refused" && h("div", { className: "stack" }, apiHelp()), pbxForm(pbx));
-  const email = field("Email", { type: "email", required: true, placeholder: "name@company.com" }), roleId = "r" + ++ids;
-  const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
-  const people = [note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
-    link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
-    form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
-    peopleList(state, refresh, showLink)];
-  const heading = title(ready ? (state.apps.length ? "Everything is connected" : "Your PBX is connected") : "Set up Vodia MCP", ready ? "Pick a part on the left." : "Three parts, all on this page. Start with your PBX.");
   if (!ready) {
-    return show(false, heading, pbxCard,
+    signedIn(state);
+    return show(false, title("Set up Vodia MCP", "Three parts, all on this page. Start with your PBX."), pbxCard,
       section("2", "", "Your AI apps", "Claude, ChatGPT, Codex or Grok. Opens when the PBX is connected."),
-      workFreely(state, refresh),
-      changesCard(state, refresh),
+      h("section", { className: "card stack" }, h("div", {}, h("h2", {}, "What AI may do"), h("p", { className: "muted" }, "You can change this at any time.")), modeChoice(state, refresh)),
       section("3", "", "People", "Invite your team. Opens when the PBX is connected."),
       mySignIn(state), teamSignIn(state.sso),
       h("p", { className: "muted" }, h("a", { href: "/admin-connections/" }, "AWS, Microsoft 365 and Cloudflare settings")));
   }
-  // Once the PBX is connected the page has a left menu: one part of the settings at a time.
-  const pages = [
-    ["pbx", "Your PBX", () => [pbxCard]],
-    ["apps", "AI apps", () => [section(state.apps.length ? "\u2713" : "2", state.apps.length ? "ok" : "now", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))]],
-    ["changes", "Changes and approvals", () => [workFreely(state, refresh), changesCard(state, refresh), state.changes && permissionsCard(state, refresh)]],
-    ["history", "History", () => [historyCard()]],
-    ["email", "Email alerts", () => [emailCard()]],
-    ["watch", "Watch list", () => [outagesCard(), watchListCard()]],
-    ["people", "People", () => [section("3", "", "People", "Each person gets a link and chooses their own password.", null, h("div", { className: "stack" }, people))]],
-    ["connections", "AWS, Microsoft, Cloudflare", () => [connectionsCard()]],
-    ...(state.admin ? [["updates", "Updates", () => [updatesCard()]]] : []),
-    ...(state.admin ? [["voice", "AI voice agents", () => [aiKeysCard()]]] : []),
-    ...(state.admin ? [["certificates", "Certificates", () => [certificatesCard()]]] : []),
-    ["phone", "Phone app", () => [phoneCard()]],
-    ["feedback", "Request a feature or report a bug", () => [feedbackCard()]],
-    ["signin", "My sign-in", () => [...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard(), teamSignIn(state.sso)]],
-  ];
-  const wanted = link ? "people" : location.hash.slice(1);
-  const current = pages.find(([id]) => id === wanted) || pages[0];
-  const open = (id) => async (event) => { event.preventDefault(); history.replaceState(null, "", "#" + id); setupPage(await api("/state")); };
-  const entries = pages.map(([id, name]) => h("a", { href: "#" + id, className: "side-link", ...(id === current[0] ? { "aria-current": "page" } : {}), onclick: open(id) }, icon(id), h("span", {}, name)));
-  // Inside the Vodia MCP phone app, a way back to its server picker.
-  const inApp = /VodiaMCPApp/.test(navigator.userAgent), appHome = /iPhone|iPad/.test(navigator.userAgent) ? "capacitor://localhost/?switch" : "https://localhost/?switch";
-  const outside = [["/pcap", "Call captures", "captures"], ...(inApp ? [[appHome, "Switch server", "connections"]] : [])].map(([href, name, pic]) => h("a", { href, className: "side-link" }, icon(pic), h("span", {}, name + " \u2197")));
-  // The version sits at the top, next to the name.
-  document.getElementById("version-chip")?.remove();
-  document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: state.build ? "Installed " + state.build.split(" ")[1] : "" }, "v" + (state.version || "") + ((state.build || "").split(" ")[0] ? " \u00b7 " + state.build.split(" ")[0] : "")));
-  show(false, heading, h("div", { className: "layout" }, h("nav", { className: "side", "aria-label": "Settings" }, entries, h("hr", {}), outside, updateCard(state)), h("div", { className: "pane" }, current[2]())));
-  main.className = "wide";
+  const id = pageNow();
+  const draw = {
+    home: () => homePage(state),
+    history: () => onePage(id, historyCard()),
+    trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
+    find: () => [pageTitle(PAGES[id], "See where bad sound or dropped calls come from, and how to prove it.", id), findCards()],
+    watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
+    permissions: () => permissionsPage(state, refresh),
+    people: () => peoplePage(state, refresh, showLink, link),
+    apps: () => onePage(id, section("", "", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))),
+    connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys.", id), pbxCard, connectionsCard(), aiKeysCard()],
+    certificates: () => onePage(id, certificatesCard()),
+    alerts: () => [...onePage(id, emailCard()), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
+    updates: () => { const [head, card] = onePage(id, updatesCard()); return [head, updateCard(state), card]; },
+    phone: () => onePage(id, phoneCard()),
+    feedback: () => onePage(id, feedbackCard()),
+    signin: () => [pageTitle(PAGES[id], "Your own passkeys and connected accounts.", id), ...(addPasskeyHint && /iPhone|iPad|Android/.test(navigator.userAgent) ? [note("good", PhoneApp.native ? "This phone is signed in. Turn on Face ID below so next time it's just a glance." : "This phone is signed in. Add a passkey below so next time it's just Face ID or your fingerprint.")] : []), mySignIn(state), pairPhoneCard()],
+    activity: () => listPage(id, [MENU[1]]),
+    more: () => listPage(id, MENU.slice(2)),
+  }[id];
+  // Approvals and calls draw themselves; this only happens when the address changed while an answer was on its way.
+  if (!draw) return openPage();
+  frame(id, state, ...draw());
+}
+function peoplePage(state, refresh, showLink, link) {
+  const email = field("Email", { type: "email", required: true, placeholder: "name@company.com" }), roleId = "r" + ++ids;
+  const role = h("select", { id: roleId }, h("option", { value: "viewer" }, "Look things up"), h("option", { value: "admin" }, "Make changes"));
+  return [pageTitle(PAGES.people, "Each person gets a link and chooses their own password.", "people"),
+    h("section", { className: "card stack" }, note("note", h("b", {}, "Invite your own team only. "), "Everyone here can see every tenant on this PBX."),
+      link && note("good", h("p", {}, `Send this link to ${link.email}. It works once, for ${link.days} days, and is only shown now.`)), link && copyBox(link.link, "Link to send", "Copy link"),
+      form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
+      peopleList(state, refresh, showLink)),
+    teamSignIn(state.sso)];
+}
+// --- Home ---
+// Each card loads by itself, so a slow PBX never holds up the rest. What was seen last is shown while it loads again.
+const seen = {};
+function homePage(state) {
+  const mine = visit, host = state.pbx.address.replace("https://", "");
+  const headline = h("h1", { tabIndex: -1 }, "Checking your PBX\u2026"), lead = h("p", { className: "lead" }, host), stats = h("div", { className: "stats" }), problems = h("ul", { className: "attention" });
+  const time = (value) => new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const drawPbx = (data) => {
+    const count = data.attention.length, known = (value) => (value === null || value === undefined || value === "?" ? "\u2013" : String(value));
+    headline.textContent = !count ? (data.unread ? "Part of your PBX could not be checked" : "Your PBX is running well") : count === 1 ? "One thing needs your attention" : `${count} things need your attention`;
+    lead.textContent = `${host}, version ${data.version}. Checked at ${time(data.at)}.${data.tenants > data.counted ? ` Phones and trunks are counted for the first ${data.counted} of ${data.tenants} tenants.` : ""}${data.unread ? ` ${data.unread} tenant${data.unread === 1 ? "" : "s"} did not answer, so the numbers are not complete.` : ""}${data.watching ? "" : " The PBX watch is off, so outages are not followed."}`;
+    const trunks = data.trunksUp === null ? "\u2013" : `${data.trunksUp} of ${data.trunksUp + data.trunksDown}`;
+    stats.replaceChildren(...[[known(data.phones), "phones online"], [trunks, "trunks up"], [known(data.calls), "calls now"], [known(data.disk), "disk used"], [data.quality?.mos ? data.quality.mos.toFixed(1) : "\u2013", "call quality today (MOS)"]].map(([value, name]) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name))));
+    problems.replaceChildren(...data.attention.slice(0, 5).map((item) => h("li", {}, h("b", {}, item.text), item.detail && h("span", {}, item.detail))), ...(count > 5 ? [h("li", {}, `And ${count - 5} more.`)] : []));
+  };
+  const waves = h("div", { className: "waves", "aria-hidden": "true" });
+  waves.innerHTML = '<svg viewBox="0 0 980 90" preserveAspectRatio="none"><path class="w2" d="M0 40C140 0 260 8 420 40S760 70 980 14V90H0Z"/><path class="w3" d="M0 62C160 22 300 34 470 60S800 74 980 42V90H0Z"/><path class="w4" d="M0 80C180 50 330 62 520 78S820 82 980 66V90H0Z"/></svg>';
+  const tile = (key, name, button) => { const body = h("div", { className: "stack tight" }, h("p", { className: "muted" }, "Loading\u2026")); return { body, card: h("section", { className: "card tile" }, titled("h2", name, key), body, button) }; };
+  const line = (what, more) => h("div", { className: "line" }, h("div", {}, h("b", {}, what)), more && h("div", { className: "muted small" }, more));
+  const ask = tile("waiting", state.waiting ? `${state.waiting} request${state.waiting === 1 ? " is" : "s are"} waiting for you` : "Nothing is waiting for you", state.waiting ? to("approvals", { className: "button main" }, "Review requests") : null);
+  const may = tile("may", "What AI may do", to("permissions", { className: "button" }, "Change permissions"));
+  const recent = tile("recent", "Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("outages", "Outages today", to("watch", { className: "button" }, "See outages and watch list"));
+  may.body.replaceChildren(line(modeName(state), modeText(state)));
+  // The list holds more than things that are down: call quality, and outages whose end was not seen.
+  const outageText = (item) => {
+    const quality = item.kind === "quality", began = `${quality ? "Poor call quality from" : "Down at"} ${whenText(Date.parse(item.start))}`;
+    if (item.how === "open") return `${began}, still ${quality ? "poor" : "down"}`;
+    if (item.how === "joined") return `${began}, then part of a bigger outage`;
+    if (item.how === "unknown") return `${began}. This server restarted, so the end was not seen`;
+    return `${began}, ${quality ? "good again" : "back"} at ${whenText(Date.parse(item.end))}`;
+  };
+  const load = async (key, path, body, draw) => {
+    if (seen[key]) draw(seen[key]);
+    try { const data = await api(path); if (mine !== visit) return; seen[key] = data; draw(data); }
+    catch (error) { if (mine !== visit) return; if (error.status === 401) return start(); body.replaceChildren(note("bad", error.message)); }
+  };
+  if (state.waiting) load("waiting", "/approvals", ask.body, (data) => ask.body.replaceChildren(...data.waiting.slice(0, 3).map((item) => line(item.view.title, `${item.view.where ? item.view.where + ". " : ""}Asked by ${item.app || "an AI app"}.`))));
+  else ask.body.replaceChildren(h("p", { className: "muted" }, state.changes ? "When an AI app asks for a change, it shows up here." : "AI apps can only look things up, so they can\u2019t ask for changes."));
+  load("recent", "/history?group=changes&days=30&limit=3", recent.body, (data) => recent.body.replaceChildren(...(!data.enabled ? [h("p", { className: "muted" }, "History is not turned on.")] : !data.items.length ? [h("p", { className: "muted" }, "No changes lately.")]
+    : data.items.map((item) => line((item.failed ? "Failed: " : "") + (item.detail || item.what), [whenText(Date.parse(item.at)), item.askedBy && `asked by ${item.askedBy}`, item.approvedBy && `approved by ${item.approvedBy}`].filter(Boolean).join(", "))))));
+  load("outages", "/outages?days=1", outages.body, (data) => outages.body.replaceChildren(...(data.items.length ? data.items.slice(0, 3).map((item) => line([item.name, item.domain].filter(Boolean).join(", "), outageText(item))) : [h("p", { className: "muted" }, data.summary)])));
+  const check = async () => {
+    if (seen.pbx) drawPbx(seen.pbx);
+    for (;;) {
+      if (!document.hidden) {
+        try { const data = await api("/overview"); if (mine !== visit) return; seen.pbx = data; drawPbx(data); }
+        catch (error) {
+          if (mine !== visit) return;
+          if (error.status === 401) return start();
+          delete seen.pbx; headline.textContent = "Your PBX could not be checked"; lead.textContent = `${host}. ${error.message}`; stats.replaceChildren(); problems.replaceChildren(h("li", {}, to("connections", {}, "Check the PBX connection")));
+        }
+      }
+      await new Promise((wait) => setTimeout(wait, 60000));
+      if (mine !== visit) return;
+    }
+  };
+  check();
+  return [h("section", { className: "card hero" }, titled("h1", headline, "home"), lead, stats, problems, waves), h("div", { className: "tiles" }, ask.card, may.card, recent.card, outages.card)];
 }
 // Phone notifications: a buzz the moment a change is waiting for approval.
 function notificationsBox() {
@@ -695,20 +952,27 @@ function updatesCard() {
 // Line icons for the left menu. Fixed strings written here, never page data.
 const ICONS = {
   watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
-  pbx: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h3"/><circle cx="16" cy="16" r="1.2"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5M10 21v-6h4v6"/>',
+  permissions: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  activity: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  more: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  signout: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
   certificates: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 8h6M7 11h4"/><circle cx="16" cy="14" r="3"/><path d="M14.5 16.5V21l1.5-1 1.5 1v-4.5"/>',
-  changes: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  approvals: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
-  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  alerts: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
   people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.5 14.5c2.2.3 3.6 2 4 4.5"/>',
-  connections: '<path d="M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.5-1.5A4.5 4.5 0 0 1 17.5 18z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/>',
+  connections: '<path d="M9 7V3M15 7V3M6 7h12v4a6 6 0 0 1-12 0zM12 17v4"/>',
   updates: '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+  find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/><path d="M8 11h1.5l1.5-2.5 1.5 4 1-1.5h1"/>',
+  trends: '<path d="M4 4v16h16"/><path d="M8 15l4-5 3 3 5-6"/>',
+  docs: '<path d="M12 6c-2-1.500-4.500-2-8-2v14c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2V4c-3.500 0-6 .5-8 2z"/><path d="M12 6v14"/>',
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
   signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
-  captures: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
-  voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
+  calls: '<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 5 5L15 12l5 2v3a3 3 0 0 1-3 3A14 14 0 0 1 3 6a3 3 0 0 1 3-3z"/>',
 };
 const icon = (name) => { const box = h("span", { className: "side-icon", "aria-hidden": "true" }); box.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`; return box; };
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
@@ -747,110 +1011,104 @@ function connectionsCard() {
   open.addEventListener("click", () => run(open, spot, "Unlocking\u2026", async () => { await sure("/connections/unlock", {}); location.href = "/admin-connections/"; }));
   return section("+", "", "AWS, Microsoft 365 and Cloudflare", "These keys are the most sensitive thing on this server. Unlock them with your passkey or password. The page opens for 15 minutes and then locks again. An AI app cannot do this for you.", open, spot);
 }
-// The switch that lets AI apps ask for changes, and the way to the requests.
-// The one button most people need: let AI apps work without approval links for a while.
-function workFreely(state, refresh) {
-  const spot = h("div", { className: "stack" }), id = "w" + ++ids;
-  const free = state.freeMode?.on;
-  const timer = h("select", { id }, [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"], [480, "8 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const go = h("button", { type: "button", className: "main" }, "Let AI work freely"), stop = h("button", { type: "button" }, "Turn off now");
-  go.addEventListener("click", () => run(go, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: true, minutes: Number(timer.value) }); await refresh(); }));
-  stop.addEventListener("click", () => run(stop, spot, "Saving\u2026", async () => { await sure("/work-freely", { on: false }); await refresh(); }));
-  const until = state.freeMode?.until ? ` until ${whenText(state.freeMode.until)}` : "";
-  const names = { sensitive: "sensitive settings", deletes: "deletes", bigdeletes: "tenant deletes", system: "system and software updates" };
-  const missing = Object.keys(names).filter((name) => free && !(state.freeMode.covers || []).includes(name)).map((name) => names[name]);
-  return section(free ? "!" : "\u25B6", free ? "now" : "", free ? `AI is working freely${until}` : "Let AI work freely",
-    free ? "Every change runs right away: no approval links and no cards, deletes and software updates included. A snapshot is taken before each delete, and everything is in History." + (missing.length ? ` Not covered by this server's settings: ${missing.join(", ")}.` : "") + " Only AWS changes still ask."
-      : "One button for everything: everyday and sensitive changes, deletes, tenants, DNS, software updates and reboots run with no approval links and no cards for the time you pick. It turns itself off when the time is up or the server restarts.",
-    free ? stop : h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, go), spot);
-}
-function changesCard(state, refresh) {
-  const spot = h("div", { className: "stack" }), on = state.changes;
-  const flip = h("button", { type: "button" }, on ? "Turn off" : "Turn on");
-  flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => { await sure("/changes", { on: !on }); await refresh(); }));
-  return section(on ? "\u2713" : "\u2013", on ? "ok" : "", on ? "Changes are on" : "Changes are off", on ? (state.noAskChanges ? "AI apps can make everyday changes right away. Risky ones follow the switches below." : "AI apps can ask for a change. Nothing happens until you approve it.") : "AI apps can only look things up. Nobody\u2019s AI can change the PBX.", flip,
-    h("div", { className: "stack" }, spot, on && h("p", { className: "muted small" }, "Everyday changes: creating accounts, names, buttons, DIDs and similar. Sensitive changes: call forwarding, trunks, dial plans, tenant settings and greetings."), on && goAheadChoice(state, spot, refresh),
-      on && sensitiveRow(state, refresh),
-      on && h("a", { className: "button" + (state.waiting ? " main" : ""), href: "/approve" }, state.waiting ? `${state.waiting} waiting for you` : "See requests")));
-}
-// One choice for everyday and sensitive changes: ask me first, or go ahead for a set time.
-const GO_TIMERS = { 60: "1 hour", 1440: "1 day", 10080: "1 week" };
-function goAheadChoice(state, spot, refresh) {
-  const going = state.noAskChanges, id = "g" + ++ids;
-  const timer = h("select", { id }, Object.entries(GO_TIMERS).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
-  const button = h("button", { type: "button", className: going ? "" : "main" }, going ? "Back to asking me" : "Let AI apps go ahead");
-  button.addEventListener("click", () => run(button, spot, "Saving\u2026", async () => {
-    await sure("/go-ahead", going ? { on: false } : { on: true, ...(timer.value ? { minutes: Number(timer.value) } : {}) });
-    await refresh();
-  }));
-  return h("div", { className: "stack goahead" },
-    h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), going ? "Go ahead" : "Ask me first"),
-    h("p", { className: "muted" }, going
-      ? `AI apps make these changes right away. Each one is logged, and you get a receipt of what changed. ${state.noAskChangesUntil ? `This lasts until ${whenText(state.noAskChangesUntil)}, then it asks again.` : "This stays on until you turn it off."}`
-      : "AI apps show a card, and nothing happens until you approve it on the approval page."),
-    h("div", { className: "perm-act" }, !going && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), button),
-    !going && h("p", { className: "muted small" }, "Going ahead asks for your passkey or password once. It never covers the dangerous changes below."));
-}
-// Sensitive changes keep their own on/off, so forwarding and trunks stay blocked until you allow them.
-function sensitiveRow(state, refresh) {
-  const item = (state.permissions || []).find((one) => one.name === "sensitive");
-  return item && h("div", { className: "stack" }, h("ul", { className: "perms" }, permRow(item, refresh, false)),
-    h("p", { className: "muted small" }, item.on ? (item.noAsk ? "Go ahead covers these too, until the same time." : "These still ask you first.") : "These are blocked until you turn this on. Turning it on asks for your passkey or password."));
-}
-// "Ask me each time" for one kind of change. Off means the AI app does it without a link.
-function askChoice(name, noAsk, spot, refresh) {
-  const id = "a" + ++ids, box = h("input", { type: "checkbox", id, checked: !noAsk });
-  box.addEventListener("change", () => run(box, spot, "Saving\u2026", async () => {
-    try { await sure("/no-ask", { name, noAsk: !box.checked }); } catch (error) { box.checked = !box.checked; throw error; }
-    await refresh();
-  }));
-  return h("div", { className: "ask" }, box, h("label", { htmlFor: id }, "Ask me on the approval page before each change",
-    h("span", { className: "muted small" }, noAsk ? "Off: AI apps do these changes right away, without a link. Each one is still logged." : "Uncheck to let AI apps do these without asking. Needs your passkey or password.")));
-}
-// What AI apps may do: one switch per kind of risky change, with an optional timer.
-const TIMER_NAMES = { 15: "15 minutes", 60: "1 hour", 240: "4 hours", 1440: "1 day" };
-const whenText = (ms) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-function permRow(item, refresh, withAsk = true) {
-    const spot = h("div", { className: "stack" }), id = "p" + ++ids;
-    // One hour is the starting choice, so a switch does not stay on by accident. "Until I turn it off" is last.
-    const timer = h("select", { id }, Object.entries(TIMER_NAMES).map(([value, text]) => h("option", { value, selected: value === "60" }, `For ${text}`)), h("option", { value: "" }, "Until I turn it off"));
-    const flip = h("button", { type: "button", className: item.on ? "" : "main" }, item.on ? "Turn off" : "Turn on");
-    flip.disabled = !item.on && !item.allowedByProfile;
-    flip.addEventListener("click", () => run(flip, spot, "Saving\u2026", async () => {
-      await sure("/permissions", item.on ? { name: item.name, on: false } : { name: item.name, on: true, ...(timer.value ? { minutes: Number(timer.value) } : {}) });
-      await refresh();
-    }));
-    const status = item.on
-      ? `On${item.until ? `, turns off ${whenText(item.until)}` : ""}. ${item.changedBy === "server settings" ? "Set by the server settings" : `Turned on by ${item.changedBy}${item.changedAt ? `, ${whenText(item.changedAt)}` : ""}`}.`
-      : `Off${item.changedAt && item.changedBy !== "server settings" ? `. Turned off by ${item.changedBy}, ${whenText(item.changedAt)}` : ""}.`;
-    return h("li", { className: "perm" + (item.on ? " is-on" : "") },
-      h("div", { className: "perm-text" }, h("div", { className: "perm-title" }, h("span", { className: "dot", "aria-hidden": "true" }), item.title), h("p", { className: "muted" }, item.covers),
-        h("p", { className: "perm-state" }, status),
-        !item.allowedByProfile && h("p", { className: "muted small" }, `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${item.profileNeeded}.`)),
-      h("div", { className: "perm-act" }, !item.on && item.allowedByProfile && h("div", {}, h("label", { htmlFor: id, className: "sr" }, "How long"), timer), flip),
-      withAsk && item.on && askChoice(item.name, item.noAsk, spot, refresh), spot);
+// --- What AI apps may do ---
+// Three choices, and under Advanced one level for each kind of change. Allowing less is instant; allowing more asks who is here.
+const LEVEL_NAMES = { block: "Blocked", ask: "Ask me first", run: "Don\u2019t ask" };
+const whenText = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const modeOf = (state) => (state.freeMode?.on ? "free" : !state.changes ? "look" : "ask");
+const kindsOf = (state) => [
+  { name: "everyday", title: "Everyday changes", covers: "Accounts, names, buttons, phone numbers and similar.", level: state.noAskChanges ? "run" : "ask", until: state.noAskChanges ? state.noAskChangesUntil : null, allowed: true },
+  ...(state.permissions || []).map((item) => ({ ...item, level: !item.on ? "block" : item.noAsk ? "run" : "ask", until: item.on ? item.until : null, allowed: item.allowedByProfile })),
+];
+const isCustom = (state) => modeOf(state) === "ask" && kindsOf(state).some((kind) => kind.level !== (kind.name === "everyday" ? "ask" : "block"));
+const MODE_NAMES = { look: "Look only", ask: "Ask me first", free: "Work freely for a set time" };
+const MODE_TEXTS = {
+  look: "AI apps can read and answer questions. They can\u2019t change anything.",
+  ask: "You approve each everyday change. Sensitive changes and deletes stay blocked until you allow them under Advanced.",
+  free: "Every change runs right away for the time you pick, deletes and software updates included. Then it goes back to asking. Only AWS changes still ask.",
+};
+const modeName = (state) => (modeOf(state) === "free" ? `Working freely until ${whenText(state.freeMode.until)}` : MODE_NAMES[modeOf(state)] + (isCustom(state) ? ", with your own settings" : ""));
+function modeText(state) {
+  if (modeOf(state) === "free") {
+    const missed = (state.permissions || []).filter((item) => !(state.freeMode.covers || []).includes(item.name)).map((item) => item.title);
+    return `Every change runs right away. Only AWS changes still ask.${missed.length ? ` Not covered, because the server settings don\u2019t allow it: ${missed.join(", ")}.` : ""}`;
   }
-// One password for all three dangerous switches, with one short timer shared by them.
-function allThree(state, refresh) {
-  const danger = (state.permissions || []).filter((item) => item.name !== "sensitive"), spot = h("div", { className: "stack" }), id = "p" + ++ids;
-  const anyOn = danger.some((item) => item.on), allowed = danger.every((item) => item.allowedByProfile);
-  const timer = h("select", { id }, [[15, "15 minutes"], [60, "1 hour"], [240, "4 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const on = h("button", { type: "button", className: "main" }, "Turn on all three"), off = h("button", { type: "button" }, "Turn all off");
-  on.disabled = !allowed;
-  on.addEventListener("click", () => run(on, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: true, minutes: Number(timer.value) }); await refresh(); }));
-  off.addEventListener("click", () => run(off, spot, "Saving\u2026", async () => { await sure("/permissions-all", { on: false }); await refresh(); }));
-  // The "Ask me on the approval page" boxes, all three together. Asking is the safe side, so it is instant.
-  const allOn = danger.every((item) => item.on), askCount = danger.filter((item) => item.on && !item.noAsk).length;
-  const askTimer = h("select", { id: id + "a" }, [[15, "15 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]].map(([value, text]) => h("option", { value, selected: value === 60 }, `For ${text}`)));
-  const askAll = h("button", { type: "button" }, "Ask me on all three"), stopAsk = h("button", { type: "button", className: "main" }, "Stop asking on all three");
-  askAll.disabled = !danger.some((item) => item.on && item.noAsk); stopAsk.disabled = !allOn || askCount === 0;
-  askAll.addEventListener("click", () => run(askAll, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: false }); await refresh(); }));
-  stopAsk.addEventListener("click", () => run(stopAsk, spot, "Saving\u2026", async () => { await sure("/no-ask-all", { noAsk: true, minutes: Number(askTimer.value) }); await refresh(); }));
-  const askText = !allOn ? "Turn all three on first to change how they ask." : askCount === 3 ? "Right now every delete and system change shows you an approval card." : askCount === 0 ? `Right now none of them ask you. They run right away and give you a receipt${danger[0].noAskUntil ? `. Asking comes back ${whenText(danger[0].noAskUntil)}` : ""}.` : `Right now ${askCount} of 3 ask you first.`;
-  return h("div", { className: "stack" }, h("p", { className: "muted" }, "Doing a big clean-up? One password turns on all three, for the same short time."),
-    h("div", { className: "perm-act" }, h("label", { htmlFor: id, className: "sr" }, "How long"), timer, on, anyOn && off),
-    h("p", { className: "muted" }, h("b", {}, "Ask me on the approval page before each change. "), askText),
-    h("div", { className: "perm-act" }, h("label", { htmlFor: id + "a", className: "sr" }, "How long to stop asking"), askTimer, stopAsk, askAll), spot);
+  if (!isCustom(state)) return MODE_TEXTS[modeOf(state)];
+  const kinds = kindsOf(state), list = (level) => kinds.filter((kind) => kind.level === level).map((kind) => kind.title).join(", ");
+  return [["run", "Runs without asking"], ["ask", "Asks you first"], ["block", "Blocked"]].filter(([level]) => list(level)).map(([level, name]) => `${name}: ${list(level)}.`).join(" ");
+}
+let confirmingFree = false, freeMinutes = "60", advancedOpen = false, levelMinutes = "60";
+function modeChoice(state, refresh) {
+  const mode = modeOf(state), spot = h("div", { className: "stack" }), confirm = h("div", {});
+  const sensitive = (state.permissions || []).find((item) => item.name === "sensitive");
+  const buttons = Object.keys(MODE_NAMES).map((id) => {
+    const on = id === mode, name = on ? modeName(state) : MODE_NAMES[id];
+    const button = h("button", { type: "button", className: "mode", "aria-pressed": String(on) }, h("span", { className: "mode-dot", "aria-hidden": "true" }), h("span", { className: "mode-text" }, h("b", {}, name), h("span", { className: "muted" }, on ? modeText(state) : MODE_TEXTS[id])));
+    button.addEventListener("click", async () => {
+      spot.replaceChildren();
+      if (id === "free") { if (on) return; confirmingFree = true; drawConfirm(); return confirm.scrollIntoView({ block: "center" }); }
+      confirmingFree = false; drawConfirm();
+      if (on) return;
+      buttons.forEach((other) => { other.disabled = true; });
+      try { await sure("/ai-mode", { mode: id }); await refresh(); }
+      catch (error) { if (error.status === 401) return start(); spot.replaceChildren(note("bad", error.message)); }
+      finally { buttons.forEach((other) => { other.disabled = false; }); }
+    });
+    return button;
+  });
+  function drawConfirm() {
+    if (!confirmingFree || mode === "free") return confirm.replaceChildren();
+    const id = "w" + ++ids, box = h("div", { className: "stack" });
+    const timer = h("select", { id, onchange: (event) => { freeMinutes = event.target.value; } }, [["15", "15 minutes"], ["60", "1 hour"], ["240", "4 hours"], ["480", "8 hours"]].map(([value, text]) => h("option", { value, selected: value === freeMinutes }, text)));
+    const go = h("button", { type: "button", className: "main" }, "Let AI work freely");
+    const allowed = sensitive?.allowedByProfile !== false, missed = (state.permissions || []).filter((item) => !item.allowedByProfile).map((item) => item.title);
+    go.disabled = !allowed;
+    go.addEventListener("click", () => run(go, box, "Saving\u2026", async () => { await sure("/work-freely", { on: true, minutes: Number(timer.value) }); confirmingFree = false; await refresh(); }));
+    confirm.replaceChildren(h("section", { className: "card stack confirm-free" }, h("div", {}, h("h2", {}, "Let AI work freely?"),
+      h("p", { className: "muted" }, "Changes, deletes, software updates and reboots will run with no approval links and no cards. A snapshot is taken before accounts are deleted, and everything is in History. Only AWS changes still ask.")),
+      !allowed ? note("bad", `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${sensitive.profileNeeded}.`) : missed.length > 0 && note("note", `The server settings don\u2019t allow these, so they stay blocked: ${missed.join(", ")}.`),
+      h("div", { className: "row" }, h("div", {}, h("label", { htmlFor: id }, "For how long"), timer), go, h("button", { type: "button", onclick: () => { confirmingFree = false; drawConfirm(); } }, "Cancel")), box));
+  }
+  drawConfirm();
+  return h("div", { className: "stack" }, h("div", { className: "modes", role: "group", "aria-label": "What AI may do" }, buttons), spot, confirm);
+}
+function permissionsPage(state, refresh) {
+  const open = modeOf(state) === "ask", look = modeOf(state) === "look";
+  // With Look only, nothing can change whatever each kind was set to before, so every row says Blocked.
+  const kinds = kindsOf(state).map((kind) => (look ? { ...kind, level: "block", until: null, changedBy: null } : kind)), everyday = kinds[0], timerId = "t" + ++ids;
+  const timer = h("select", { id: timerId, disabled: !open, onchange: (event) => { levelMinutes = event.target.value; } }, [["60", "1 hour"], ["240", "4 hours"], ["1440", "1 day"], ["", "Until I change it"]].map(([value, text]) => h("option", { value, selected: value === levelMinutes }, text)));
+  const rows = kinds.map((kind) => {
+    const id = `level-${kind.name}`, spot = h("div", { className: "stack" });
+    // While everyday changes don't ask, sensitive settings that are allowed don't ask either.
+    const follows = kind.name === "sensitive" && everyday.level === "run";
+    const choices = kind.name === "everyday" && !look ? ["ask", "run"] : ["block", "ask", "run"];
+    const select = h("select", { id, disabled: !open || (!kind.allowed && kind.level === "block") }, choices.map((level) => h("option", { value: level, selected: level === kind.level, disabled: level !== kind.level && ((level !== "block" && !kind.allowed) || (follows && level === "ask")) }, LEVEL_NAMES[level])));
+    select.addEventListener("change", async () => {
+      const level = select.value;
+      select.disabled = true; spot.replaceChildren();
+      try { await sure("/permission-level", { name: kind.name, level, ...(timer.value ? { minutes: Number(timer.value) } : {}) }); await refresh(); document.getElementById(id)?.focus({ preventScroll: true }); }
+      catch (error) { if (error.status === 401) return start(); select.value = kind.level; select.disabled = false; spot.replaceChildren(note("bad", error.message)); }
+    });
+    const status = [
+      kind.until && kind.level !== "block" && `${kind.name === "everyday" ? "Asks again" : "Blocked again"} ${whenText(kind.until)}.`,
+      kind.name !== "everyday" && kind.level === "run" && kind.noAskUntil && kind.noAskUntil !== kind.until && !(kind.until && kind.until < kind.noAskUntil) && `Asks again ${whenText(kind.noAskUntil)}.`,
+      kind.changedBy && (kind.changedBy === "server settings" ? kind.level !== "block" && "Set by the server settings." : `Last changed by ${kind.changedBy}${kind.changedAt ? `, ${whenText(kind.changedAt)}` : ""}.`),
+      follows && kind.level === "run" && "Follows everyday changes.",
+      kind.name === "everyday" && kinds.some((item) => item.name === "sensitive" && item.level === "ask") && "If you choose Don\u2019t ask here, sensitive settings stop asking too.",
+      !kind.allowed && `The server settings don\u2019t allow this. It needs VODIA_ADMIN_PROFILE=${kind.profileNeeded}.`,
+    ].filter(Boolean).join(" ");
+    return h("li", { className: "level" }, h("div", { className: "perm-text" }, h("label", { htmlFor: id }, kind.title), h("p", { className: "muted small" }, kind.covers), status && h("p", { className: "perm-state" + (open && kind.level !== "block" && kind.name !== "everyday" ? " is-on" : "") }, status)), select, spot);
+  });
+  const spot = h("div", { className: "stack" }), normal = isCustom(state) && h("button", { type: "button" }, "Back to normal");
+  if (normal) normal.addEventListener("click", () => run(normal, spot, "Saving\u2026", async () => { await sure("/ai-mode", { mode: "ask" }); await refresh(); }));
+  return [pageTitle(PAGES.permissions, "Choose what AI apps may do on your PBX.", "permissions"),
+    modeChoice(state, refresh),
+    h("details", { className: "card advanced", open: advancedOpen, ontoggle: (event) => { advancedOpen = event.target.open; } },
+      h("summary", {}, h("span", {}, h("b", {}, "Advanced"), h("span", { className: "muted small" }, open ? "Set each kind of change separately" : "Choose Ask me first to change these"))),
+      h("div", { className: "stack" }, h("div", { className: "level-time" }, h("label", { htmlFor: timerId }, "When I allow more, it lasts"), timer),
+        h("ul", { className: "perms levels" }, rows), normal && h("div", { className: "row" }, normal, h("p", { className: "muted small" }, "Everyday changes ask first, everything else is blocked.")), spot)),
+    h("p", { className: "muted" }, "Allowing more asks for your passkey or password. Allowing less is instant. Creating a tenant, DNS and AWS changes always ask, except that AI working freely covers tenants and DNS."),
+    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`)];
 }
 // Email alerts: the administrator's own mail server, who gets the emails, and which alerts to send.
 function emailCard() {
@@ -888,6 +1146,175 @@ function emailCard() {
   return card;
 }
 // What happened: a summary of the phones and trunks that went down, then one line for each.
+// --- Trends: two graphs with one choice of days, weeks or months above them ---
+const svg = (tag, props = {}, ...kids) => { const el = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [key, value] of Object.entries(props)) el.setAttribute(key, value); el.append(...kids); return el; };
+// rows: one per day, week or month. value(row) is a number, or null for "no data". Columns count, a line follows a score.
+function graph({ rows, value, line, low = 0, high, ticks, limit, name, tip, axis }) {
+  const plot = h("div", { className: "plot", tabIndex: 0, role: "img", "aria-label": name }), bubble = h("div", { className: "plot-tip", hidden: true });
+  const box = h("div", { className: "plot-box" }, plot, bubble), height = 230, top = 22, bottom = 30, left = 40, right = 14;
+  let chosen = -1, wide = 0;
+  const y = (v) => top + (height - top - bottom) * (1 - (v - low) / (high - low));
+  const band = () => (wide - left - right) / rows.length, x = (i) => left + band() * (i + 0.5);
+  const choose = (i) => {
+    if (i === chosen) return;
+    plot.querySelector(`[data-i="${chosen}"]`)?.classList.remove("is-on"); chosen = i;
+    plot.querySelector(`[data-i="${i}"]`)?.classList.add("is-on");
+    const cross = plot.querySelector(".plot-cross"); bubble.hidden = i < 0; cross?.setAttribute("visibility", i < 0 ? "hidden" : "visible");
+    if (i < 0) return;
+    cross?.setAttribute("x1", x(i)); cross?.setAttribute("x2", x(i));
+    const [strong, ...more] = tip(rows[i]);
+    bubble.replaceChildren(h("b", {}, strong), ...more.filter(Boolean).map((text) => h("div", { className: "muted small" }, text)));
+    bubble.style.left = `${Math.max(0, Math.min(wide - bubble.offsetWidth, x(i) - bubble.offsetWidth / 2))}px`;
+    bubble.style.top = `${Math.max(0, y(value(rows[i]) ?? low) - bubble.offsetHeight - 14)}px`;
+  };
+  const draw = () => {
+    const room = Math.floor(box.clientWidth);
+    if (!room || room === wide) return;
+    wide = room; choose(-1);
+    const art = svg("svg", { width: wide, height, viewBox: `0 0 ${wide} ${height}`, "aria-hidden": "true" });
+    for (const tick of ticks) art.append(svg("line", { class: "plot-grid", x1: left, x2: wide - right, y1: y(tick), y2: y(tick) }), svg("text", { class: "plot-text", x: left - 8, y: y(tick) + 4, "text-anchor": "end" }, String(tick)));
+    // Dates from the newest back, as many as fit.
+    const step = Math.max(1, Math.ceil(58 / band()));
+    rows.forEach((row, i) => { if ((rows.length - 1 - i) % step === 0) art.append(svg("text", { class: "plot-text", x: Math.min(x(i), wide - 24), y: height - 8, "text-anchor": "middle" }, axis(row))); });
+    const known = rows.map((row, i) => [i, value(row)]).filter(([, v]) => v !== null);
+    if (line) {
+      art.append(svg("line", { class: "plot-limit", x1: left, x2: wide - right, y1: y(limit.at), y2: y(limit.at) }), svg("text", { class: "plot-text", x: left + 4, y: y(limit.at) + 16 }, limit.name), svg("line", { class: "plot-cross", y1: top, y2: height - bottom, visibility: "hidden" }));
+      // A day without calls is a gap, not a line through it.
+      let path = ""; known.forEach(([i, v], n) => { path += `${n && known[n - 1][0] === i - 1 ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; });
+      art.append(svg("path", { class: "plot-line", d: path }), ...known.map(([i, v]) => svg("circle", { class: "plot-dot", "data-i": i, cx: x(i), cy: y(v), r: band() < 14 ? 3.5 : 5 })));
+    } else for (const [i, v] of known) if (v > 0) {
+      const w = Math.max(2, Math.min(24, band() - 2)), r = Math.min(4, w / 2, height - bottom - y(v)), a = x(i) - w / 2, b = y(v), floor = height - bottom;
+      art.append(svg("path", { class: "plot-bar", "data-i": i, d: `M${a} ${floor}V${b + r}Q${a} ${b} ${a + r} ${b}H${a + w - r}Q${a + w} ${b} ${a + w} ${b + r}V${floor}Z` }));
+    }
+    // One number on the graph: the newest score, or the highest column.
+    const mark = line ? known.at(-1) : known.reduce((most, one) => (one[1] > (most?.[1] ?? 0) ? one : most), null);
+    if (mark) art.append(svg("text", { class: "plot-text plot-value", x: Math.min(x(mark[0]), wide - 20), y: y(mark[1]) - 10, "text-anchor": "middle" }, line ? mark[1].toFixed(1) : mark[1].toLocaleString()));
+    plot.replaceChildren(art);
+  };
+  plot.addEventListener("pointermove", (event) => { const at = event.clientX - plot.getBoundingClientRect().left - left; choose(Math.max(0, Math.min(rows.length - 1, Math.floor(at / band())))); });
+  plot.addEventListener("pointerleave", () => choose(-1)); plot.addEventListener("blur", () => choose(-1));
+  plot.addEventListener("focus", () => { if (plot.matches(":focus-visible")) choose(rows.length - 1); });
+  plot.addEventListener("keydown", (event) => {
+    const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (event.key === "Escape") return choose(-1);
+    if (!move) return;
+    event.preventDefault(); choose(Math.max(0, Math.min(rows.length - 1, (chosen < 0 ? rows.length : chosen) + move)));
+  });
+  new ResizeObserver(draw).observe(box);
+  return box;
+}
+let trendBy = "day", trendOf = "";
+function trendsCards() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, spot = h("div", {}, h("p", { className: "muted" }, "Loading\u2026")), NAMES = { day: "Days", week: "Weeks", month: "Months" };
+  const buttons = Object.entries(NAMES).map(([id, name]) => h("button", { type: "button", "aria-pressed": String(id === trendBy), onclick: () => { trendBy = id; buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(Object.keys(NAMES)[i] === id))); load(); } }, name));
+  const dateOf = (row) => { const [y, m, d] = row.start.split("-").map(Number); return new Date(y, m - 1, d); };
+  const short = (row) => dateOf(row).toLocaleDateString([], trendBy === "month" ? { month: "short" } : { month: "short", day: "numeric" });
+  const long = (row) => (trendBy === "month" ? dateOf(row).toLocaleDateString([], { month: "long", year: "numeric" }) : (trendBy === "week" ? "Week of " : "") + dateOf(row).toLocaleDateString([], { weekday: trendBy === "day" ? "short" : undefined, month: "short", day: "numeric", year: "numeric" }));
+  const many = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`, word = (mos) => (mos >= 4 ? "Good" : mos >= 3.6 ? "Fair" : "Poor");
+  const table = (heads, rows) => h("details", {}, h("summary", {}, "Show as a table"), h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell))))))));
+  const pick = h("select", { "aria-label": "Tenant", onchange: () => { trendOf = pick.value; load(); } }, h("option", { value: "" }, "All tenants"));
+  let asked = 0;
+  async function load() {
+    const mine = ++asked; spot.classList.add("is-loading");
+    try {
+      const data = await api(`/trends?by=${trendBy}&zone=${encodeURIComponent(zone)}&domain=${encodeURIComponent(trendOf)}`);
+      if (mine !== asked) return;
+      pick.replaceChildren(h("option", { value: "" }, "All tenants"), ...data.domains.map((name) => h("option", { value: name }, name))); pick.value = trendOf;
+      const newest = data.rows.at(-1), now = (row) => row === newest && "So far", back = [...data.rows].reverse(), period = { day: "the last 30 days", week: "the last 12 weeks", month: "the last 12 months" }[trendBy];
+      const most = Math.max(4, ...data.rows.map((row) => row.changes)), power = 10 ** Math.floor(Math.log10(most / 4)), step = Math.max(1, [1, 2, 5, 10].map((n) => n * power).find((n) => n * 4 >= most)), high = Math.ceil(most / step) * step;
+      const sum = data.rows.reduce((all, row) => all + row.changes, 0), scores = data.rows.map((row) => row.mos).filter((mos) => mos !== null), low = Math.max(1, Math.min(3, Math.floor(Math.min(5, ...scores)))), quality = data.quality;
+      const stat = (value, name) => h("div", {}, h("div", { className: "stat" }, value), h("div", {}, name));
+      const changes = h("section", { className: "card stack" }, titled("h2", "Changes made", "Changes made"));
+      if (!data.enabled) changes.append(note("note", "Changes are not being logged. Set VODIA_AUDIT_LOG in /etc/vodia-mcp.env, then restart the service."));
+      else changes.append(h("div", { className: "stats" }, stat(data.totals.today.toLocaleString(), "today"), stat(data.totals.week.toLocaleString(), "this week"), stat(data.totals.month.toLocaleString(), "this month")),
+        sum ? graph({ rows: data.rows, value: (row) => row.changes, high, ticks: Array.from({ length: Math.round(high / step) + 1 }, (_, i) => i * step), axis: short,
+          name: `Changes made in ${period}: ${sum}. The numbers are in the table below.`, tip: (row) => [many(row.changes, "change"), long(row), row.failed > 0 && `${row.failed} more failed`, now(row)] }) : h("p", { className: "muted" }, `No changes in ${period}.`),
+        ...(sum ? [table(["When", "Changes", "Failed"], back.map((row) => [long(row), row.changes.toLocaleString(), row.failed.toLocaleString()]))] : []),
+        ...(data.firstChange ? [h("p", { className: "muted small" }, `Counted since ${new Date(data.firstChange).toLocaleDateString([], { dateStyle: "medium" })}, the first change in this server\u2019s log. Weeks start on Monday.`)] : []));
+      const sound = h("section", { className: "card stack" }, titled("h2", "How calls sounded", "How calls sounded"));
+      if (quality.mos !== null) sound.append(h("div", { className: "stats" }, stat(quality.mos.toFixed(1), `average MOS, out of 5: ${word(quality.mos).toLowerCase()}`), stat(quality.calls.toLocaleString(), "calls checked"), stat(quality.bad.toLocaleString(), "sounded bad")),
+        graph({ rows: data.rows, value: (row) => row.mos, line: true, low, high: 5, ticks: Array.from({ length: 6 - low }, (_, i) => low + i), limit: { at: 3.6, name: "3.6: people start to complain" }, axis: short,
+          name: `Average MOS in ${period}: ${quality.mos.toFixed(1)} out of 5. The numbers are in the table below.`, tip: (row) => (row.mos === null ? ["No calls checked", long(row)] : [`MOS ${row.mos.toFixed(2)}, ${word(row.mos).toLowerCase()}`, long(row), `${many(row.calls, "call")} checked, ${row.bad} sounded bad`, now(row)]) }),
+        table(["When", "MOS", "Calls checked", "Sounded bad"], back.filter((row) => row.calls).map((row) => [long(row), row.mos.toFixed(2), row.calls.toLocaleString(), row.bad.toLocaleString()])));
+      else sound.append(h("p", { className: "muted" }, quality.since ? `No calls were checked in ${period}.` : "No scores yet. The graph fills up as new calls are made. Older calls are not added."));
+      if (!data.watching) sound.append(note("note", "The PBX watch is off, so new calls are not checked. It is set with VODIA_WATCH in /etc/vodia-mcp.env."));
+      else sound.append(h("p", { className: "muted small" }, `${quality.since ? `Kept since ${new Date(quality.since).toLocaleDateString([], { dateStyle: "medium" })}. ` : ""}A call counts with its worst side. The PBX must report call quality, and very busy tenants are sampled.`));
+      sound.append(h("div", { className: "row" }, to("find", { className: "button", href: findUrl(trendOf) }, "Find a problem"), to("calls", { className: "button", href: trendOf ? callUrl(trendOf) : undefined }, "Look up a call")));
+      if (trendOf && data.enabled) changes.append(h("p", { className: "muted small" }, "Changes to the whole PBX are only counted under All tenants."));
+      const tenants = !trendOf && data.tenants.length > 1 && h("section", { className: "card stack" }, titled("h2", "Tenants, worst sound first", "How calls sounded"), h("p", { className: "muted" }, `In ${period}. Open one to find the phone or line behind it.`),
+        h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Tenant", "Sounded bad", "MOS"].map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, data.tenants.slice(0, 10).map((row) => h("tr", {}, h("td", {}, to("find", { href: findUrl(row.domain) }, row.domain)), h("td", {}, `${row.bad.toLocaleString()} of ${row.calls.toLocaleString()} calls`), h("td", {}, row.mos.toFixed(1))))))),
+        data.tenants.length > 10 && h("p", { className: "muted small" }, "Showing the first 10. Choose any tenant at the top."));
+      spot.replaceChildren(...[sound, tenants, changes].filter(Boolean));
+    } catch (error) { if (mine !== asked) return; if (error.status === 401) return start(); spot.replaceChildren(note("bad", error.message)); }
+    finally { if (mine === asked) spot.classList.remove("is-loading"); }
+  }
+  load();
+  return h("div", {}, h("div", { className: "row trend-tools" }, h("div", {}, pick), h("div", { className: "choice", role: "group", "aria-label": "Show per" }, buttons)), spot);
+}
+// --- Find a problem: which phone, which part of the path, the proof and the next step ---
+const findUrl = (domain, phone, symptom) => "/setup/find" + (domain ? "?" + new URLSearchParams({ domain, ...(phone ? { phone } : {}), ...(symptom ? { symptom } : {}) }) : "");
+const WRONG = [["bad_quality", "Bad sound"], ["one_way_audio", "No sound"], ["dropped_calls", "Calls cut off"], ["registration_drops", "Goes offline"], ["other", "Not sure"]];
+const PLACES = [["phone", "Phone"], ["customer network", "Customer network"], ["internet", "Internet"], ["pbx", "Vodia PBX"], ["carrier", "Carrier"]];
+function findCards() {
+  const ask = new URLSearchParams(location.search), wantedTenant = ask.get("domain") || "", wantedPhone = ask.get("phone") || "", wantedWrong = WRONG.some(([id]) => id === ask.get("symptom")) ? ask.get("symptom") : "bad_quality";
+  let last = ""; try { last = localStorage.getItem("vodia-tenant") || ""; } catch {}
+  const spot = h("div", { className: "stack" }), tenantId = "s" + ++ids, wrongId = "s" + ++ids;
+  const pick = h("select", { id: tenantId }), wrong = h("select", { id: wrongId }, WRONG.map(([value, name]) => h("option", { value, selected: value === wantedWrong }, name)));
+  const phone = field("Phone (extension)", { value: wantedPhone, placeholder: "Blank: every phone", autocomplete: "off", inputMode: "tel" }), check = h("button", { type: "submit", className: "main" }, "Check");
+  const names = (list) => { pick.replaceChildren(...list.map((name) => h("option", { value: name }, name))); pick.value = [wantedTenant, last].find((name) => list.includes(name)) || list[0] || ""; };
+  const go = (number, symptom = wrong.value) => { try { localStorage.setItem("vodia-tenant", pick.value); } catch {} history.pushState(null, "", findUrl(pick.value, number, symptom)); return openPage(); };
+  const box = h("form", { className: "card stack", onsubmit: (event) => { event.preventDefault(); if (pick.value) go(phone.input.value.trim()); } },
+    h("div", { className: "row find-tools" }, h("div", {}, h("label", { htmlFor: tenantId }, "Tenant"), pick), phone.box, h("div", {}, h("label", { htmlFor: wrongId }, "What is wrong"), wrong), h("div", {}, check)));
+  const value = (n, unit) => (n === null || n === undefined ? "\u2013" : `${n}${unit}`), when = (s) => whenText(s * 1000);
+  const table = (first, rows) => h("div", { className: "scroll" }, h("table", { className: "numbers" }, h("thead", {}, h("tr", {}, [first, "Sounded bad", "MOS", "Lost", "Jitter", "Delay"].map((name) => h("th", { scope: "col" }, name)))),
+    h("tbody", {}, rows.map(([name, row]) => h("tr", {}, h("td", {}, name), h("td", {}, row.state === "bad" ? h("b", { className: "is-bad" }, `${row.bad} of ${row.calls}`) : `${row.bad} of ${row.calls}`), h("td", {}, value(row.mos, "")), h("td", {}, value(row.lossPct, "%")), h("td", {}, value(row.jitterMs, " ms")), h("td", {}, value(row.rttMs, " ms")))))));
+  const small = h("p", { className: "muted small" }, "Lost, Jitter and Delay are the middle value of all the checked calls. Under 1% lost, 30 ms jitter and 150 ms delay is good.");
+  const SURE = { high: "Quite sure", medium: "Likely", low: "A first guess" };
+  // The PBX can't tell the building's network from its internet line, so both are marked when the sound points there.
+  const path = (place, both) => h("ol", { className: "path", "aria-label": "The way the sound goes" }, PLACES.map(([id, name]) => h("li", { className: id === place || (both && id === "internet") ? "is-here" : "" }, h("span", { className: "path-dot", "aria-hidden": "true" }), h("span", {}, name, id === place ? h("span", { className: "path-note" }, "Look here") : both && id === "internet" && h("span", { className: "path-note" }, "or here")))));
+  const proveCard = (steps) => steps?.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "How to prove it"), h("ol", { className: "prove" }, steps.map((step) => h("li", {}, step))));
+  const badCalls = (sound, domain) => sound?.calls.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Calls that sounded bad"), h("ul", { className: "people calls" }, sound.calls.map((one) => h("li", {}, to("calls", { className: "call-link", href: callUrl(domain, one.call) }, h("span", { className: "who" }, `Call ${one.call}`, h("span", { className: "when" }, when(one.at))), h("span", {}, one.why))))));
+  const question = (text) => copyButton("Copy a question for your AI app", () => text);
+  function drawTenant(data) {
+    const link = (row) => h("button", { type: "button", className: "link", onclick: () => go(row.name, "bad_quality") }, row.person ? `${row.person} (${row.name})` : row.name);
+    const worst = data.worst;
+    return [h("section", { className: "card stack" }, h("div", {}, h("h2", {}, data.headline), h("p", { className: "muted" }, [data.sure !== "none" && `${SURE[data.sure]}.`, `${data.checked} of the latest calls checked, ${data.badCalls} sounded bad.`, data.failed > 0 && `${data.failed} could not be read.`].filter(Boolean).join(" "))), data.where !== "unknown" && path(data.where, data.where === "customer network"),
+        h("div", { className: "row" }, worst && h("button", { type: "button", className: "main", onclick: () => go(worst.phone, "bad_quality") }, `Look closer at ${worst.phone}`), question(`Use the Vodia MCP to find out where bad sound comes from on tenant ${data.domain}. Say which phone or line stands out, how sure you are, and walk me through proving it one step at a time.`))),
+      data.phones.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Phones, worst first"), table("Phone", data.phones.slice(0, 25).map((row) => [link(row), row])), data.phones.length > 25 && h("p", { className: "muted small" }, `Showing 25 of ${data.phones.length}.`), small),
+      data.trunks.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Carrier lines"), table("Line", data.trunks.slice(0, 10).map((row) => [row.name, row])))];
+  }
+  function drawPhone(data) {
+    const { sound } = data, proven = sound && sound.where === data.verdict && sound.where !== "unknown", others = data.findings.filter((one) => one.source !== "Compared with the other phones");
+    const GROUPS = [["phone", `Phone ${data.extension}`], ["site", "Other phones, same location"], ["elsewhere", "Phones at other locations"], ["carrier", "Carrier lines"]];
+    const text = proven || (sound && data.verdict === "unknown" && !others.some((one) => one.weight > 1)) ? sound.headline : data.headline;
+    return [h("nav", { "aria-label": "Breadcrumb", className: "crumbs" }, to("find", { href: findUrl(data.domain) }, "\u2039 Every phone")),
+      h("section", { className: "card stack" }, h("div", {}, h("h2", {}, text), h("p", { className: "muted" }, [data.confidence !== "none" && `${SURE[data.confidence]}.`, sound?.person && `${sound.person}, extension ${data.extension}.`, sound?.device && `${sound.device}.`].filter(Boolean).join(" "))), data.verdict !== "unknown" && path(data.verdict, proven && data.verdict === "customer network"),
+        proven && h("ul", { className: "because" }, sound.because.map((line) => h("li", {}, line))),
+        h("div", { className: "row" }, question(`Use the Vodia MCP to diagnose extension ${data.extension} on tenant ${data.domain} (${WRONG.find(([id]) => id === data.symptom)[1].toLowerCase()}). Tell me where the problem most likely is and how sure you are, and walk me through proving it one step at a time. If more proof is needed, ask me whether to capture the next bad call.`),
+          data.customerNote && h("button", { type: "button", onclick: () => saveFile(new Blob([data.customerNote], { type: "text/plain" }), `sound-${data.extension}.txt`) }, "Download proof for the customer"))),
+      sound?.groups.phone.calls > 0 && h("section", { className: "card stack" }, titled("h2", "Compared with other phones", "Compared with other phones"), table("Calls of", GROUPS.filter(([id]) => sound.groups[id].calls).map(([id, name]) => [name, sound.groups[id]])), small),
+      proven && proveCard(sound.steps), badCalls(sound, data.domain),
+      others.length > 0 && h("section", { className: "card stack" }, h("h2", {}, proven ? "Also seen" : "What the PBX shows"), others.map((one) => h("details", { open: !proven && one.weight >= 3 }, h("summary", {}, one.headline), h("p", {}, one.fix), h("p", { className: "muted small" }, `${one.source}: ${one.proof}`)))),
+      !proven && data.needMore.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "To be sure"), data.needMore.map((line) => h("p", {}, line))),
+      h("p", { className: "muted small" }, `Looked at the latest calls${data.sources.includes("registrations") ? ", the registration" : ""}${data.sources.includes("capture") ? " and one capture" : ""}. The measurements are the PBX\u2019s own. They show where the sound gets damaged, not yet the exact cause.`)];
+  }
+  async function load() {
+    const mine = visit;
+    if (wantedTenant) { check.disabled = true; spot.replaceChildren(h("p", { className: "muted", role: "status" }, "Comparing the latest calls\u2026 This can take a moment.")); names([wantedTenant]); }
+    try {
+      const data = await api("/find" + (wantedTenant ? "?" + new URLSearchParams({ domain: wantedTenant, phone: wantedPhone, symptom: wantedWrong }) : ""));
+      if (mine !== visit) return;
+      names(data.domains);
+      spot.replaceChildren(...(!wantedTenant ? [] : data.phones ? drawTenant(data) : drawPhone(data)).filter(Boolean));
+    } catch (error) {
+      if (mine !== visit) return; if (error.status === 401) return start();
+      spot.replaceChildren(note("bad", error.message));
+      api("/find").then((data) => mine === visit && names(data.domains)).catch(() => {});
+    } finally { check.disabled = false; }
+  }
+  load();
+  return h("div", {}, box, spot);
+}
 function outagesCard() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
   const range = h("select", { "aria-label": "How far back" }, ...[[1, "Last 24 hours"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
@@ -956,42 +1383,49 @@ function watchListCard() {
   }
   return card;
 }
-function permissionsCard(state, refresh) {
-  const rows = (state.permissions || []).filter((item) => item.name !== "sensitive").map((item) => permRow(item, refresh));
-  return section("\u26BF", "", "Dangerous changes", "Deleting things and system-wide changes are always off until you turn one on. Each has its own switch and timer, and you choose whether you\u2019re asked before each change.", null,
-    allThree(state, refresh),
-    h("ul", { className: "perms" }, rows),
-    note("note", h("b", {}, "Turning a switch on asks for your passkey or password. "), "Turning it off is instant. Use a timer for a one-off job, so the switch doesn\u2019t stay on by accident."),
-    state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`));
-}
 // Where a person approves or denies what an AI app asked for.
 let approvalTimer = 0;
-async function approvalPage() {
+async function approvalPage(mine) {
   clearTimeout(approvalTimer);
   const first = location.hash.slice(1);
   const data = await api("/approvals" + (first ? "?id=" + encodeURIComponent(first) : ""));
-  if (!data.admin) return;
-  signedIn(data);
-  const again = () => { approvalTimer = setTimeout(async () => { if (document.querySelector("dialog[open]") || main.querySelector("button:disabled")) return again(); try { const next = await api("/approvals"); if (next.changes !== data.changes || next.waiting.map((item) => item.id).join() !== data.waiting.map((item) => item.id).join()) return approvalPage(); } catch (error) { if (error.status === 401) return start(); } again(); }, 3000); };
+  if (!data.admin || mine !== visit) return;
+  let decided = false;
+  const again = () => { approvalTimer = setTimeout(async () => {
+    if (document.querySelector("dialog[open]") || main.querySelector("button:disabled")) return again();
+    try {
+      const next = await api("/approvals");
+      if (mine !== visit || decided) return;
+      if (next.changes !== data.changes || next.waiting.map((item) => item.id).join() !== data.waiting.map((item) => item.id).join()) return await approvalPage(mine);
+      paintFrame(next);
+    } catch (error) { if (mine !== visit) return; if (error.status === 401) return start(); }
+    again();
+  }, 3000); };
   const done = async (yes, item, applying) => {
-    history.replaceState(null, "", "/approve"); clearTimeout(approvalTimer);
-    const back = h("a", { className: "button", href: "/approve" }, "See other requests");
-    if (!yes) return show(true, title("Denied", "Nothing was changed."), back);
-    if (!applying) return show(true, title("Approved", `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.`), back);
-    show(true, title("Approved. Applying it now\u2026", "You don\u2019t need to go back to your AI app. It will read the result by itself."), back);
+    if (mine !== visit) return;
+    decided = true; clearTimeout(approvalTimer);
+    history.replaceState(null, "", "/approve"); drawnAt = location.href;
+    const rest = { ...data, waiting: data.waiting.filter((other) => other.id !== item.id) };
+    const back = () => to("approvals", { className: "button" }, "See other requests"), tell = (head, text, ...more) => { if (mine === visit) frame("approvals", rest, pageTitle(head, text), ...more, back()); };
+    if (!yes) return tell("Denied", "Nothing was changed.");
+    if (!applying) return tell("Approved", `Go back to ${item.app || "your AI app"} and say \u201cI approved it\u201d. The approval works once, for the next 5 minutes.`);
+    tell("Approved. Applying it now\u2026", "You don\u2019t need to go back to your AI app. It will read the result by itself.");
     // Wait for the change to finish, then show what happened.
     for (let tries = 0; tries < 60; tries++) {
       await new Promise((wait) => setTimeout(wait, 1500));
+      if (mine !== visit) return;
       let next; try { next = await api("/approvals?id=" + encodeURIComponent(item.id)); } catch (error) { if (error.status === 401) return start(); continue; }
-      if (next.state === "done") return show(true, title(next.failed ? "It did not go through" : "Done", next.failed ? "Nothing may have changed. Check the details below before trying again." : "The change was applied. Your AI app will report the same result."), next.result && h("pre", { className: "scroll" }, next.result), back);
+      rest.waiting = next.waiting; rest.freeMode = next.freeMode;
+      if (next.state === "done") return tell(next.failed ? "It did not go through" : "Done", next.failed ? "Nothing may have changed. Check the details below before trying again." : "The change was applied. Your AI app will report the same result.", ...(next.result ? [h("pre", { className: "scroll" }, next.result)] : []));
       if (next.state === "gone") break;
     }
-    show(true, title("Still working, or finished", `Ask ${item.app || "your AI app"} for the result, or check the PBX.`), back);
+    tell("Still working, or finished", `Ask ${item.app || "your AI app"} for the result, or check the PBX.`);
   };
   const list = data.waiting.sort((a, b) => (b.id === first) - (a.id === first));
   const old = { approved: "This was already approved.", denied: "This was already denied. Nothing was changed.", expired: "This request has expired. Nothing was changed.", gone: "This request is finished or has expired." }[data.state];
-  show(false, title(list.length ? "Approve this change?" : "Nothing to approve", !data.changes ? "Changes are turned off. AI apps can only look things up." : list.length ? "Only approve what you asked for yourself." : old || "When an AI app asks for a change, it shows up here."),
-    list.length > 0 && old && first && note("note", old), list.map((item) => requestCard(item, done)), h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+  frame("approvals", data, pageTitle(PAGES.approvals, list.length ? "Only approve what you asked for yourself." : null, "approvals"),
+    old && first && note("note", old), list.map((item) => requestCard(item, done)),
+    !list.length && h("section", { className: "card stack" }, h("div", {}, h("h2", {}, "Nothing to approve"), h("p", { className: "muted" }, data.changes ? "When an AI app asks for a change, it shows up here." : "AI apps can only look things up, so they can\u2019t ask for changes.")), !data.changes && h("div", {}, to("permissions", { className: "button" }, "Change permissions"))));
   again();
 }
 const NAMES = { cfa: "Forward all calls to", cfb: "Forward to when busy", ani: "Outgoing caller ID", e911: "Emergency number" };
@@ -1012,38 +1446,144 @@ function requestCard(item, done) {
     h("p", { className: "muted" }, `Asked by ${item.app || "an AI app"}, signed in as ${item.who}. Expires in about ${minutes} minute${minutes === 1 ? "" : "s"}.`),
     spot, h("div", { className: "row" }, approve, deny));
 }
-// Lists the calls that have a capture, and saves the chosen file on this computer.
-async function capturePage() {
+// --- Calls: every call of a tenant, and one call with everything the PBX wrote down about it ---
+const callUrl = (domain, call) => "/setup/calls?" + new URLSearchParams({ domain, ...(call ? { call } : {}) });
+const lasted = (s) => { const n = Math.round(s); return n < 60 ? `${n} s` : n < 3600 ? `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ""}` : `${Math.floor(n / 3600)} h${Math.floor((n % 3600) / 60) ? ` ${Math.floor((n % 3600) / 60)} min` : ""}`; };
+const clockOf = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const nameOf = (who) => who.name || who.number || "Unknown";
+function saveFile(content, name) {
+  const url = URL.createObjectURL(content), link = h("a", { href: url, download: name });
+  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function copyButton(label, value) {
+  const button = h("button", { type: "button" }, label);
+  button.addEventListener("click", async () => { try { await navigator.clipboard.writeText(value()); button.textContent = "Copied"; } catch { button.textContent = "Could not copy"; } setTimeout(() => { button.textContent = label; }, 2000); });
+  return button;
+}
+async function callsPage(mine) {
   const ask = new URLSearchParams(location.search), wanted = ask.get("call") || "";
   let last = ""; try { last = localStorage.getItem("vodia-tenant") || ""; } catch {}
+  const load = (domain, page) => api("/calls?" + new URLSearchParams({ domain, page }));
+  const around = api("/approvals"); around.catch(() => {});
+  // Keeps the menu's badge and the red bar right while this page is open.
+  const keep = () => { watch = setTimeout(async () => {
+    if (!document.hidden) { const next = await api("/approvals").catch((error) => error); if (mine !== visit) return; if (next.status === 401) return start(); if (next.waiting) paintFrame(next); }
+    keep();
+  }, 15000); };
   let data;
-  const load = (domain, page) => api("/captures?" + new URLSearchParams({ domain, page }));
-  try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
-  if (!data.admin) return;
-  signedIn(data);
+  try {
+    if (wanted) data = await api("/calls/one?" + new URLSearchParams({ domain: ask.get("domain") || last, call: wanted }));
+    else try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
+  } catch (error) {
+    // The PBX did not answer: say so inside the page, so the menu stays.
+    if (error.status === 401) throw error;
+    const who = await around;
+    if (mine !== visit) return;
+    frame("calls", who, pageTitle(PAGES.calls, null, "calls"), h("section", { className: "card stack" }, note("bad", error.message),
+      h("div", { className: "row" }, h("button", { type: "button", onclick: () => openPage({ moved: true }) }, "Try again"), wanted && to("calls", { className: "button", href: callUrl(ask.get("domain") || "") }, "All calls"))));
+    return keep();
+  }
+  const who = await around;
+  if (!data.admin || mine !== visit) return;
+  frame("calls", who, ...(wanted ? oneCall(data) : callList(data, load)));
+  keep();
+}
+function callList(data, load) {
+  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", callUrl(domain)); await openPage(); };
+  const pick = h("select", { "aria-label": "Tenant", onchange: (event) => choose(event.target.value) }, data.domains.map((name) => h("option", { value: name, selected: name === data.domain }, name)));
+  const show = h("select", { "aria-label": "Show" }, ...[["", "All calls"], ["missed", "Not answered"], ["pcap", "With a capture"]].map(([id, name]) => h("option", { value: id }, name)));
+  const find = h("input", { type: "search", placeholder: "Search: a name, number or trunk\u2026", "aria-label": "Search calls" });
+  const list = h("ul", { className: "people calls" }), none = h("p", { className: "muted" }), spot = h("div", { className: "stack" }), older = h("button", { type: "button", hidden: !data.more }, "Look further back");
   const person = (text) => { const found = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(text); if (!found) return text || "Unknown"; const [, name, number] = found; return !name || name === number || number.startsWith("+") ? name || number : `${name} (${number})`; };
-  const save = async (call) => {
-    const reply = await fetch("/setup-api/captures/file?" + new URLSearchParams({ domain: data.domain, call })).catch(() => { throw new Error("The server did not answer. Try again."); });
-    if (!reply.ok) throw Object.assign(new Error((await reply.json().catch(() => ({}))).error || "The file could not be downloaded. Try again."), { status: reply.status });
-    const url = URL.createObjectURL(await reply.blob()), link = h("a", { href: url, download: `call-${call.replace(/[^\w.-]+/g, "_")}.pcap` });
-    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  // The PBX often gives only the number of who was called. The name is known when that number called someone too.
+  const names = new Map(), label = (text) => { const shown = person(text); return names.has(shown) ? `${names.get(shown)} (${shown})` : shown; };
+  const draw = () => {
+    const words = find.value.trim().toLowerCase();
+    for (const { from } of data.calls) { const [, name, number] = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(from) || []; if (name && name !== number && !number.startsWith("+")) names.set(number, name); }
+    const rows = data.calls.filter((call) => (!show.value || (show.value === "pcap" ? call.pcap : !call.answered)) && (!words || `${label(call.from)} ${label(call.to)} ${call.trunks.join(" ")} ${call.id}`.toLowerCase().includes(words)));
+    list.replaceChildren(...rows.map((call) => h("li", {}, to("calls", { className: "call-link", href: callUrl(data.domain, call.id) },
+      h("span", { className: "who" }, `${label(call.from)} \u2192 ${label(call.to)}`, h("span", { className: "when" }, [whenText(call.start * 1000), call.trunks.length && `through ${call.trunks.join(", ")}`, call.pcap && "has a capture"].filter(Boolean).join(" \u00b7 "))),
+      h("span", { className: call.answered ? "" : "muted" }, call.answered ? lasted(call.talked) : "Not answered")))));
+    none.textContent = rows.length ? (rows.length < data.calls.length ? `${rows.length} of the last ${data.read} calls.` : "") : data.read ? `None of the last ${data.read} calls fit.${show.value === "pcap" ? " Turn on PCAP recording for the extension or trunk in the PBX, then make a call." : ""}` : "No calls yet.";
+    none.hidden = !none.textContent;
   };
-  const button = (call, main) => { const spot = h("div", { className: "stack" }), el = h("button", { type: "button", className: main ? "main" : "" }, "Download"); el.addEventListener("click", () => run(el, spot, "Downloading\u2026", async () => { await save(call); spot.replaceChildren(note("good", "Saved. Open it with Wireshark.")); })); return [el, spot]; };
-  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", "/pcap?" + new URLSearchParams({ domain })); await start(); };
-  const id = "t" + ++ids, pick = h("select", { id, onchange: (event) => choose(event.target.value) }, data.domains.map((name) => h("option", { value: name, selected: name === data.domain }, name)));
-  const rows = (calls) => calls.map((call) => { const [el, spot] = button(call.id); const long = Math.max(0, Math.round(call.end - call.start));
-    return h("li", {}, h("span", { className: "who" }, `${person(call.from)} \u2192 ${person(call.to)}`, h("span", { className: "when" }, `${new Date(call.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} \u00b7 ${call.answered ? (long < 60 ? `${long} seconds` : `${Math.floor(long / 60)} min ${long % 60} s`) : "not answered"} \u00b7 call ${call.id}`)), el, spot); });
-  const list = h("ul", { className: "people calls" }, rows(data.calls)), none = h("p", { className: "muted" });
-  const count = () => { none.textContent = list.children.length ? "" : `None of the last ${data.read} calls has a capture. Turn on PCAP recording for the extension or trunk in the PBX, then make a call.`; none.hidden = Boolean(list.children.length); };
-  const spot = h("div", { className: "stack" }), older = h("button", { type: "button", hidden: !data.more }, "Look further back");
-  older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read }; list.append(...rows(next.calls)); older.hidden = !next.more; count(); }));
-  count();
-  const [first, firstSpot] = wanted ? button(wanted, true) : [];
-  show(false, title("Download a call capture", "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app."),
-    wanted && h("section", { className: "card stack" }, h("h2", {}, `Call ${wanted}`), h("p", { className: "muted" }, data.domain), h("div", { className: "row" }, first), firstSpot),
-    h("section", { className: "card stack" }, h("div", {}, h("label", { htmlFor: id }, "Tenant"), pick), h("h2", {}, "Calls with a capture"), list, none, spot, h("div", { className: "row" }, older),
-      note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")),
-    h("p", { className: "muted" }, h("a", { href: "/setup" }, "Back to setup")));
+  older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read, calls: [...data.calls, ...next.calls] }; older.hidden = !next.more; draw(); }));
+  show.addEventListener("change", draw); find.addEventListener("input", draw); draw();
+  return [pageTitle(PAGES.calls, "Open a call to see what happened and how it sounded.", "calls"),
+    h("section", { className: "card stack" }, h("div", { className: "row call-tools" }, h("div", {}, pick), h("div", {}, show), h("div", { className: "grow" }, find)), list, none, spot, h("div", { className: "row" }, older))];
+}
+// What a SIP message says, in plain words.
+function sipWords(message) {
+  const code = Number((/^SIP\/2\.0 (\d{3})/.exec(message.line) || [])[1]), method = message.line.split(" ")[0];
+  if (!code) return { INVITE: "Starts or changes the call", ACK: "Got the answer", BYE: "Hangs up", CANCEL: "Stops ringing", PRACK: "Got the ringing", UPDATE: "Changes call details", REFER: "Transfers the call", INFO: "Sends extra information", OPTIONS: "Checks the connection", NOTIFY: "Sends a status" }[method] || "";
+  if (code >= 300) return { 401: "Asks for the password", 407: "Asks for the password", 404: "Number not found", 408: "No answer in time", 480: "Not available", 486: "Busy", 487: "Stopped before the answer", 488: "No sound format in common", 403: "Refused", 603: "Declined" }[code] || (code < 400 ? "Try another address" : "Failed");
+  return code === 180 ? "Ringing" : code === 183 ? "Sends sound before the answer" : code < 200 ? "Working on it" : { INVITE: "Answered", BYE: "Hang-up confirmed" }[message.method] || "OK";
+}
+function oneCall({ call, domain, id, pcap }) {
+  const from = nameOf(call.from), to_ = nameOf(call.to), day = new Date(call.start * 1000).toLocaleString([], { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const word = (mos) => (mos >= 4 ? "good" : mos >= 3.6 ? "fair" : "poor"), full = (who) => (who.name && who.number ? `${who.name} (${who.number})` : nameOf(who));
+  const legName = (leg) => full(leg), offset = (at) => { const s = Math.max(0, at); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(3).padStart(6, "0")}`; };
+  const summary = call.answered ? `Answered after ${lasted(call.waited)}. They talked for ${lasted(call.talked)}.` : `Not answered. It ended after ${lasted(call.waited)}.`;
+  const sound = call.mos ? ` The sound was ${call.bad ? "poor" : word(call.mos)} (MOS ${call.mos.toFixed(1)} out of 5).` : "";
+  // Overview: the steps, then each phone.
+  const step = (at, title, ...more) => h("li", {}, h("span", { className: "step-time" }, at ? clockOf(at) : ""), h("div", {}, h("b", {}, title), ...more.filter(Boolean).map((line) => h("div", { className: "muted" }, line))));
+  const steps = h("ol", { className: "timeline" }, step(call.start, `${from} starts the call`, `to ${full(call.to)}`), ...call.steps.map((one) => {
+    const who = one.name || one.number || "The PBX", parts = [one.menu >= 1 && `In a menu for ${lasted(one.menu)}`, one.wait >= 1 && `Waited ${lasted(one.wait)}`, one.ring >= 1 && `Rang ${lasted(one.ring)}`, one.talk && `Talked ${lasted(one.talk)}`, one.hold >= 1 && `On hold ${lasted(one.hold)}`].filter(Boolean);
+    // The caller's own step only says something when it took time.
+    return one.caller ? parts.length && step(one.at, `${who}\u2019s side`, ...parts) : step(one.at, `${who}${one.name && one.number ? ` (${one.number})` : ""}`, ...(parts.length ? parts : ["Less than a second"]));
+  }).filter(Boolean), call.end && step(call.end, call.hungUp ? `${call.hungUp} hangs up` : "The call ends"));
+  const facts = (rows) => h("dl", { className: "facts" }, rows.filter(([, value]) => value !== null && value !== undefined && value !== "").map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
+  const phones = call.legs.map((leg) => { const q = leg.quality; return h("section", { className: "card stack" }, h("div", { className: "row leg-head" }, h("h2", {}, legName(leg)), h("span", { className: "muted" }, q?.mos ? `MOS ${q.mos.toFixed(1)}, ${q.bad ? "poor" : word(q.mos)}` : "No quality report")),
+    q?.bad && note("bad", `This side sounded bad: ${q.why.join(", ")}.`),
+    facts([["Phone or carrier", leg.device], ["Talked", leg.talked ? lasted(leg.talked) : "Not answered"], ["Sound format", leg.codec], ["Lost sound", q && q.lossPct !== null ? `${q.lossPct}%` : ""], ["Uneven sound (jitter)", q && q.jitterMs !== null ? `${q.jitterMs} ms` : ""], ["Delay, there and back", q && q.rttMs !== null ? `${q.rttMs} ms` : ""], ["Packets received", leg.packets?.toLocaleString()], ["Signaling address", leg.address], ["Sound address", leg.media], ["Call-ID", leg.callId]]), leg.number && h("div", {}, to("find", { className: "button", href: findUrl(domain, leg.number) }, "Compare with other phones"))); });
+  const recordings = call.recordings.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Recordings"), h("p", { className: "muted" }, "Listen to them on the PBX, which keeps track of who played them."),
+    h("ul", { className: "people" }, call.recordings.map((one) => h("li", {}, h("span", { className: "who" }, one.of || "Recording", h("span", { className: "when" }, [one.at && clockOf(one.at), one.file].filter(Boolean).join(" \u00b7 ")))))));
+  const overview = [h("section", { className: "card stack" }, titled("h2", "What happened", "Steps of the call"), steps), ...phones, recordings].filter(Boolean);
+  // SIP trace: one line per message. Open a line for its full text.
+  const messageText = (m) => `${offset(m.at - call.start)}  ${m.from} -> ${m.to}  ${legName(call.legs[m.leg])}\n${m.raw}\n`;
+  const tool = (placeholder, options, all) => [h("select", { "aria-label": all }, h("option", { value: "" }, all), options.map(([value, name]) => h("option", { value }, name))), h("input", { type: "search", placeholder, "aria-label": placeholder })];
+  const [side, sipFind] = tool("Search in the messages\u2026", call.legs.map((leg, i) => [String(i), legName(leg)]), "Both sides"), sipList = h("div", { className: "sip" });
+  let shownSip = [];
+  const drawSip = () => {
+    const words = sipFind.value.trim().toLowerCase();
+    shownSip = call.messages.filter((m) => (!side.value || m.leg === Number(side.value)) && (!words || m.raw.toLowerCase().includes(words)));
+    sipList.replaceChildren(...(shownSip.length ? shownSip.map((m) => { const name = nameOf(call.legs[m.leg]); return h("details", {}, h("summary", {}, h("span", { className: "mono muted" }, offset(m.at - call.start)), h("span", { className: "sip-who" }, m.sent === null ? name : m.sent ? `PBX \u2192 ${name}` : `${name} \u2192 PBX`), h("b", {}, m.line.replace(/^SIP\/2\.0 /, "").replace(/ sips?:.*$/, "")), h("span", { className: "muted" }, m.line.endsWith(sipWords(m)) ? "" : sipWords(m))), h("pre", {}, `${m.from} \u2192 ${m.to}\n\n${m.raw}`)); }) : [h("p", { className: "muted" }, call.messages.length ? "No message fits." : "The PBX kept no SIP messages for this call.")]));
+  };
+  side.addEventListener("change", drawSip); sipFind.addEventListener("input", drawSip); drawSip();
+  const sip = [h("section", { className: "card stack" }, titled("h2", "SIP trace", "SIP trace"), call.messages.length > 0 && h("div", { className: "row call-tools" }, h("div", {}, side), h("div", { className: "grow" }, sipFind), copyButton("Copy", () => shownSip.map(messageText).join("\n"))), sipList)];
+  // Event log: the line that repeats all through a recording is folded away.
+  const kinds = [...new Set(call.events.map((line) => line.kind).filter(Boolean))].sort(), [kind, logFind] = tool("Search in the log\u2026", kinds.map((name) => [name, name]), "All types"), repeats = call.events.filter((line) => line.repeat).length;
+  const every = h("input", { type: "checkbox" }), logList = h("div", {});
+  let shownLog = [];
+  const drawLog = () => {
+    const words = logFind.value.trim().toLowerCase();
+    shownLog = call.events.filter((line) => (every.checked || !line.repeat) && (!kind.value || line.kind === kind.value) && (!words || line.text.toLowerCase().includes(words)));
+    logList.replaceChildren(shownLog.length ? h("div", { className: "scroll" }, h("table", { className: "log" }, h("thead", {}, h("tr", {}, ["Time", "Event", "Type", "Level"].map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, shownLog.map((line) => h("tr", {}, h("td", { className: "mono" }, offset(line.at)), h("td", {}, line.text), h("td", {}, line.kind), h("td", {}, line.level ?? "")))))) : h("p", { className: "muted" }, call.events.length ? "No line fits." : "The PBX kept no log for this call."));
+  };
+  for (const control of [kind, every]) control.addEventListener("change", drawLog); logFind.addEventListener("input", drawLog); drawLog();
+  const logText = (line) => `${offset(line.at)}  ${line.kind.padEnd(6)} ${line.level ?? ""}  ${line.text}`;
+  const log = [h("section", { className: "card stack" }, titled("h2", "Event log", "Event log"), call.events.length > 0 && h("div", { className: "row call-tools" }, h("div", {}, kind), h("div", { className: "grow" }, logFind), copyButton("Copy", () => shownLog.map(logText).join("\n"))),
+    repeats > 0 && h("label", { className: "check" }, every, ` Also show ${repeats.toLocaleString()} lines that only repeat`), logList)];
+  // The tabs.
+  const TABS = [["Overview", overview], ["SIP trace", sip], ["Event log", log]], panel = h("div", { role: "tabpanel", id: "call-panel", tabIndex: -1 });
+  const open = (n, focus) => { tabs.forEach((tab, i) => { tab.setAttribute("aria-selected", String(i === n)); tab.tabIndex = i === n ? 0 : -1; }); panel.setAttribute("aria-label", TABS[n][0]); panel.replaceChildren(...TABS[n][1]); if (focus) tabs[n].focus(); };
+  const tabs = TABS.map(([name], i) => h("button", { type: "button", role: "tab", "aria-controls": "call-panel", onclick: () => open(i), onkeydown: (event) => { const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (move) { event.preventDefault(); open((i + move + TABS.length) % TABS.length, true); } } }, name));
+  open(0);
+  // What leaves the page: a question for the AI app, a report, the capture.
+  const report = () => [`Call ${id} on ${domain}`, `${full(call.from)} to ${full(call.to)}`, day, summary + sound, call.hungUp ? `${call.hungUp} hung up.` : "", "", ...call.legs.flatMap((leg) => [`${legName(leg)}: ${leg.device || "unknown device"}, ${leg.address}, ${leg.codec || "no sound format"}, talked ${lasted(leg.talked)}`, leg.quality ? `  MOS ${leg.quality.mos ?? "none"}, lost ${leg.quality.lossPct ?? "?"}%, jitter ${leg.quality.jitterMs ?? "?"} ms, delay ${leg.quality.rttMs ?? "?"} ms` : "  No quality report"]), "", "SIP TRACE", "", ...call.messages.map(messageText), "EVENT LOG", "", ...call.events.filter((line) => !line.repeat).map(logText), repeats ? `(${repeats} repeated lines left out)` : ""].join("\n");
+  const spot = h("div", { className: "stack" }), capture = pcap && h("button", { type: "button" }, "Download capture");
+  if (capture) capture.addEventListener("click", () => run(capture, spot, "Downloading\u2026", async () => {
+    const reply = await fetch("/setup-api/captures/file?" + new URLSearchParams({ domain, call: id })).catch(() => { throw new Error("The server did not answer. Try again."); });
+    if (!reply.ok) throw Object.assign(new Error((await reply.json().catch(() => ({}))).error || "The file could not be downloaded. Try again."), { status: reply.status });
+    saveFile(await reply.blob(), `call-${id}.pcap`); spot.replaceChildren(note("good", "Saved. Open it with Wireshark. It can include the sound of the call."));
+  }));
+  return [h("nav", { "aria-label": "Breadcrumb", className: "crumbs" }, to("calls", { href: callUrl(domain) }, "\u2039 All calls")),
+    pageTitle(`${from} \u2192 ${to_}`, `${day}. ${summary}${sound}`),
+    h("div", { className: "row call-actions" }, copyButton("Copy a question for your AI app", () => `Use the Vodia MCP to look at call ${id} on tenant ${domain} (${from} to ${to_}, ${day}). Tell me in plain words what happened, whether anything went wrong, and what to do about it.`),
+      h("button", { type: "button", onclick: () => saveFile(new Blob([report()], { type: "text/plain" }), `call-${id}.txt`) }, "Download report"), capture), spot,
+    call.cut && note("note", "This call has a very long log. Only the first part is shown."),
+    h("div", { className: "tabs", role: "tablist", "aria-label": "Parts of this call" }, tabs), panel,
+    h("p", { className: "muted small" }, "Passwords, encryption keys and pressed keys are hidden. Phone numbers and addresses are not, so share a report only with people who need it.")];
 }
 async function joinPage(token) {
   top_.replaceChildren();
@@ -1060,12 +1600,17 @@ async function joinPage(token) {
   password.input.focus();
 }
 async function start() {
-  clearTimeout(approvalTimer);
+  const mine = newVisit();
+  drawnAt = location.href;
   const token = location.pathname.startsWith("/join") ? location.hash.slice(1) : "";
   if (token) return joinPage(token);
   const pair = location.pathname === "/setup" ? new URLSearchParams(location.search).get("pair") : null;
-  try { const who = await api("/me"); PhoneApp.check(who.signIn?.phones); if (pair && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(pair)) return pairHerePage(pair); if (who.admin && location.pathname.startsWith("/approve")) await approvalPage(); else if (who.admin && location.pathname.startsWith("/pcap")) await capturePage(); else if (who.admin) setupPage(await api("/state")); else personPage(who); }
-  catch (error) { if (error.status === 401) signInPage(); else show(true, title("Something went wrong", error.message), h("button", { type: "button", onclick: start }, "Try again")); }
+  try {
+    const who = await api("/me");
+    if (mine !== visit) return;
+    PhoneApp.check(who.signIn?.phones);
+    if (pair && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(pair)) return pairHerePage(pair);
+    if (who.admin) await openPage(); else personPage(who);
+  } catch (error) { if (mine === visit) pageProblem(error); }
 }
-window.addEventListener("hashchange", () => { if (location.pathname.startsWith("/approve") && location.hash) start(); });
 start();

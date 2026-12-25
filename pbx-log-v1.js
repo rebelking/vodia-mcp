@@ -71,3 +71,10 @@ export function logLevels(config) {
   const levels = { sip: level("sip"), trunk: level("trunk"), app: level("app"), tls: level("tls"), dns: level("dns"), media: level("media"), webserver: level("webserver") };
   return { levels, low: ["sip", "trunk", "tls", "dns"].filter((name) => levels[name] !== null && levels[name] < 7), exposesLogins: levels.webserver !== null && levels.webserver >= 7 };
 }
+
+// Vodia stops logging by itself after log_duration seconds, also when the levels still show 9. That looks like a broken log.
+export function emptyLogNote(config) {
+  const seconds = Number(config?.log_duration);
+  const limit = Number.isFinite(seconds) && seconds > 0 ? ` (now ${seconds >= 3600 && seconds % 3600 === 0 ? `${seconds / 3600} hour${seconds === 3600 ? "" : "s"}` : `${Math.round(seconds / 60)} minutes`})` : "";
+  return `The PBX's log is empty. The PBX stops logging by itself after a time limit${limit}, even when the levels stay high, so that is the likely reason. plan_sip_trace_logging starts it again for a while; then the person makes the call again.`;
+}
