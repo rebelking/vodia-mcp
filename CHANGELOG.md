@@ -1,3 +1,7 @@
+## December 25, 2026 — Phone app: the top buttons can be reached again (branch setup-updates)
+
+- On an iPhone, the logo, your account, **Color** and light/dark sat under the clock and battery and could not be tapped. They now start below them. Pages scrolled up no longer show through behind the clock, and the red Stop now bar stays below it.
+
 ## December 25, 2026 — A new menu, a Home page and simpler AI permissions (branch setup-redesign)
 
 - The setup page has a grouped menu: Home, Approvals, Activity, Access and Settings. On a phone it is a bar at the bottom. My sign-in, Phone app and feedback are under your email at the top right.
