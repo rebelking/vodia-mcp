@@ -161,7 +161,11 @@ const HELP = {
   "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
   "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
   watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
-  captures: ["A capture is a copy of everything the phone and the PBX sent each other during a call. Support uses it to find out why a call failed or sounded bad."],
+  calls: ["Every call on your phone system. Open one to see what happened, how it sounded, and the technical log for support."],
+  "What happened": ["The call from start to end: who rang, for how long, who picked up and who hung up."],
+  "SIP trace": ["The messages the phones and the PBX sent each other to set up and end the call. Support uses them to find out why a call failed."],
+  "Event log": ["What the PBX wrote down while it handled this call, line by line."],
+  Capture: ["A capture is a copy of everything the phone and the PBX sent each other during a call. Support uses it to find out why a call failed or sounded bad."],
   permissions: ["Decide how much AI apps may do on your phone system: only look, ask you first, or work alone for a while."],
   people: ["Invite your team here. For each person you choose whether they can only look things up or also make changes.", "security#sign-in"],
   apps: ["Connect Claude, ChatGPT or another AI app, so you can ask it about your phone system in your own words.", "ai-apps"],
@@ -487,20 +491,20 @@ function newBuild(state) {
   return true;
 }
 // --- The menu and the pages ---
-// Every page has its own address, so Back, bookmarks and links work. Approvals and captures keep the addresses they always had.
-const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "watch", "captures"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
+// Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
+const MENU = [["", ["home", "approvals"]], ["Activity", ["history", "trends", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["connections", "certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", captures: "Call captures", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
-const urlOf = (id) => ({ home: "/setup", approvals: "/approve", captures: "/pcap" })[id] || `/setup/${id}`;
+const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
 // Links from before the menu was grouped, such as /setup#watch in a notification, still open the right page.
 const OLD_NAMES = { pbx: "connections", voice: "connections", changes: "permissions", email: "alerts" };
 function pageNow() {
   const path = location.pathname.replace(/\/+$/, "");
   if (path === "/approve") return "approvals";
-  if (path === "/pcap") return "captures";
+  if (path === "/pcap") return "calls"; // The address in links that AI apps gave out before.
   const old = path === "/setup" ? location.hash.slice(1) : "", asked = old ? OLD_NAMES[old] || old : path.split("/")[2] || "home";
   const id = Object.hasOwn(PAGES, asked) ? asked : "home";
   if (old || asked !== id) history.replaceState(null, "", urlOf(id));
@@ -525,7 +529,7 @@ async function openPage({ moved = false, link = null } = {}) {
   if (moved) { main.classList.add("busy"); confirmingFree = false; }
   try {
     if (id === "approvals") await approvalPage(mine);
-    else if (id === "captures") await capturePage(mine);
+    else if (id === "calls") await callsPage(mine);
     else { const state = await api("/state"); if (mine === visit) setupPage(state, link); }
     if (moved && mine === visit) { scrollTo(0, 0); main.querySelector("h1")?.focus({ preventScroll: true }); }
   } catch (error) { if (mine === visit) pageProblem(error); }
@@ -643,7 +647,7 @@ function setupPage(state, link) {
     activity: () => listPage(id, [MENU[1]]),
     more: () => listPage(id, MENU.slice(2)),
   }[id];
-  // Approvals and captures draw themselves; this only happens when the address changed while an answer was on its way.
+  // Approvals and calls draw themselves; this only happens when the address changed while an answer was on its way.
   if (!draw) return openPage();
   frame(id, state, ...draw());
 }
@@ -964,7 +968,7 @@ const ICONS = {
   feedback: '<path d="M4 5h16v11H9l-5 4z"/><path d="M12 8v3M12 13.5v.01"/>',
   phone: '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/>',
   signin: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15" r="1.3"/>',
-  captures: '<path d="M3 12h3l2-6 4 12 3-9 2 3h4"/>',
+  calls: '<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 5 5L15 12l5 2v3a3 3 0 0 1-3 3A14 14 0 0 1 3 6a3 3 0 0 1 3-3z"/>',
 };
 const icon = (name) => { const box = h("span", { className: "side-icon", "aria-hidden": "true" }); box.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ""}</svg>`; return box; };
 // Who changed what, newest first. Reads are left out. It comes from this server's own log.
@@ -1173,7 +1177,7 @@ function graph({ rows, value, line, low = 0, high, ticks, limit, name, tip, axis
       art.append(svg("line", { class: "plot-limit", x1: left, x2: wide - right, y1: y(limit.at), y2: y(limit.at) }), svg("text", { class: "plot-text", x: left + 4, y: y(limit.at) + 16 }, limit.name), svg("line", { class: "plot-cross", y1: top, y2: height - bottom, visibility: "hidden" }));
       // A day without calls is a gap, not a line through it.
       let path = ""; known.forEach(([i, v], n) => { path += `${n && known[n - 1][0] === i - 1 ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; });
-      art.append(svg("path", { class: "plot-line", d: path }), ...known.map(([i, v]) => svg("circle", { class: "plot-dot", "data-i": i, cx: x(i), cy: y(v), r: 5 })));
+      art.append(svg("path", { class: "plot-line", d: path }), ...known.map(([i, v]) => svg("circle", { class: "plot-dot", "data-i": i, cx: x(i), cy: y(v), r: band() < 14 ? 3.5 : 5 })));
     } else for (const [i, v] of known) if (v > 0) {
       const w = Math.max(2, Math.min(24, band() - 2)), r = Math.min(4, w / 2, height - bottom - y(v)), a = x(i) - w / 2, b = y(v), floor = height - bottom;
       art.append(svg("path", { class: "plot-bar", "data-i": i, d: `M${a} ${floor}V${b + r}Q${a} ${b} ${a + r} ${b}H${a + w - r}Q${a + w} ${b} ${a + w} ${b + r}V${floor}Z` }));
@@ -1229,6 +1233,7 @@ function trendsCards() {
       else sound.append(h("p", { className: "muted" }, quality.since ? `No calls were checked in ${period}.` : "No scores yet. The graph fills up as new calls are made. Older calls are not added."));
       if (!data.watching) sound.append(note("note", "The PBX watch is off, so new calls are not checked. It is set with VODIA_WATCH in /etc/vodia-mcp.env."));
       else sound.append(h("p", { className: "muted small" }, `${quality.since ? `Kept since ${new Date(quality.since).toLocaleDateString([], { dateStyle: "medium" })}. ` : ""}A call counts with its worst side. The PBX must report call quality, and very busy tenants are sampled.`));
+      sound.append(h("div", {}, to("calls", { className: "button" }, "Look up a call")));
       spot.replaceChildren(changes, sound);
     } catch (error) { if (mine !== asked) return; if (error.status === 401) return start(); spot.replaceChildren(note("bad", error.message)); }
     finally { if (mine === asked) spot.classList.remove("is-loading"); }
@@ -1367,53 +1372,144 @@ function requestCard(item, done) {
     h("p", { className: "muted" }, `Asked by ${item.app || "an AI app"}, signed in as ${item.who}. Expires in about ${minutes} minute${minutes === 1 ? "" : "s"}.`),
     spot, h("div", { className: "row" }, approve, deny));
 }
-// Lists the calls that have a capture, and saves the chosen file on this computer.
-async function capturePage(mine) {
+// --- Calls: every call of a tenant, and one call with everything the PBX wrote down about it ---
+const callUrl = (domain, call) => "/setup/calls?" + new URLSearchParams({ domain, ...(call ? { call } : {}) });
+const lasted = (s) => { const n = Math.round(s); return n < 60 ? `${n} s` : n < 3600 ? `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ""}` : `${Math.floor(n / 3600)} h${Math.floor((n % 3600) / 60) ? ` ${Math.floor((n % 3600) / 60)} min` : ""}`; };
+const clockOf = (s) => new Date(s * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const nameOf = (who) => who.name || who.number || "Unknown";
+function saveFile(content, name) {
+  const url = URL.createObjectURL(content), link = h("a", { href: url, download: name });
+  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+function copyButton(label, value) {
+  const button = h("button", { type: "button" }, label);
+  button.addEventListener("click", async () => { try { await navigator.clipboard.writeText(value()); button.textContent = "Copied"; } catch { button.textContent = "Could not copy"; } setTimeout(() => { button.textContent = label; }, 2000); });
+  return button;
+}
+async function callsPage(mine) {
   const ask = new URLSearchParams(location.search), wanted = ask.get("call") || "";
   let last = ""; try { last = localStorage.getItem("vodia-tenant") || ""; } catch {}
-  let data;
-  const load = (domain, page) => api("/captures?" + new URLSearchParams({ domain, page }));
+  const load = (domain, page) => api("/calls?" + new URLSearchParams({ domain, page }));
   const around = api("/approvals"); around.catch(() => {});
   // Keeps the menu's badge and the red bar right while this page is open.
   const keep = () => { watch = setTimeout(async () => {
     if (!document.hidden) { const next = await api("/approvals").catch((error) => error); if (mine !== visit) return; if (next.status === 401) return start(); if (next.waiting) paintFrame(next); }
     keep();
   }, 15000); };
+  let data;
   try {
-    try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
+    if (wanted) data = await api("/calls/one?" + new URLSearchParams({ domain: ask.get("domain") || last, call: wanted }));
+    else try { data = await load(ask.get("domain") || last, 1); } catch (error) { if (error.status !== 404 || !last || ask.get("domain")) throw error; data = await load("", 1); }
   } catch (error) {
     // The PBX did not answer: say so inside the page, so the menu stays.
     if (error.status === 401) throw error;
     const who = await around;
     if (mine !== visit) return;
-    frame("captures", who, pageTitle(PAGES.captures, null, "captures"), h("section", { className: "card stack" }, note("bad", error.message), h("div", {}, h("button", { type: "button", onclick: () => openPage({ moved: true }) }, "Try again"))));
+    frame("calls", who, pageTitle(PAGES.calls, null, "calls"), h("section", { className: "card stack" }, note("bad", error.message),
+      h("div", { className: "row" }, h("button", { type: "button", onclick: () => openPage({ moved: true }) }, "Try again"), wanted && to("calls", { className: "button", href: callUrl(ask.get("domain") || "") }, "All calls"))));
     return keep();
   }
   const who = await around;
   if (!data.admin || mine !== visit) return;
-  const person = (text) => { const found = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(text); if (!found) return text || "Unknown"; const [, name, number] = found; return !name || name === number || number.startsWith("+") ? name || number : `${name} (${number})`; };
-  const save = async (call) => {
-    const reply = await fetch("/setup-api/captures/file?" + new URLSearchParams({ domain: data.domain, call })).catch(() => { throw new Error("The server did not answer. Try again."); });
-    if (!reply.ok) throw Object.assign(new Error((await reply.json().catch(() => ({}))).error || "The file could not be downloaded. Try again."), { status: reply.status });
-    const url = URL.createObjectURL(await reply.blob()), link = h("a", { href: url, download: `call-${call.replace(/[^\w.-]+/g, "_")}.pcap` });
-    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
-  };
-  const button = (call, main) => { const spot = h("div", { className: "stack" }), el = h("button", { type: "button", className: main ? "main" : "" }, "Download"); el.addEventListener("click", () => run(el, spot, "Downloading\u2026", async () => { await save(call); spot.replaceChildren(note("good", "Saved. Open it with Wireshark.")); })); return [el, spot]; };
-  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", "/pcap?" + new URLSearchParams({ domain })); await openPage(); };
-  const id = "t" + ++ids, pick = h("select", { id, onchange: (event) => choose(event.target.value) }, data.domains.map((name) => h("option", { value: name, selected: name === data.domain }, name)));
-  const rows = (calls) => calls.map((call) => { const [el, spot] = button(call.id); const long = Math.max(0, Math.round(call.end - call.start));
-    return h("li", {}, h("span", { className: "who" }, `${person(call.from)} \u2192 ${person(call.to)}`, h("span", { className: "when" }, `${new Date(call.start * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} \u00b7 ${call.answered ? (long < 60 ? `${long} seconds` : `${Math.floor(long / 60)} min ${long % 60} s`) : "not answered"} \u00b7 call ${call.id}`)), el, spot); });
-  const list = h("ul", { className: "people calls" }, rows(data.calls)), none = h("p", { className: "muted" });
-  const count = () => { none.textContent = list.children.length ? "" : `None of the last ${data.read} calls has a capture. Turn on PCAP recording for the extension or trunk in the PBX, then make a call.`; none.hidden = Boolean(list.children.length); };
-  const spot = h("div", { className: "stack" }), older = h("button", { type: "button", hidden: !data.more }, "Look further back");
-  older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read }; list.append(...rows(next.calls)); older.hidden = !next.more; count(); }));
-  count();
-  const [first, firstSpot] = wanted ? button(wanted, true) : [];
-  frame("captures", who, pageTitle(PAGES.captures, "A PCAP file for Wireshark. It goes straight from this server to your computer, not through an AI app.", "captures"),
-    wanted && h("section", { className: "card stack" }, h("h2", {}, `Call ${wanted}`), h("p", { className: "muted" }, data.domain), h("div", { className: "row" }, first), firstSpot),
-    h("section", { className: "card stack" }, h("div", {}, h("label", { htmlFor: id }, "Tenant"), pick), h("h2", {}, "Calls with a capture"), list, none, spot, h("div", { className: "row" }, older),
-      note("note", "A capture can include the sound of the call and phone numbers. Share it only with people who need it.")));
+  frame("calls", who, ...(wanted ? oneCall(data) : callList(data, load)));
   keep();
+}
+function callList(data, load) {
+  const choose = async (domain) => { try { localStorage.setItem("vodia-tenant", domain); } catch {} history.replaceState(null, "", callUrl(domain)); await openPage(); };
+  const pick = h("select", { "aria-label": "Tenant", onchange: (event) => choose(event.target.value) }, data.domains.map((name) => h("option", { value: name, selected: name === data.domain }, name)));
+  const show = h("select", { "aria-label": "Show" }, ...[["", "All calls"], ["missed", "Not answered"], ["pcap", "With a capture"]].map(([id, name]) => h("option", { value: id }, name)));
+  const find = h("input", { type: "search", placeholder: "Search: a name, number or trunk\u2026", "aria-label": "Search calls" });
+  const list = h("ul", { className: "people calls" }), none = h("p", { className: "muted" }), spot = h("div", { className: "stack" }), older = h("button", { type: "button", hidden: !data.more }, "Look further back");
+  const person = (text) => { const found = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(text); if (!found) return text || "Unknown"; const [, name, number] = found; return !name || name === number || number.startsWith("+") ? name || number : `${name} (${number})`; };
+  // The PBX often gives only the number of who was called. The name is known when that number called someone too.
+  const names = new Map(), label = (text) => { const shown = person(text); return names.has(shown) ? `${names.get(shown)} (${shown})` : shown; };
+  const draw = () => {
+    const words = find.value.trim().toLowerCase();
+    for (const { from } of data.calls) { const [, name, number] = /^"?([^"<]*?)"?\s*<sips?:([^@>;]+)/.exec(from) || []; if (name && name !== number && !number.startsWith("+")) names.set(number, name); }
+    const rows = data.calls.filter((call) => (!show.value || (show.value === "pcap" ? call.pcap : !call.answered)) && (!words || `${label(call.from)} ${label(call.to)} ${call.trunks.join(" ")} ${call.id}`.toLowerCase().includes(words)));
+    list.replaceChildren(...rows.map((call) => h("li", {}, to("calls", { className: "call-link", href: callUrl(data.domain, call.id) },
+      h("span", { className: "who" }, `${label(call.from)} \u2192 ${label(call.to)}`, h("span", { className: "when" }, [whenText(call.start * 1000), call.trunks.length && `through ${call.trunks.join(", ")}`, call.pcap && "has a capture"].filter(Boolean).join(" \u00b7 "))),
+      h("span", { className: call.answered ? "" : "muted" }, call.answered ? lasted(call.talked) : "Not answered")))));
+    none.textContent = rows.length ? (rows.length < data.calls.length ? `${rows.length} of the last ${data.read} calls.` : "") : data.read ? `None of the last ${data.read} calls fit.${show.value === "pcap" ? " Turn on PCAP recording for the extension or trunk in the PBX, then make a call." : ""}` : "No calls yet.";
+    none.hidden = !none.textContent;
+  };
+  older.addEventListener("click", () => run(older, spot, "Looking\u2026", async () => { const next = await load(data.domain, data.page + 1); data = { ...next, read: data.read + next.read, calls: [...data.calls, ...next.calls] }; older.hidden = !next.more; draw(); }));
+  show.addEventListener("change", draw); find.addEventListener("input", draw); draw();
+  return [pageTitle(PAGES.calls, "Open a call to see what happened and how it sounded.", "calls"),
+    h("section", { className: "card stack" }, h("div", { className: "row call-tools" }, h("div", {}, pick), h("div", {}, show), h("div", { className: "grow" }, find)), list, none, spot, h("div", { className: "row" }, older))];
+}
+// What a SIP message says, in plain words.
+function sipWords(message) {
+  const code = Number((/^SIP\/2\.0 (\d{3})/.exec(message.line) || [])[1]), method = message.line.split(" ")[0];
+  if (!code) return { INVITE: "Starts or changes the call", ACK: "Got the answer", BYE: "Hangs up", CANCEL: "Stops ringing", PRACK: "Got the ringing", UPDATE: "Changes call details", REFER: "Transfers the call", INFO: "Sends extra information", OPTIONS: "Checks the connection", NOTIFY: "Sends a status" }[method] || "";
+  if (code >= 300) return { 401: "Asks for the password", 407: "Asks for the password", 404: "Number not found", 408: "No answer in time", 480: "Not available", 486: "Busy", 487: "Stopped before the answer", 488: "No sound format in common", 403: "Refused", 603: "Declined" }[code] || (code < 400 ? "Try another address" : "Failed");
+  return code === 180 ? "Ringing" : code === 183 ? "Sends sound before the answer" : code < 200 ? "Working on it" : { INVITE: "Answered", BYE: "Hang-up confirmed" }[message.method] || "OK";
+}
+function oneCall({ call, domain, id, pcap }) {
+  const from = nameOf(call.from), to_ = nameOf(call.to), day = new Date(call.start * 1000).toLocaleString([], { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const word = (mos) => (mos >= 4 ? "good" : mos >= 3.6 ? "fair" : "poor"), full = (who) => (who.name && who.number ? `${who.name} (${who.number})` : nameOf(who));
+  const legName = (leg) => full(leg), offset = (at) => { const s = Math.max(0, at); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(3).padStart(6, "0")}`; };
+  const summary = call.answered ? `Answered after ${lasted(call.waited)}. They talked for ${lasted(call.talked)}.` : `Not answered. It ended after ${lasted(call.waited)}.`;
+  const sound = call.mos ? ` The sound was ${call.bad ? "poor" : word(call.mos)} (MOS ${call.mos.toFixed(1)} out of 5).` : "";
+  // Overview: the steps, then each phone.
+  const step = (at, title, ...more) => h("li", {}, h("span", { className: "step-time" }, at ? clockOf(at) : ""), h("div", {}, h("b", {}, title), ...more.filter(Boolean).map((line) => h("div", { className: "muted" }, line))));
+  const steps = h("ol", { className: "timeline" }, step(call.start, `${from} starts the call`, `to ${full(call.to)}`), ...call.steps.map((one) => {
+    const who = one.name || one.number || "The PBX", parts = [one.menu >= 1 && `In a menu for ${lasted(one.menu)}`, one.wait >= 1 && `Waited ${lasted(one.wait)}`, one.ring >= 1 && `Rang ${lasted(one.ring)}`, one.talk && `Talked ${lasted(one.talk)}`, one.hold >= 1 && `On hold ${lasted(one.hold)}`].filter(Boolean);
+    // The caller's own step only says something when it took time.
+    return one.caller ? parts.length && step(one.at, `${who}\u2019s side`, ...parts) : step(one.at, `${who}${one.name && one.number ? ` (${one.number})` : ""}`, ...(parts.length ? parts : ["Less than a second"]));
+  }).filter(Boolean), call.end && step(call.end, call.hungUp ? `${call.hungUp} hangs up` : "The call ends"));
+  const facts = (rows) => h("dl", { className: "facts" }, rows.filter(([, value]) => value !== null && value !== undefined && value !== "").map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
+  const phones = call.legs.map((leg) => { const q = leg.quality; return h("section", { className: "card stack" }, h("div", { className: "row leg-head" }, h("h2", {}, legName(leg)), h("span", { className: "muted" }, q?.mos ? `MOS ${q.mos.toFixed(1)}, ${q.bad ? "poor" : word(q.mos)}` : "No quality report")),
+    q?.bad && note("bad", `This side sounded bad: ${q.why.join(", ")}.`),
+    facts([["Phone or carrier", leg.device], ["Talked", leg.talked ? lasted(leg.talked) : "Not answered"], ["Sound format", leg.codec], ["Lost sound", q && q.lossPct !== null ? `${q.lossPct}%` : ""], ["Uneven sound (jitter)", q && q.jitterMs !== null ? `${q.jitterMs} ms` : ""], ["Delay, there and back", q && q.rttMs !== null ? `${q.rttMs} ms` : ""], ["Packets received", leg.packets?.toLocaleString()], ["Signaling address", leg.address], ["Sound address", leg.media], ["Call-ID", leg.callId]])); });
+  const recordings = call.recordings.length > 0 && h("section", { className: "card stack" }, h("h2", {}, "Recordings"), h("p", { className: "muted" }, "Listen to them on the PBX, which keeps track of who played them."),
+    h("ul", { className: "people" }, call.recordings.map((one) => h("li", {}, h("span", { className: "who" }, one.of || "Recording", h("span", { className: "when" }, [one.at && clockOf(one.at), one.file].filter(Boolean).join(" \u00b7 ")))))));
+  const overview = [h("section", { className: "card stack" }, titled("h2", "What happened", "What happened"), steps), ...phones, recordings].filter(Boolean);
+  // SIP trace: one line per message. Open a line for its full text.
+  const messageText = (m) => `${offset(m.at - call.start)}  ${m.from} -> ${m.to}  ${legName(call.legs[m.leg])}\n${m.raw}\n`;
+  const tool = (placeholder, options, all) => [h("select", { "aria-label": all }, h("option", { value: "" }, all), options.map(([value, name]) => h("option", { value }, name))), h("input", { type: "search", placeholder, "aria-label": placeholder })];
+  const [side, sipFind] = tool("Search in the messages\u2026", call.legs.map((leg, i) => [String(i), legName(leg)]), "Both sides"), sipList = h("div", { className: "sip" });
+  let shownSip = [];
+  const drawSip = () => {
+    const words = sipFind.value.trim().toLowerCase();
+    shownSip = call.messages.filter((m) => (!side.value || m.leg === Number(side.value)) && (!words || m.raw.toLowerCase().includes(words)));
+    sipList.replaceChildren(...(shownSip.length ? shownSip.map((m) => { const name = nameOf(call.legs[m.leg]); return h("details", {}, h("summary", {}, h("span", { className: "mono muted" }, offset(m.at - call.start)), h("span", { className: "sip-who" }, m.sent === null ? name : m.sent ? `PBX \u2192 ${name}` : `${name} \u2192 PBX`), h("b", {}, m.line.replace(/^SIP\/2\.0 /, "").replace(/ sips?:.*$/, "")), h("span", { className: "muted" }, m.line.endsWith(sipWords(m)) ? "" : sipWords(m))), h("pre", {}, `${m.from} \u2192 ${m.to}\n\n${m.raw}`)); }) : [h("p", { className: "muted" }, call.messages.length ? "No message fits." : "The PBX kept no SIP messages for this call.")]));
+  };
+  side.addEventListener("change", drawSip); sipFind.addEventListener("input", drawSip); drawSip();
+  const sip = [h("section", { className: "card stack" }, titled("h2", "SIP trace", "SIP trace"), call.messages.length > 0 && h("div", { className: "row call-tools" }, h("div", {}, side), h("div", { className: "grow" }, sipFind), copyButton("Copy", () => shownSip.map(messageText).join("\n"))), sipList)];
+  // Event log: the line that repeats all through a recording is folded away.
+  const kinds = [...new Set(call.events.map((line) => line.kind).filter(Boolean))].sort(), [kind, logFind] = tool("Search in the log\u2026", kinds.map((name) => [name, name]), "All types"), repeats = call.events.filter((line) => line.repeat).length;
+  const every = h("input", { type: "checkbox" }), logList = h("div", {});
+  let shownLog = [];
+  const drawLog = () => {
+    const words = logFind.value.trim().toLowerCase();
+    shownLog = call.events.filter((line) => (every.checked || !line.repeat) && (!kind.value || line.kind === kind.value) && (!words || line.text.toLowerCase().includes(words)));
+    logList.replaceChildren(shownLog.length ? h("div", { className: "scroll" }, h("table", { className: "log" }, h("thead", {}, h("tr", {}, ["Time", "Event", "Type", "Level"].map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, shownLog.map((line) => h("tr", {}, h("td", { className: "mono" }, offset(line.at)), h("td", {}, line.text), h("td", {}, line.kind), h("td", {}, line.level ?? "")))))) : h("p", { className: "muted" }, call.events.length ? "No line fits." : "The PBX kept no log for this call."));
+  };
+  for (const control of [kind, every]) control.addEventListener("change", drawLog); logFind.addEventListener("input", drawLog); drawLog();
+  const logText = (line) => `${offset(line.at)}  ${line.kind.padEnd(6)} ${line.level ?? ""}  ${line.text}`;
+  const log = [h("section", { className: "card stack" }, titled("h2", "Event log", "Event log"), call.events.length > 0 && h("div", { className: "row call-tools" }, h("div", {}, kind), h("div", { className: "grow" }, logFind), copyButton("Copy", () => shownLog.map(logText).join("\n"))),
+    repeats > 0 && h("label", { className: "check" }, every, ` Also show ${repeats.toLocaleString()} lines that only repeat`), logList)];
+  // The tabs.
+  const TABS = [["Overview", overview], ["SIP trace", sip], ["Event log", log]], panel = h("div", { role: "tabpanel", id: "call-panel", tabIndex: -1 });
+  const open = (n, focus) => { tabs.forEach((tab, i) => { tab.setAttribute("aria-selected", String(i === n)); tab.tabIndex = i === n ? 0 : -1; }); panel.setAttribute("aria-label", TABS[n][0]); panel.replaceChildren(...TABS[n][1]); if (focus) tabs[n].focus(); };
+  const tabs = TABS.map(([name], i) => h("button", { type: "button", role: "tab", "aria-controls": "call-panel", onclick: () => open(i), onkeydown: (event) => { const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (move) { event.preventDefault(); open((i + move + TABS.length) % TABS.length, true); } } }, name));
+  open(0);
+  // What leaves the page: a question for the AI app, a report, the capture.
+  const report = () => [`Call ${id} on ${domain}`, `${full(call.from)} to ${full(call.to)}`, day, summary + sound, call.hungUp ? `${call.hungUp} hung up.` : "", "", ...call.legs.flatMap((leg) => [`${legName(leg)}: ${leg.device || "unknown device"}, ${leg.address}, ${leg.codec || "no sound format"}, talked ${lasted(leg.talked)}`, leg.quality ? `  MOS ${leg.quality.mos ?? "none"}, lost ${leg.quality.lossPct ?? "?"}%, jitter ${leg.quality.jitterMs ?? "?"} ms, delay ${leg.quality.rttMs ?? "?"} ms` : "  No quality report"]), "", "SIP TRACE", "", ...call.messages.map(messageText), "EVENT LOG", "", ...call.events.filter((line) => !line.repeat).map(logText), repeats ? `(${repeats} repeated lines left out)` : ""].join("\n");
+  const spot = h("div", { className: "stack" }), capture = pcap && h("button", { type: "button" }, "Download capture");
+  if (capture) capture.addEventListener("click", () => run(capture, spot, "Downloading\u2026", async () => {
+    const reply = await fetch("/setup-api/captures/file?" + new URLSearchParams({ domain, call: id })).catch(() => { throw new Error("The server did not answer. Try again."); });
+    if (!reply.ok) throw Object.assign(new Error((await reply.json().catch(() => ({}))).error || "The file could not be downloaded. Try again."), { status: reply.status });
+    saveFile(await reply.blob(), `call-${id}.pcap`); spot.replaceChildren(note("good", "Saved. Open it with Wireshark. It can include the sound of the call."));
+  }));
+  return [h("nav", { "aria-label": "Breadcrumb", className: "crumbs" }, to("calls", { href: callUrl(domain) }, "\u2039 All calls")),
+    pageTitle(`${from} \u2192 ${to_}`, `${day}. ${summary}${sound}`),
+    h("div", { className: "row call-actions" }, copyButton("Copy a question for your AI app", () => `Use the Vodia MCP to look at call ${id} on tenant ${domain} (${from} to ${to_}, ${day}). Tell me in plain words what happened, whether anything went wrong, and what to do about it.`),
+      h("button", { type: "button", onclick: () => saveFile(new Blob([report()], { type: "text/plain" }), `call-${id}.txt`) }, "Download report"), capture), spot,
+    call.cut && note("note", "This call has a very long log. Only the first part is shown."),
+    h("div", { className: "tabs", role: "tablist", "aria-label": "Parts of this call" }, tabs), panel,
+    h("p", { className: "muted small" }, "Passwords, encryption keys and pressed keys are hidden. Phone numbers and addresses are not, so share a report only with people who need it.")];
 }
 async function joinPage(token) {
   top_.replaceChildren();

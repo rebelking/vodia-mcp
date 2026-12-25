@@ -19,6 +19,8 @@ import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js"
 import QRCode from "qrcode";
 import { createPush } from "./push-v1.js";
 import { buildOverview } from "./overview-v1.js";
+import { readCallRecord } from "./call-view-v1.js";
+import { resolveCallRecordId } from "./calls.js";
 import { setAiKeyStore, aiKeyStatus, saveAiKey, removeAiKey, tenantAiKeys } from "./ai-keys-v1.js";
 import { redactSensitive } from "./redact.js";
 import { checkUpload, majorOf } from "./certs-v1.js";
@@ -616,7 +618,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     desk.setChanges(on, `user:${who.user.id}`);
     return { ok: true, changes: on };
   });
-  // --- Call captures (PCAP files). They can hold the sound of a call, so administrators only. ---
+  // --- Calls: the list, one call, and its capture (PCAP file). They show who called whom and can hold the sound of a call, so administrators only. ---
   async function pbxRead(operation, params) {
     const login = active();
     if (!login.address || !login.username || !login.password) throw new Problem(409, "Connect your PBX on the setup page first.");
@@ -655,12 +657,25 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     }
     return { ...(await glance.work), quality: lastDay(callQuality) };
   });
-  route("get", "/captures", "admin", async (req, _res, who) => {
+  route("get", "/calls", "admin", async (req, _res, who) => {
     const { names, domain } = await tenant(req.query.domain), page = Math.max(1, Math.min(1000, Math.floor(Number(req.query.page)) || 1));
     const rows = domain ? await pbxRead("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page, size: 200 } }) : [];
     const list = Array.isArray(rows) ? rows : [];
     return { ...me(who.user, who.csrf), domains: names, domain, page, read: list.length, more: list.length === 200,
-      calls: list.filter((row) => row.pcap === true || row.pcap === "true").map((row) => ({ id: String(row.id), from: String(row.from || ""), to: String(row.to || ""), start: Number(row.start) || 0, end: Number(row.end) || 0, answered: Boolean(row.connect) })) };
+      calls: list.map((row) => ({ id: String(row.id), from: String(row.from || ""), to: String(row.to || ""), start: Number(row.start) || 0, talked: row.connect ? Math.max(0, Number(row.end) - Number(row.connect)) || 0 : 0, answered: Boolean(row.connect), trunks: (Array.isArray(row.trunks) ? row.trunks : []).map(String), pcap: row.pcap === true || row.pcap === "true" })) };
+  });
+  // One call by its record number or its SIP Call-ID.
+  route("get", "/calls/one", "admin", async (req, _res, who) => {
+    limit(req, "call", 120);
+    const { names, domain } = await tenant(req.query.domain), call = String(req.query.call || "").trim();
+    if (!domain || !call || call.length > 256) throw new Problem(422, "Choose a call.");
+    const gone = () => new Problem(404, "This call is not on the PBX. It may have been deleted, or it belongs to another tenant.");
+    const id = await resolveCallRecordId({ domain, callId: call, fetchPage: ({ page, size }) => pbxRead("get_rest_domain_domain_cdrs_1", { pathParams: { domain }, queryParams: { page, size } }) }).catch((error) => { throw error instanceof Problem ? error : gone(); });
+    const data = await pbxRead("get_rest_domain_domain_cdr", { pathParams: { domain }, queryParams: { id } }), record = Array.isArray(data) ? data[0] : data;
+    // The number alone could point at another tenant's call, so the record itself has to say it is this tenant's.
+    if (!record || typeof record !== "object" || !record.start || (record.domain && String(record.domain).toLowerCase() !== domain)) throw gone();
+    log("call_opened", who, { domain, call_id: id });
+    return { ...me(who.user, who.csrf), domains: names, domain, id, pcap: record.pcap === true || record.pcap === "true", call: readCallRecord(record) };
   });
   route("get", "/captures/file", "admin", async (req, res, who) => {
     limit(req, "pcap", 60);

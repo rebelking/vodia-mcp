@@ -7,15 +7,20 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
+import { callRecord, callRow } from "./call-record-helper.js";
 
 const dir = mkdtempSync(join(tmpdir(), "vodia-pages-")), port = 38200 + (process.pid % 700), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", AUDIT = join(dir, "audit.jsonl");
+const CALL = callRecord({ id: 7 });
 let down = false, reads = 0, server, env, cookie, csrf;
 const pbx = createServer((req, res) => {
   req.resume(); res.setHeader("content-type", "application/json");
   const path = new URL(req.url, "http://pbx").pathname;
   if (down) { res.statusCode = 503; return res.end("{}"); }
   if (path.endsWith("/system/status")) reads++;
+  if (path.endsWith("one.example.com/cdrs")) return res.end(JSON.stringify([callRow(CALL)]));
+  // The PBX looks a call up by its number, whatever tenant is in the address.
+  if (path.endsWith("/cdr")) return res.end(JSON.stringify(new URL(req.url, "http://pbx").searchParams.get("id") === "7" ? CALL : []));
   res.end(JSON.stringify(path.endsWith("/domains") ? { 1: { name: "one.example.com" }, 2: { name: "two.example.com" } }
     : path.endsWith("/system/status") ? { version: "70.10 (Linux)", fsstat: "29%", current_calls: 5 }
     : path.endsWith("/status/registrations") ? { registrations: 21 } : path.endsWith("/status/total") ? { total: 30 }
@@ -51,7 +56,7 @@ test("nothing on the new routes answers without signing in", async () => {
 });
 
 test("every page in the menu has its own address, with the same page rules as /setup", async () => {
-  for (const path of ["/setup", "/setup/history", "/setup/permissions", "/setup/watch", "/approve", "/pcap"]) {
+  for (const path of ["/setup", "/setup/history", "/setup/trends", "/setup/calls", "/setup/permissions", "/setup/watch", "/approve", "/pcap"]) {
     const reply = await fetch(base + path), text = await reply.text();
     assert.equal(reply.status, 200, path); assert.match(text, /setup-assets\/app\.js/);
     assert.match(reply.headers.get("content-security-policy"), /default-src 'none'/, path);
@@ -176,4 +181,14 @@ test("Trends counts each change once, on the day of the person who looks", async
   assert.equal(after.rows.at(-1).changes - before.rows.at(-1).changes, 2); assert.equal(after.rows.at(-1).failed - before.rows.at(-1).failed, 1);
   assert.equal(after.totals.today, after.rows.at(-1).changes);
   assert.equal((await web("/trends?by=week&zone=nowhere")).rows.length, 12);
+});
+
+test("one call opens by its number or its Call-ID, only for its own tenant and only for administrators", async () => {
+  for (const path of ["calls?domain=one.example.com", "calls/one?domain=one.example.com&call=7"]) assert.equal((await fetch(`${base}/setup-api/${path}`)).status, 401);
+  const list = await web("/calls?domain=one.example.com");
+  assert.deepEqual(list.calls.map((call) => [call.id, call.answered, call.talked]), [["7", true, 125]]);
+  for (const call of ["7", encodeURIComponent("call7@pbx")]) assert.equal((await web(`/calls/one?domain=one.example.com&call=${call}`)).call.hungUp, "Ana Reyes");
+  for (const query of ["domain=two.example.com&call=7", "domain=one.example.com&call=8", "domain=one.example.com&call=nobody%40pbx", "domain=three.example.com&call=7"]) assert.equal((await web(`/calls/one?${query}`)).status, 404, query);
+  assert.equal((await web("/calls/one?domain=one.example.com")).status, 422);
+  assert.ok(readFileSync(AUDIT, "utf8").includes('"call_opened"'));
 });
