@@ -24,6 +24,7 @@ import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, web
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { issueCertificate } from "./acme-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport, genericReport } from "./receipt.js";
+import { buttonsReport, findExtensionReport, routeReport, voiceAgentReport } from "./reports-v1.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
   approveLearnedOperation,
@@ -1842,6 +1843,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Check why a voice agent doesn't answer, or whether it is ready to: is there an OpenAI trunk and is it on, does the dial plan the agent uses send its dial name (default openai) to that trunk, and does an earlier rule such as a catch-all * take the call first. Each problem comes with the exact plan tool and arguments that fix it; offer the fix, never apply it unasked. Leave agent out to check for a new agent. Read-only.",
     inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32).optional(), dial: z.string().min(1).max(40).optional() },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, agent, dial }) => {
     audit("check_voice_agent_route", { actor, domain, agent });
@@ -1849,7 +1851,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       enforceTenant({ domain });
       const named = dial || (agent ? readAgentScript(await readAgentContent(agentAccount(domain, agent))).settings.dial : "") || "openai";
       const route = await openAiRoute(domain, agent, named);
-      return success({ openaiRoute: route }, {}, route.status === "ok" ? route.summary : routeText(route).trim());
+      return withReport(success({ openaiRoute: route }, {}, route.status === "ok" ? route.summary : routeText(route).trim()), routeReport(domain, agent, route));
     } catch (error) { return failure(error, "voice agent route check"); }
   });
 
@@ -1944,6 +1946,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Read one voice agent: its account settings and what its ivrnode.js script is set up to do (provider, model, voice, greeting, instructions, transfers, fallback). API keys in the script are hidden. Read-only.",
     inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32) },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, agent }) => {
     audit("get_voice_agent", { actor, domain, agent });
@@ -1959,7 +1962,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const newer = replacementModel(read.settings.model);
       if (newer) data.warnings = [`OpenAI is turning off ${read.settings.model}. Move this agent to ${newer}: plan_voice_agent for an agent made with the builder, or change the model in its script.`];
       if (Number(read.settings.fallbackSeconds) > 14) data.warnings = [...(data.warnings || []), `The fallback waits ${read.settings.fallbackSeconds} seconds, but OpenAI drops a call that is not picked up after about 15 seconds, so the caller may never reach it. Use 12 or less.`];
-      return success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`);
+      return withReport(success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`), voiceAgentReport(domain, agent, data));
     } catch (error) { return failure(error, "read"); }
   });
 
@@ -2133,6 +2136,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "System-administrator inventory search across every visible Vodia tenant.",
     inputSchema: { extension: z.string().min(1).optional(), max_tenants: z.number().int().min(1).max(500).default(100) },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ extension, max_tenants }) => {
     audit("find_extension_across_tenants", { actor, extension, max_tenants });
@@ -2149,7 +2153,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           if (records.length) matches.push({ domain, records });
         } catch (error) { errors.push({ domain, error: error.message || String(error) }); }
       }
-      return success(redactSensitive({ matches, errors }), { tenantsChecked: domains.length, tenantsMatched: matches.length }, `Checked ${domains.length} tenants and found matches in ${matches.length}.`);
+      return withReport(success(redactSensitive({ matches, errors }), { tenantsChecked: domains.length, tenantsMatched: matches.length }, `Checked ${domains.length} tenants and found matches in ${matches.length}.`), findExtensionReport(extension, redactSensitive({ matches, errors }), domains.length));
     } catch (error) { return failure(error); }
   });
 
@@ -3134,6 +3138,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Read the buttons (line keys, BLF, speed dials) of every phone set up for an extension: which phones there are, vendor and model, which are registered now, and what each set button does. An extension can have more than one phone, each with its own buttons. Read-only.",
     inputSchema: { account: z.string().min(3).describe("Account in extension@tenant-domain form"), device: z.string().max(32).optional().describe("Only this phone: its MAC address (or IPEI)") },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ account, device }) => {
     audit("get_extension_buttons", { actor, account });
@@ -3145,7 +3150,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         buttons: d.keys.map((key) => ({ button: `${key.name} ${key.sort}`.trim(), does: keyText(key), ...key })),
       })) };
       const text = !devices.length ? "No phone is set up for this extension." : devices.map((d) => `${deviceLabel(d)}: ${!d.readable ? d.error : d.keys.length ? d.keys.map((key) => `${key.name} ${key.sort} = ${keyText(key)}`).join(", ") : "no buttons set, all follow the template or the phone"}.`).join("\n");
-      return success(data, { devices: devices.length }, `${text}${all.length > 1 && !device ? "\nThere is more than one phone: ask which one before changing buttons." : ""}`);
+      return withReport(success(data, { devices: devices.length }, `${text}${all.length > 1 && !device ? "\nThere is more than one phone: ask which one before changing buttons." : ""}`), buttonsReport(account, devices));
     } catch (error) { return failure(error); }
   });
 

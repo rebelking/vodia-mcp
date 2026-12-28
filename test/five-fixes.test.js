@@ -116,6 +116,7 @@ test("the search across tenants reads the numbered list too", async () => {
   assert.deepEqual(tenantNamesOf([{ domain: "a.example.com" }]), ["a.example.com"]);
   const seen = await call("find_extension_across_tenants", { extension: "100" });
   assert.equal(seen.bad, false, seen.text); assert.match(seen.text, /Checked 2 tenants/);
+  assert.match(seen.text, /REPORT FOR THE ADMINISTRATOR/); // drawn as a card in apps that can
 });
 
 test("system settings are refused while the switch is off", async () => {
