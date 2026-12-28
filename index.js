@@ -32,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
+import { getAdminRuntimeInfo, maskContacts, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
 import { resolveCallRecordId } from "./calls.js";
 import { redactSensitive } from "./redact.js";
 import { searchOperations } from "./search-v1.js";
@@ -2158,9 +2158,21 @@ async function readOperation(operation, pathParams, queryParams) {
   };
 }
 
+// Directory and account-settings reads run the contact-PII mask (emails, phone-style and
+// MAC/hex identifiers) on top of the secret redaction, the same pass the approval preimage
+// uses. This stops an AI app from harvesting contact details through a plain read. CDRs, call
+// history, registrations and trunk reads are deliberately left out: operators need the numbers
+// there. Names and dropdown values are not contact identifiers, so maskContacts leaves them.
+const CONTACT_PII_READS = new Set([
+  "get_rest_domain_domain_user_settings_ext",
+  "get_rest_domain_domain_extensions_3",
+  "get_rest_domain_domain_users",
+]);
+
 export async function callOperation(operationId, args = {}) {
   const result = await callOperationRaw(operationId, args);
-  const redactedData = redactSensitive(result.data, 0, { operationId });
+  const secretsRedacted = redactSensitive(result.data, 0, { operationId });
+  const redactedData = CONTACT_PII_READS.has(operationId) ? maskContacts(secretsRedacted) : secretsRedacted;
   return {
     data: redactedData,
     meta: {
