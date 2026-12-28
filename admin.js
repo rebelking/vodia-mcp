@@ -20,6 +20,7 @@ import { testAgentCalls, checkAgentScript } from "./voice-test-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
+import { effective, findParameter, mergeLines, paramRow } from "./template-params-v1.js";
 import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
@@ -146,12 +147,23 @@ const verifiedPortalOperations = [
     blockedReason: "GET operation clears provisioning history and must use plan/apply.",
     evidence: { source: "Vodia 70.5 tenant MAC portal capture", verified: true },
   },
+  ...[
+    { operationId: "post_rest_user_account_parameters", path: "/rest/user/{account}/parameters", summary: "Set a phone template parameter for one extension", tags: ["User - Settings & Devices"], parameter: { name: "account", description: "Extension in extension@tenant-domain form.", example: "1001@pbx.example.com" }, evidence: { source: "Vodia 70.10 extension Template Parameter page, 2026-12-28", verified: true } },
+    { operationId: "post_rest_domain_domain_parameters", path: "/rest/domain/{domain}/parameters", summary: "Set a phone template parameter for a whole tenant", tags: ["Tenant - Settings"], parameter: { name: "domain", description: "Tenant domain.", example: "pbx.example.com" }, evidence: { source: "Same request as the extension page; the tenant page was not captured. Every write is read back.", verified: false } },
+  ].map(({ parameter, ...operation }) => ({
+    ...operation, method: "POST",
+    description: "Sends one parameter as { name, value }. The value replaces the whole parameter. Use plan_template_parameter, which keeps the other lines.",
+    parameters: [{ in: "path", required: true, type: "string", enum: null, ...parameter }],
+    requestBody: { required: true, contentTypes: ["application/json"], schema: { type: "object", properties: { name: { type: "string" }, value: { type: "string" } } }, example: { name: "yealink-general", value: "features.example = 1" } },
+    responses: { "200": { description: "Saved.", contentTypes: ["application/json"] } },
+    callable: true, risk: "write", adminTier: "standard", blockedReason: null,
+  })),
 ];
 for (const operation of verifiedPortalOperations) {
   if (!apiCatalog.operations.some((candidate) => candidate.operationId === operation.operationId)) {
     apiCatalog.operations.push(operation);
     apiCatalog.totalOperations += 1;
-    apiCatalog.counts.GET = (apiCatalog.counts.GET || 0) + 1;
+    apiCatalog.counts[operation.method] = (apiCatalog.counts[operation.method] || 0) + 1;
   }
 }
 // Portal capture verified that this POST has two modes: with ?trunk=<id> it
@@ -582,6 +594,12 @@ export function settledState(data) {
   if (Array.isArray(data)) return data.map((row) => settledState(row));
   if (!data || typeof data !== "object") return data;
   return Object.fromEntries(Object.entries(data).filter(([name, value]) => !LIVE_STATUS_FIELDS.has(name) && !(name === "time" && typeof value === "string" && LIVE_CLOCK.test(value))));
+}
+
+async function readTemplateParameters(callOperation, at) {
+  const { data } = await callOperation(at.reader, { pathParams: at.pathParams });
+  if (!Array.isArray(data) || !data.length) throw new Error("The PBX gave no template parameters. Check the extension and tenant.");
+  return data.map(paramRow);
 }
 
 async function preimageFor(operation, pathParams, queryParams, callOperation) {
@@ -1568,6 +1586,7 @@ function settingOptions(data) {
 
 export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
 export const RESTART_CARD_URI = "ui://vodia/pbx-restart/v1/mcp-app.html";
+export const PARAMETER_CARD_URI = "ui://vodia/template-parameters/v1/mcp-app.html";
 export const DEVICE_CARD_URI = "ui://vodia/device-form/v1/mcp-app.html";
 export const DIAGNOSE_CARD_URI = "ui://vodia/diagnose/v1/mcp-app.html";
 export const VOICE_AGENT_CARD_URI = "ui://vodia/voice-agent/v1/mcp-app.html";
@@ -1689,6 +1708,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   if (typeof server.registerResource === "function") server.registerResource("Vodia device form", DEVICE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: DEVICE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/device-form-app.html"), "utf8") }],
   }));
+  if (typeof server.registerResource === "function") server.registerResource("Vodia template parameters", PARAMETER_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: PARAMETER_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/template-parameters-app.html"), "utf8") }],
+  }));
   // The confirmation card: what was changed, as the PBX reports it afterwards, whatever the "Ask me" settings are.
   if (typeof server.registerResource === "function") server.registerResource("Vodia change confirmation", RECEIPT_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: RECEIPT_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/change-receipt-app.html"), "utf8") }],
@@ -1772,6 +1794,86 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : operationPolicy(operation);
       return success({ ...operation, policy }, { catalogVersion: apiCatalog.vodiaApiVersion }, `Inspected '${operation_id}'.`);
     } catch (error) { return failure(error); }
+  });
+
+  // Phone template parameters, for one extension or a whole tenant.
+  const parameterLevel = (domain, extension) => {
+    const ext = String(extension || "").trim();
+    return ext
+      ? { level: "extension", where: `extension ${ext}`, reader: "get_rest_user_account_parameters", writer: "post_rest_user_account_parameters", pathParams: { account: `${ext}@${domain}` } }
+      : { level: "tenant", where: `every phone on ${domain}`, reader: "get_rest_domain_domain_parameters", writer: "post_rest_domain_domain_parameters", pathParams: { domain } };
+  };
+  const readParameters = (at) => readTemplateParameters(callOperation, at);
+
+  server.registerTool("show_template_parameters", {
+    title: "Show phone template parameters as a card",
+    description: "Show a card to add, change or remove phone template parameters (the PBX's Template Parameter page) for one extension, or for a whole tenant when extension is left out. Use it when a person wants to add a phone setting that has no field on the PBX, such as a Yealink, snom, Grandstream or Fanvil settings line. Returns the parameters that are set at that level and, for one vendor, all of them. The change goes through plan_template_parameter and the normal approval. In apps without cards, ask for the level, vendor, setting and value in words, then call plan_template_parameter. Read-only.",
+    inputSchema: {
+      domain: z.string().min(1),
+      extension: z.string().max(128).optional().describe("Leave out for the whole tenant"),
+      vendor: z.string().max(64).optional().describe("Phone vendor, for example Yealink"),
+    },
+    outputSchema,
+    _meta: { ui: { resourceUri: PARAMETER_CARD_URI }, "ui/resourceUri": PARAMETER_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, extension, vendor }) => {
+    audit("show_template_parameters", { actor, domain, extension, vendor });
+    try {
+      enforceTenant({ domain });
+      const at = parameterLevel(domain, extension), rows = await readParameters(at);
+      const vendors = [...new Set(rows.map((row) => row.vendor))].sort((a, b) => a.localeCompare(b));
+      const picked = vendor ? vendors.find((name) => name.toLowerCase() === vendor.trim().toLowerCase()) : undefined;
+      if (vendor && !picked) throw new Error(`The PBX has no parameters for "${vendor}". Vendors: ${vendors.join(", ")}.`);
+      const set = rows.filter((row) => row.set);
+      const data = redactSensitive({ domain, extension: String(extension || "").trim(), level: at.level, vendors, vendor: picked || "", set, parameters: picked ? rows.filter((row) => row.vendor === picked) : [], apply: { planTool: "plan_template_parameter", applyTool: "apply_vodia_change" } });
+      return success(data, { domain, count: rows.length }, `${set.length ? `Set for ${at.where}: ${set.map((row) => row.display).join(", ")}.` : `Nothing is set for ${at.where} itself.`} If the card is shown, wait for the person. If not, ask for the vendor, setting and value, then call plan_template_parameter.`);
+    } catch (error) { return failure(error, "template parameters"); }
+  });
+
+  server.registerTool("plan_template_parameter", {
+    title: "Plan adding or changing a phone template parameter",
+    description: "Plan adding, changing or removing phone template parameters for one extension, or for every phone of a tenant when extension is left out. For a new phone setting, use the vendor's General parameter (yealink-general, snom-general, fanvil-txt-general and so on) and give the lines in settings: only those lines change and all other lines stay. Several lines go in one plan. Use value only to replace the complete text of a parameter, or for a parameter that holds one value. Do not guess setting names or values: they come from the person or the phone maker. A phone uses the change after it downloads its settings again (plan_trigger_mac_provisioning). Applies with apply_vodia_change.",
+    inputSchema: {
+      domain: z.string().min(1),
+      extension: z.string().max(128).optional().describe("Leave out only when the person wants it for the whole tenant"),
+      parameter: z.string().min(1).max(200).describe("Name as in show_template_parameters, for example yealink-general"),
+      settings: z.array(z.object({ key: z.string().min(1).max(200), value: z.string().max(4000).nullable().describe("null removes the line") })).min(1).max(100).optional(),
+      value: z.string().max(100_000).optional().describe("The complete new text. Empty takes over the value of the level above"),
+      reason: z.string().min(3).max(500),
+    },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, extension, parameter, settings, value, reason }) => {
+    audit("plan_template_parameter", { actor, domain, extension, parameter, settings: (settings || []).map((row) => row.key), reason });
+    try {
+      enforceTenant({ domain });
+      if ((settings === undefined) === (value === undefined)) throw new Error("Give either settings (lines to add, change or remove) or value (the complete text), not both.");
+      const at = parameterLevel(domain, extension), row = findParameter(await readParameters(at), parameter);
+      if (settings && !row.block) throw new Error(`${row.display} holds one value, not lines. Send it as value.`);
+      const keys = (settings || []).map((item) => item.key.trim());
+      if (new Set(keys).size !== keys.length) throw new Error("The same setting is in the list twice.");
+      const now = effective(row);
+      const made = settings ? mergeLines(now, settings.map((item) => ({ key: item.key.trim(), value: item.value === null ? null : item.value.trim() }))) : { value: value.replace(/\r\n?/g, "\n"), rows: [{ key: row.display, before: now || null, after: value || null }] };
+      if (row.set ? made.value === row.value : settings ? made.value === now : made.value === "") throw new Error(`${row.display} already has this for ${at.where}. Nothing to change.`);
+      const plan = await makePlan({
+        operationId: at.writer, pathParams: at.pathParams, body: { name: row.name, value: made.value }, reason, actor, callOperation,
+        preimageOverride: { available: true, operationId: at.reader, data: { name: row.name, value: row.value } },
+        precondition: { type: "template-parameter-state", at, name: row.name, expectedHash: stateHash(row) },
+      });
+      const lineCount = (text) => String(text).split("\n").filter((line) => line.trim()).length, kept = settings ? lineCount(made.value) - made.rows.filter((item) => item.after !== null).length : 0;
+      const notes = [
+        at.level === "tenant" ? `This is for every ${row.vendor} phone on ${domain}. An extension with its own ${row.display} keeps using its own.` : "",
+        settings && !row.set && now ? `This ${at.level} used the ${row.display} of the level above until now. Its lines are copied, so later changes there no longer reach this ${at.level}.` : "",
+      ].filter(Boolean);
+      plan.approvalRows = [
+        { name: "For", after: at.level === "tenant" ? `Every ${row.vendor} phone on ${domain}` : `Extension ${String(extension).trim()} only` },
+        { name: "Parameter", after: row.display },
+        ...made.rows.map((item) => ({ name: item.key, before: item.before ?? "not set", after: item.after ?? "removed" })),
+        ...(kept > 0 ? [{ name: "Other lines", after: `${kept} stay as they are` }] : []),
+        ...notes.map((text) => ({ name: "Note", after: text })),
+      ];
+      return success({ ...publicPlan(plan, redactSensitive), level: at.level, parameter: row.name, lines: redactSensitive(made.rows), notes }, { expiresAt: plan.expiresAt }, `Planned for ${at.where}, ${row.display}: ${redactSensitive(made.rows).map((item) => `${item.key} ${item.after === null ? "removed" : item.before === null ? "added" : "changed"}`).join(", ")}. ${notes.join(" ")} Phones use it after they download their settings again.`);
+    } catch (error) { return failure(error, "plan"); }
   });
 
   server.registerTool("show_device_form", {
@@ -3692,6 +3794,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         if (stateHash(current.data) !== plan.precondition.expectedHash) {
           throw new Error(`Button profile for '${plan.precondition.account}' changed after the plan was created. Nothing was written; create and review a new plan.`);
         }
+      } else if (plan.precondition?.type === "template-parameter-state") {
+        const current = (await readTemplateParameters(callOperation, plan.precondition.at)).find((row) => row.name === plan.precondition.name);
+        if (!current || stateHash(current) !== plan.precondition.expectedHash) {
+          throw new Error(`Template parameter '${plan.precondition.name}' changed after the plan was created. Nothing was written; create and review a new plan.`);
+        }
       } else if (plan.precondition?.type === "did-list-state") {
         const current = await callOperation("get_rest_domain_domain_did", {
           pathParams: { domain: plan.precondition.domain },
@@ -3752,6 +3859,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : plan.precondition?.type === "button-profile-state"
           ? await buttonState(plan.precondition.account, plan.precondition.mac).then((data) => ({ available: true, operationId: "get_rest_user_account_buttons", data }))
             .catch((error) => ({ available: false, error: error.message || String(error), data: null }))
+        : plan.precondition?.type === "template-parameter-state"
+          ? await readTemplateParameters(callOperation, plan.precondition.at).then((rows) => {
+            const row = rows.find((item) => item.name === plan.precondition.name);
+            return { available: Boolean(row), operationId: plan.precondition.at.reader, data: row ? { name: row.name, value: row.value } : null };
+          }).catch((error) => ({ available: false, error: error.message || String(error), data: null }))
         : plan.precondition?.type === "did-list-state"
           ? await callOperation("get_rest_domain_domain_did", {
             pathParams: { domain: plan.precondition.domain },

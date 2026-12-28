@@ -1,3 +1,13 @@
+## December 28, 2026 — Phone template parameters for an extension or a whole tenant (branch setup-updates)
+
+- New card, **Phone template parameters**: add a new phone setting, change one or remove one, for one extension or for every phone of a tenant. It is the PBX's Template Parameter page. In the AI app, ask to add a phone parameter (**show_template_parameters**).
+- New tool **plan_template_parameter** does the same from a plain request, with several lines in one approval, for example `features.io.account = 1` and `features.io.call_timeout = 0` under Yealink General.
+- Only the lines you name change. Other lines and comments stay. If somebody changed the parameter after the plan was made, nothing is written.
+- The approval page shows each line before and after, and says in words whether it is for one extension or for every phone of that vendor on the tenant.
+- An extension that had no value of its own starts with a copy of the tenant's lines, so it does not lose them.
+- Every save is read back from the PBX. Phones use it after they download their settings again.
+- The request was captured on the extension page of PBX 70.10. The tenant page uses the same kind of request but has not been tried on a real PBX yet.
+
 ## December 28, 2026 — Schedules: a voice agent that books appointments (branch setup-updates)
 
 - New page **Schedules**, under Access: a calendar for one person on a tenant, for example a doctor, with business hours, time zone and the length of an appointment.
