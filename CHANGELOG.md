@@ -1,3 +1,15 @@
+## December 28, 2026 — Schedules: a voice agent that books appointments (branch setup-updates)
+
+- New page **Schedules**, under Access: a calendar for one person on a tenant, for example a doctor, with business hours, time zone and the length of an appointment.
+- The person gets a private link and a small page of their own at `/schedule`. They tap the times they are busy, mark a whole day busy, change the business hours, and see or cancel appointments. They have no account here and can't see the PBX, other tenants or the AI tools.
+- The link works once, for 7 days, on one device. That device stays signed in for 90 days. **Sign out all devices** ends it at once.
+- A voice agent can use the calendar: `plan_voice_agent` has a new field, `schedule`. The agent offers only open times inside the business hours, reads the name, number and time back, and books. Two callers can never get the same time. If the calendar can't be reached, the caller is told that nothing was booked.
+- Editing an agent keeps its calendar. An agent made before this has none until it is planned again with `schedule`.
+- The agent's calendar key works for one calendar, can't read who is booked, and is only added when the approved script goes to the PBX. AI apps and logs never see it, or the callers' names and numbers.
+- New AI tools: **list_schedules**, **get_schedule_openings** and **plan_schedule** (a person approves it).
+- Four more pretend calls test agents that have a calendar: looking up times, booking, a time somebody else just took, and a calendar that doesn't answer.
+- Appointments are deleted 90 days after they took place. They are kept in this server's own database, not in the PBX and not in Google or Outlook. Callers get no text message or email.
+
 ## December 28, 2026 — Report cards for ten more operator checks (branch setup-updates)
 
 - These checks now answer with a card, like registrations and trunks already did: outage history, watch list, watch alerts, PBX log, certificates (and a certificate checked before import), the history of one change, finding an extension on every tenant, phone buttons, a voice agent's settings, and whether a voice agent can reach OpenAI.

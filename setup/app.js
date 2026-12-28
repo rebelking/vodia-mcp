@@ -171,6 +171,7 @@ const HELP = {
   permissions: ["Decide how much AI apps may do on your phone system: only look, ask you first, or work alone for a while."],
   people: ["Invite your team here. For each person you choose whether they can only look things up or also make changes.", "security#sign-in"],
   apps: ["Connect Claude, ChatGPT or another AI app, so you can ask it about your phone system in your own words.", "ai-apps"],
+  schedules: ["A calendar a voice agent can book into, for example a doctor\u2019s. The person marks busy times on a small page of their own and sees nothing else on this server."],
   connections: ["The logins this server uses to reach your PBX and other services. AI apps never see them.", "security#secrets"],
   certificates: ["A certificate lets phones and browsers check that they reached the real PBX, and keeps the connection private. When it runs out, they show warnings or stop connecting."],
   alerts: ["Get an email when something is changed or goes wrong, so you don\u2019t have to keep this page open.", "email-alerts"],
@@ -495,10 +496,10 @@ function newBuild(state) {
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
 // Connections comes first: a reseller starts by connecting the PBX.
-const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps"]], ["Settings", ["certificates", "alerts", "updates"]]];
+const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
@@ -642,6 +643,7 @@ function setupPage(state, link) {
     people: () => peoplePage(state, refresh, showLink, link),
     apps: () => onePage(id, section("", "", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))),
     connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys.", id), pbxCard, connectionsCard(), aiKeysCard()],
+    schedules: () => [pageTitle(PAGES[id], "Calendars your voice agents can book into.", id), schedulesPage()],
     certificates: () => onePage(id, certificatesCard()),
     alerts: () => [...onePage(id, emailCard()), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
     updates: () => { const [head, card] = onePage(id, updatesCard()); return [head, updateCard(state), card]; },
@@ -664,6 +666,37 @@ function peoplePage(state, refresh, showLink, link) {
       form([h("div", { className: "row" }, email.box, h("div", {}, h("label", { htmlFor: roleId }, "They can"), role))], "Create invite link", "Creating\u2026", async () => showLink(await sure("/invites", { email: email.input.value, role: role.value }))),
       peopleList(state, refresh, showLink)),
     teamSignIn(state.sso)];
+}
+// --- Schedules: one person's calendar, their private link, and which hours callers can book ---
+function schedulesPage() {
+  const box = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
+  const draw = (data, made) => {
+    const cards = data.schedules.map((item) => {
+      const spot = h("div", { className: "stack" }), button = (label, busy, work) => { const el = h("button", { type: "button" }, label); el.addEventListener("click", () => run(el, spot, busy, work)); return el; };
+      const link = made?.id === item.id && h("div", { className: "stack" }, note("good", `Send this link to ${item.name} yourself. It opens the calendar on one device, works once, for ${made.days} days, and is only shown now.`), copyBox(made.link, "Private link", "Copy link"));
+      const remove = h("button", { type: "button" }, "Remove"); let asked = false;
+      remove.addEventListener("click", () => {
+        if (!asked) { asked = true; remove.textContent = "Remove it and its appointments"; spot.replaceChildren(note("bad", `${item.upcoming} coming appointment${item.upcoming === 1 ? "" : "s"} will be deleted. A voice agent that uses this calendar can't book any more.`)); return; }
+        run(remove, spot, "Removing\u2026", async () => draw(await sure(`/schedules/${item.id}/remove`, {})));
+      });
+      return h("section", { className: "card stack" }, h("div", {}, h("h2", {}, item.name), h("p", { className: "muted" }, item.tenant)),
+        h("p", {}, item.hoursText), h("p", { className: "muted" }, `${item.timezone.replace(/_/g, " ")}. ${item.slotMinutes} minutes each. ${item.upcoming} coming up. ${item.devices ? `Open on ${item.devices} device${item.devices === 1 ? "" : "s"}.` : "Not opened by anyone yet."}`),
+        link, spot, h("div", { className: "row" }, button("Make a private link", "Making\u2026", async () => { const answer = await sure(`/schedules/${item.id}/link`, {}); draw(await api("/schedules"), { ...answer, id: item.id }); }),
+          item.devices > 0 && button("Sign out all devices", "Signing out\u2026", async () => draw(await api(`/schedules/${item.id}/sign-out`, {}))), remove));
+    });
+    const name = field("Whose calendar", { required: true, maxLength: 80, placeholder: "Dr. Rivera" }), zone = field("Time zone", { required: true, value: Intl.DateTimeFormat().resolvedOptions().timeZone || "" }, "Such as America/New_York");
+    const tenantId = "t" + ++ids, tenant = h("select", { id: tenantId }, data.tenants.map((item) => h("option", { value: item }, item)));
+    const opens = field("Opens", { type: "time", required: true, value: "09:00" }), closes = field("Closes", { type: "time", required: true, value: "17:00" }), length = field("Minutes for each appointment", { type: "number", min: 10, max: 240, required: true, value: "30" });
+    const days = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]].map(([id, label], index) => { const tick = h("input", { type: "checkbox", checked: index < 5 }); return { id, tick, box: h("label", { className: "check" }, tick, label) }; });
+    box.replaceChildren(...cards, h("section", { className: "card stack" }, h("div", {}, h("h2", {}, "New calendar"), h("p", { className: "muted" }, "Start with the same hours every day. The person can change the hours for each day, such as a lunch break, on their own page.")),
+      form([h("div", { className: "row" }, name.box, h("div", { className: "grow" }, h("label", { htmlFor: tenantId }, "Tenant"), tenant)), h("div", { className: "row", role: "group", "aria-label": "Open on" }, days.map((day) => day.box)), h("div", { className: "row" }, opens.box, closes.box, length.box, zone.box)], "Create calendar", "Creating\u2026", async () => {
+        const hours = Object.fromEntries(days.map((day) => [day.id, day.tick.checked ? [[opens.input.value.slice(0, 5), closes.input.value.slice(0, 5)]] : []]));
+        draw(await api("/schedules", { name: name.input.value, tenant: tenant.value, timezone: zone.input.value, hours, slotMinutes: Number(length.input.value) }));
+      })),
+      note("note", h("b", {}, "Then connect it: "), "ask your AI app, \u201cLet voice agent 800 book appointments for Dr. Rivera.\u201d"));
+  };
+  api("/schedules").then(draw, (error) => box.replaceChildren(note("bad", error.message)));
+  return box;
 }
 // --- Home ---
 // Each card loads by itself, so a slow PBX never holds up the rest. What was seen last is shown while it loads again.
@@ -960,6 +993,7 @@ const ICONS = {
   down: '<path d="M6 9l6 6 6-6"/>',
   signout: '<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>',
   apps: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
+  schedules: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
   certificates: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 8h6M7 11h4"/><circle cx="16" cy="14" r="3"/><path d="M14.5 16.5V21l1.5-1 1.5 1v-4.5"/>',
   approvals: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',

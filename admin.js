@@ -14,7 +14,8 @@ import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "
 import { CONNECTOR_VERSION } from "./version.js";
 import { checkPhone, checkTenant } from "./find-problem-v1.js";
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
-import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
+import { createSchedule, getSchedule, listSchedules, openTimes, scheduleAgentKey, cleanSchedule, hoursText } from "./schedule-v1.js";
+import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER, CALENDAR_PLACEHOLDER } from "./voice-agents-v1.js";
 import { testAgentCalls, checkAgentScript } from "./voice-test-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
@@ -405,6 +406,16 @@ async function loadSecret(fill, callOperation) {
   if (!fill.key) throw new Error(fill.saved ? "The saved OpenAI key is gone from the setup page. Nothing was changed. Save it again, then make a new plan." : `The key in ${fill.fromAccount} is gone. Nothing was changed.`);
 }
 function fillSecret(fill) { return fill?.key || ""; }
+// The calendar key belongs to this server, so it is looked up again when the script is sent.
+function fillScript(content, fill) {
+  let text = String(content);
+  if (fill.schedule) {
+    const key = scheduleAgentKey(fill.schedule);
+    if (!key) throw new Error("The calendar this agent uses was removed. Nothing was changed. Make a new plan.");
+    fill.calendarKey = key; text = text.replace(CALENDAR_PLACEHOLDER, () => key);
+  }
+  return text.replace(KEY_PLACEHOLDER, () => fillSecret(fill));
+}
 
 function validateWriteBody(body) {
   const encoded = JSON.stringify(body ?? {});
@@ -1982,7 +1993,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       let calls = null, current = null;
       if (read.madeByBuilder) {
         // The script on the PBX is never run here. The same settings are built again and that script is tested.
-        const fresh = buildAgentScript(read.settings).script, bare = (text) => text.replace(/^var secret\s*=.*$/m, "").trim();
+        const fresh = buildAgentScript(read.settings).script, bare = (text) => text.replace(/^var secret\s*=.*$/m, "").replace(/^var calendarSecret\s*=.*$/m, "").trim();
         current = bare(fresh) === bare(content.replace(/\r\n/g, "\n"));
         calls = testAgentCalls(read.settings);
       }
@@ -2009,6 +2020,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(5).max(600).default(10).describe("Seconds to wait for OpenAI before the caller goes to the fallback. At most 12 is used: OpenAI drops a call that is not picked up after about 15 seconds"),
       details: z.array(z.string().max(40)).max(15).default([]), webhook: z.string().max(500).optional(), end_call: z.boolean().default(true), dial: z.string().max(40).optional(),
       key_from: z.string().max(32).default("saved").describe("'saved' for the key on the setup page, or another voice agent's number to reuse its key"),
+      schedule: z.string().max(80).optional().describe("The calendar to book appointments in, by name or id from list_schedules. Leave out to keep the one it has; empty text removes it"),
       reason: z.string().min(3).max(500),
     },
     outputSchema,
@@ -2036,6 +2048,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         if (!keyInScript(await readAgentContent(agentAccount(domain, from)))) throw new Error(`Voice agent ${from}'s script has no key to reuse.`);
         keySource = { provider: "openai", fromAccount: agentAccount(domain, from) };
       }
+      // Left out, the agent keeps the calendar it has, so editing its greeting never takes appointments away.
+      let calendar = null, lostCalendar = "";
+      if (args.schedule === undefined) {
+        const had = readAgentScript(await readAgentContent(account)).settings.schedule;
+        if (had?.id) { calendar = listSchedulesSafe(domain).find((row) => row.id === had.id) || null; if (!calendar) lostCalendar = had.name || "its calendar"; }
+      } else if (String(args.schedule).trim()) calendar = findCalendar(domain, args.schedule);
+      const publicBase = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+      args = { ...args, schedule: calendar ? { id: calendar.id, name: calendar.name, url: `${publicBase}/schedule-agent` } : null };
+      if (calendar) keySource.schedule = calendar.id;
       const { script, config } = buildAgentScript(args);
       const calls = testAgentCalls(args), failed = calls.filter((row) => !row.ok);
       const body = { content: script, comment: `Voice agent builder: ${config.name}` };
@@ -2055,14 +2076,16 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         { name: "fallback", after: config.fallback ? `${config.fallback} after ${config.fallbackSeconds} seconds` : "none" },
         ...(config.details.length ? [{ name: "details to collect", after: config.details.join(", ") }] : []),
         ...(config.webhook ? [{ name: "webhook", after: config.webhook }] : []),
+        ...(config.schedule ? [{ name: "appointments", after: `offers open times and books them in ${config.schedule.name}'s calendar` }] : []),
         { name: "ends calls itself", after: config.endCall ? "yes" : "no" }, { name: "dials", after: config.dial },
         { name: "AI key", after: keySource.saved ? "the OpenAI key saved on the Vodia MCP setup page (added when sent)" : `the key already in ${keySource.fromAccount} (copied when sent)` },
       ];
-      const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
+      const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, calendar: config.schedule?.name || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
       const route = await openAiRoute(domain, agent, config.dial);
       const offline = await phonesOffline(domain, accounts, [config.fallback, ...config.transfers.map((row) => row.number)]);
       const notes = [
         ...(failed.length ? [`${failed.length} of ${calls.length} test calls failed: ${failed.map((row) => `${row.name} (${row.detail})`).join("; ")}.`] : [`All ${calls.length} test calls passed.`]),
+        ...(lostCalendar ? [`The calendar ${lostCalendar} was removed, so this agent will no longer book appointments.`] : []),
         ...(offline.length ? [`No phone is registered right now on ${offline.join(", ")}${offline.includes(config.fallback) ? `, and ${config.fallback} is the fallback` : ""}. Callers sent there may not reach anyone.`] : []),
       ];
       return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary, testCalls: calls, phonesOffline: offline, openaiRoute: route }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent. ${notes.join(" ")}${routeText(route)}`);
@@ -3693,7 +3716,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       // A voice agent script gets its AI key only now, on its way to the PBX.
       if (plan.secretFill) await loadSecret(plan.secretFill, callOperation);
-      const result = await rawRequest(operation, plan.secretFill ? { ...plan, body: { ...plan.body, content: String(plan.body.content).replace(KEY_PLACEHOLDER, () => fillSecret(plan.secretFill)) } } : plan);
+      const result = await rawRequest(operation, plan.secretFill ? { ...plan, body: { ...plan.body, content: fillScript(plan.body.content, plan.secretFill) } } : plan);
       if (plan.autoRestoreSeconds && plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object") {
         const source = Array.isArray(plan.preimage.data) ? plan.preimage.data[0] : plan.preimage.data;
         const restoreBody = Object.fromEntries(Object.keys(plan.body).filter((key) => Object.hasOwn(source || {}, key)).map((key) => [key, source[key]]));
@@ -3747,6 +3770,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         const used = fillSecret(plan.secretFill);
         verification.data = { ...verification.data, content: used ? verification.data.content.split(used).join(KEY_PLACEHOLDER) : verification.data.content };
         plan.secretFill.key = null;
+        if (plan.secretFill.calendarKey) { verification.data.content = verification.data.content.split(plan.secretFill.calendarKey).join(CALENDAR_PLACEHOLDER); plan.secretFill.calendarKey = null; }
       }
       const fieldCheck = plan.method !== "DELETE" && verification?.available && plan.precondition?.type !== "audio-upload" ? compareWrite(plan.body, verification.data, readBackRowPicker(plan)) : null;
       if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches === false) {
@@ -3878,6 +3902,14 @@ export async function waitForCertificate(domain, tries = 6) {
   let seen = null;
   for (let i = 0; i < tries; i += 1) { seen = await reachOf(domain).catch(() => null); if (seen?.reached && seen.status !== "fail") break; await sleep(Number(process.env.VODIA_MCP_ACME_POLL_MS || 3000)); }
   return { good: Boolean(seen?.reached && seen.status !== "fail"), problem: (seen?.problems || [])[0] || "could not be checked" };
+}
+
+// Calendars on one tenant. A server without the setup page has none.
+function listSchedulesSafe(domain) { try { return listSchedules(domain); } catch { return []; } }
+function findCalendar(domain, wanted) {
+  const text = String(wanted || "").trim().toLowerCase(), rows = listSchedules(domain), found = rows.find((row) => row.id === text || row.name.toLowerCase() === text);
+  if (!found) throw new Error(rows.length ? `There is no calendar "${String(wanted).slice(0, 80)}" on ${domain}. It has: ${rows.map((row) => row.name).join(", ")}.` : `There is no calendar on ${domain} yet. Make one with plan_schedule, or on the setup page under Schedules.`);
+  return found;
 }
 
 // Plans for snapshot restores and deletes, software updates and restarts. Each has its own apply tool.
@@ -4222,10 +4254,59 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan phone move"); }
   });
 
+  const setupLink = () => `${String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "")}/setup/schedules`;
+  server.registerTool("list_schedules", {
+    title: "List calendars for appointments",
+    description: "List the calendars on a tenant that a voice agent can book appointments in, for example a doctor's: business hours, length of an appointment, how many are coming up, and whether the person has opened their page. Never says who is booked. Read-only.",
+    inputSchema: { domain: z.string().min(1) }, outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain }) => {
+    audit("list_schedules", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const rows = listSchedules(domain);
+      return success({ schedules: rows }, { domain }, rows.length ? rows.map((row) => `${row.name}: ${row.hoursText} (${row.timezone}). ${row.slotMinutes} minutes each, ${row.upcoming} coming up.${row.devices ? "" : ` Nobody has opened this calendar's page yet: make a link at ${setupLink()}.`}`).join("\n") : `No calendars on ${domain} yet. plan_schedule makes one.`);
+    } catch (error) { return failure(error, "calendars"); }
+  });
+  server.registerTool("get_schedule_openings", {
+    title: "Show open appointment times",
+    description: "Show the times a voice agent would offer from a calendar right now, for one day or the next open ones. Use it to check a calendar. Read-only; it does not say who is booked.",
+    inputSchema: { domain: z.string().min(1), schedule: z.string().min(1).max(80).describe("Name or id from list_schedules"), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), part: z.enum(["morning", "afternoon", "evening"]).optional() }, outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, schedule, date, part }) => {
+    audit("get_schedule_openings", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const calendar = findCalendar(domain, schedule), found = openTimes(getSchedule(calendar.id), { date, part, limit: 12 });
+      return success({ schedule: calendar.name, ...found }, { domain }, `${calendar.name}: ${found.note ? `${found.note} ` : ""}${found.openings.map((row) => row.say).join("; ") || "nothing is open"}.`);
+    } catch (error) { return failure(error, "open times"); }
+  });
+  server.registerTool("plan_schedule", {
+    title: "Plan a calendar for appointments",
+    description: "Plan a calendar on this server that a voice agent can offer times from and book into, for example for a doctor. Ask for the business hours and the time zone; never guess them. The person marks busy times on their own small page, without an account here. After it is applied, an administrator makes that person's private link on the setup page under Schedules (never through the AI app), and plan_voice_agent with schedule connects the voice agent. Changes nothing on the PBX. Apply with apply_maintenance_change.",
+    inputSchema: {
+      domain: z.string().min(1), name: z.string().min(1).max(80).describe("Whose calendar, for example Dr. Rivera"), timezone: z.string().min(1).max(60).describe("For example America/New_York"),
+      hours: z.object(Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, z.array(z.array(z.string()).length(2)).max(4).optional()]))).describe('Business hours in 24-hour time, for example {"mon":[["09:00","12:00"],["13:00","17:00"]]}. A day left out is closed'),
+      slot_minutes: z.number().int().min(10).max(240).default(30), notice_minutes: z.number().int().min(0).max(10080).default(120).describe("The shortest notice for a booking"), days_ahead: z.number().int().min(1).max(180).default(30),
+      reason: z.string().min(3).max(500),
+    }, outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, name, timezone, hours, slot_minutes, notice_minutes, days_ahead, reason }) => {
+    audit("plan_schedule", { actor, domain, reason });
+    try {
+      enforceTenant({ domain });
+      const input = cleanSchedule({ tenant: domain, name, timezone, hours, slotMinutes: slot_minutes, noticeMinutes: notice_minutes, daysAhead: days_ahead });
+      if (listSchedules(domain).some((row) => row.name.toLowerCase() === input.name.toLowerCase())) throw new Error(`${domain} already has a calendar named ${input.name}.`);
+      const plan = savePlan({ kind: "schedule-create", tool: "plan_schedule", title: "New calendar for appointments", where: domain, about: `${input.name}. Callers can only be offered times inside these hours.`, reason, risk: "operational", needs: [], input, path: "On this server, not on the PBX", requiredConfirmation: `CREATE CALENDAR ${input.name}`,
+        rows: [{ name: "Calendar", after: input.name }, { name: "Business hours", after: hoursText(input.hours) }, { name: "Time zone", after: input.timezone }, { name: "Each appointment", after: `${input.slotMinutes} minutes` }, { name: "Shortest notice", after: `${input.noticeMinutes} minutes` }, { name: "Booking ahead", after: `up to ${input.daysAhead} days` }] });
+      return planOut(plan, `Calendar planned for ${input.name} on ${domain}. Nothing has been made yet.`);
+    } catch (error) { return failure(error, "plan calendar"); }
+  });
+
   server.registerTool("apply_maintenance_change", {
     _meta: receiptMeta,
     title: "Apply a snapshot, software update or restart plan",
-    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook, plan_tenant_certificate, plan_remove_phone or plan_move_phone, with its exact confirmation.",
+    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook, plan_tenant_certificate, plan_remove_phone, plan_move_phone or plan_schedule, with its exact confirmation.",
     inputSchema: { change_id: z.string().min(1).max(200), confirmation: z.string().min(1).max(512) },
     outputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -4247,6 +4328,10 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         const made = await setUpWebhook(key, { url: plan.url, name: webhookName(plan.domain) });
         rows.push({ label: `OpenAI webhook to ${plan.url}`, after: made.did, status: "ok" }, { label: "Sample call message", after: made.answered ? `HTTP ${made.answered}` : "not checked", status: made.reach === "ok" ? "ok" : "unchecked", note: made.note });
         text = `OpenAI webhook ${made.did}: calls go to ${plan.url}. ${made.note}`;
+      } else if (plan.kind === "schedule-create") {
+        const made = createSchedule(plan.input, actor);
+        rows.push({ label: "Calendar", after: made.name, status: "ok", note: hoursText(made.hours) });
+        text = `The calendar for ${made.name} is ready on ${made.tenant}. Next: an administrator makes ${made.name}'s private link at ${setupLink()}, and plan_voice_agent with schedule "${made.name}" lets a voice agent book into it.`;
       } else if (plan.kind === "phone-remove") {
         const answer = await removePhone(plan.domain, plan.mac), still = await phoneOn(callOperation, plan.domain, plan.mac);
         if (still) throw new Error(`The PBX did not remove phone ${plan.mac}${answer?.data === false ? " (it answered false)" : ""}: it is still on ${plan.domain}.`);

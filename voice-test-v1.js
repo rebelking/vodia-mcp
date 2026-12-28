@@ -53,6 +53,11 @@ export function playCall(script, opt = {}) {
   if (opt.before70) delete call.control;
   const system = { http(request) {
     if (/\/accept$/.test(request.url)) { r.accepts = (r.accepts || 0) + 1; r.accept = JSON.parse(request.body); add(() => request.callback(opt.accept || 200, "{}"), 300); return; }
+    if (/\/schedule-agent\//.test(request.url)) {
+      const path = request.url.split("/").at(-1); (r.calendar ||= []).push({ path, body: JSON.parse(request.body), key: request.header.find((row) => row.name === "Authorization")?.value });
+      if (opt.calendar !== "silent") add(() => request.callback(opt.calendar === "down" ? 500 : 200, JSON.stringify(opt.calendar === "taken" && path === "book" ? { ok: false, error: "not_open", openings: [{ id: "2030-01-07T10:00", say: "Monday at 10" }] } : path === "book" ? { ok: true, booked: "Monday at 9" } : { ok: true, openings: [{ id: "2030-01-07T09:00", say: "Monday at 9" }] })), 400);
+      return;
+    }
     r.http.push(JSON.parse(request.body)); add(() => request.callback(200, "{}"), 400);
   } };
   const world = vm.createContext({ call, system, Websocket, tables: { cobjs: { get: () => "<sip:+15555550100@test>" } }, setTimeout: add, clearTimeout: (id) => { timers = timers.filter((row) => row.id !== id); }, console: { log: (text) => r.logs.push(String(text)) } });
@@ -111,6 +116,15 @@ export function testAgentCalls(input) {
     const key = config.details[0].replace(/[^\w]+/g, "_").toLowerCase(), r = playCall(script, { tools: [[5000, "save_caller_details", { [key]: "PRIVATE" }], [12000, "end_call", {}]] });
     add("Details are kept private", !r.logs.some((line) => line.includes("PRIVATE")), "not written to the PBX log");
     if (config.webhook) add("Details reach the webhook", r.http.length === 1 && r.http[0].details[key] === "PRIVATE", "sent once, when the call ends");
+  }
+  if (config.schedule) {
+    const look = use("find_open_times", { date: "2030-01-07" });
+    add("Looking up open times", look.calendar?.[0]?.path === "openings" && look.outputs.find_open_times?.openings?.length === 1, "the caller is offered only what the calendar returns");
+    const who = { slot: "2030-01-07T09:00", name: "PRIVATE", phone: "5555550100" }, done = use("book_time", who), taken = use("book_time", who, { calendar: "taken" });
+    add("Booking a time", done.outputs.book_time?.ok === true && done.calendar?.length === 1 && !done.logs.some((line) => line.includes("PRIVATE")), "booked once, and the name is not written to the PBX log");
+    add("Somebody else just took the time", taken.outputs.book_time?.ok === false && taken.sent.some((m) => /not booked/i.test(m.response?.instructions || "")), "not booked; other times are offered");
+    const lost = ["down", "silent"].map((calendar) => use("book_time", who, { calendar }));
+    add("The calendar doesn't answer", lost.every((r) => r.outputs.book_time?.error === "calendar_unavailable" && !r.error), "the caller is told nothing was booked");
   }
   const offTopic = (count) => playCall(script, { seconds: 45, tools: Array.from({ length: count }, (_, i) => [5000 + i * 10000, "off_topic", {}]) });
   const twice = offTopic(2), three = offTopic(3);

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 // choice the admin makes kept in one settings block at the top, so the agent can be opened and edited again.
 
 export const KEY_PLACEHOLDER = "__VODIA_MCP_AI_KEY__";
+export const CALENDAR_PLACEHOLDER = "__VODIA_MCP_CALENDAR_KEY__";
 const SETTINGS_START = "// --- Agent settings (made with Vodia MCP; edit them with the voice agent builder) ---";
 const SETTINGS_END = "// --- End of agent settings ---";
 
@@ -96,10 +97,13 @@ export function normalizeAgentConfig(input = {}) {
   const details = [...new Set((input.details || []).map((item) => text(item, 40)).filter(Boolean))].slice(0, 15);
   const webhook = text(input.webhook, 500);
   if (webhook && !/^https:\/\/[^\s"'<>]+$/.test(webhook)) throw new Error("The webhook must be an https:// address.");
+  // The calendar this agent offers times from. The key is not a setting: it is filled in only on the way to the PBX.
+  const schedule = input.schedule && input.schedule.id ? { id: text(input.schedule.id, 64), name: text(input.schedule.name, 80), url: text(input.schedule.url, 300) } : null;
+  if (schedule && !/^https?:\/\/[^\s"'<>]+$/.test(schedule.url)) throw new Error("The calendar needs this server's web address.");
   const endCall = input.end_call ?? input.endCall ?? true;
   const dial = text(input.dial, 40) || "openai";
   if (!/^[\w.+-]{1,40}$/.test(dial)) throw new Error("The OpenAI dial name should be letters and numbers, like openai.");
-  return { template: "ai-voice-agent", provider, name, company: text(input.company, 80), companyType: text(input.company_type ?? input.companyType, 40), greeting, greetingEs, instructions, model, voice, transfers, transferMode, fallback, fallbackSeconds, details, webhook, endCall: Boolean(endCall), dial };
+  return { template: "ai-voice-agent", provider, name, company: text(input.company, 80), companyType: text(input.company_type ?? input.companyType, 40), greeting, greetingEs, instructions, model, voice, transfers, transferMode, fallback, fallbackSeconds, details, webhook, schedule, endCall: Boolean(endCall), dial };
 }
 
 // Every agent gets these, whatever the admin wrote. The engine counts the off_topic calls and ends the call at the third.
@@ -118,6 +122,13 @@ export function agentInstructions(config) {
   const parts = [config.instructions];
   if (config.transfers.length) parts.push(`# Transfers\nYou can transfer the caller only to: ${config.transfers.map((row) => row.name).join(", ")}. When the caller asks for one of these, a person or a department, call the function transfer_call with the name exactly as listed.${config.fallback ? " If nothing in the list fits, use the name \"fallback\"." : ""} Never promise a transfer to anywhere else or to a number the caller gives.`);
   if (config.details.length) parts.push(`# Details\nCollect these when they are relevant, one at a time: ${config.details.join(", ")}. Read phone numbers back digit by digit. Save them with the function save_caller_details as soon as you have them.`);
+  if (config.schedule) parts.push(`# Appointments
+You can book appointments with ${config.schedule.name}. This replaces anything above that says somebody will confirm the time later.
+- Always call find_open_times before you mention any time, and also when the caller asks about opening hours. Offer at most three of the times it returns, in its words. Never offer or promise a time it did not return.
+- If a time is not in the list, say it is not available. Never say why, and never say who else has an appointment.
+- Before booking, get the caller's full name and phone number, and a short reason for the visit if they want to give one. Read the name, the phone number and the time back, and wait for a clear yes.
+- Then call book_time. The appointment only exists when it answers ok. Say the booked time once more.
+- You can't change or cancel an appointment. Offer to transfer the caller or take a message for that.`);
   parts.push("# Unclear audio\nIgnore background noise and side conversations. If you did not understand, ask once in different words. Never guess names, numbers or addresses.");
   if (config.greetingEs) parts.push("# Language\nSpeak English or Spanish. When the caller asks for the other one or clearly speaks it, call the function set_language. Don't switch because of an accent or a single word.");
   parts.push(topicRules(config.company));
@@ -136,14 +147,14 @@ export function buildAgentScript(input) {
   const settings = {
     name: config.name, company: config.company, companyType: config.companyType, model: config.model, voice: config.voice,
     greeting: config.greeting, greetingEs: config.greetingEs, instructions: config.instructions, transfers: config.transfers, transferMode: config.transferMode, fallback: config.fallback,
-    fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook, endCall: config.endCall, dial: config.dial,
+    fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook, ...(config.schedule ? { schedule: config.schedule } : {}), endCall: config.endCall, dial: config.dial,
   };
   const script = `// ${config.name}: OpenAI integration through SIP
 // Made with the Vodia MCP voice agent builder
 'use strict'
 
 var secret = "${KEY_PLACEHOLDER}"
-
+${config.schedule ? `var calendarSecret = "${CALENDAR_PLACEHOLDER}"\n` : ""}
 ${SETTINGS_START}
 var agent = ${js(settings, 2)}
 ${SETTINGS_END}

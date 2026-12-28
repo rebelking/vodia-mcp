@@ -116,6 +116,7 @@ export function voiceAgentReport(domain, agent, data) {
     ...warnings.map((text) => ({ label: "Warning", status: "unchecked", note: cut(text, 400) })),
     ...field("AI", dots(PROVIDERS[ai.provider] || ai.provider, ai.model)), ...field("Voice", ai.voice), ...field("Company", ai.company), ...field("Greeting", ai.greeting, 260),
     ...field("Transfers", Array.isArray(ai.transfers) ? ai.transfers.map((row) => `${row.name}: ${row.number}`).join(", ") : "", 400),
+    ...field("Appointments", ai.schedule?.name ? `Books in ${ai.schedule.name}'s calendar` : ""),
     ...field("If the AI does not answer", ai.fallback ? `Goes to ${ai.fallback}${ai.fallbackSeconds ? ` after ${ai.fallbackSeconds} seconds` : ""}` : ""),
     ...field("Script", data.madeByBuilder ? "Made with the voice agent builder" : "Written by hand"),
     ...(route && route.status === "ok" ? [{ label: "Way to OpenAI", status: "ok", note: "Ready" }] : []),

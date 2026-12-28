@@ -88,6 +88,16 @@ This protects changes. An AI app can still *read* everything its user can see.
 
 **Work freely for a set time**, on the **AI permissions** page, lets AI apps do everything for 15 minutes, 1, 4 or 8 hours: everyday and sensitive changes, deletes, tenant deletes, tenants and DNS, software updates and restarts. No approval links and no cards. Each change ends with a one-line receipt in the chat and is in **History**. Only AWS changes still ask. It turns itself off when the time is up or when you click **Stop now**. An update or restart of the server in between does not change it. Deletes and system-wide changes are only covered when `VODIA_ADMIN_PROFILE="full"`.
 
+## Appointments
+
+A voice agent can book appointments for one person, such as a doctor.
+
+1. Make the calendar at `/setup`, under **Schedules**, or ask your AI app: *Make a calendar for Dr. Rivera, Monday to Friday 9 to 5.*
+2. Click **Make a private link** and send it to that person. On their own small page they mark busy times and change the business hours. They see nothing else on this server.
+3. Ask your AI app: *Let voice agent 800 book appointments for Dr. Rivera.*
+
+Callers' names, phone numbers and reasons are kept in this server's database until 90 days after the appointment. The PBX must be able to reach this server's web address. Check the privacy rules for your business, such as HIPAA, before you use it for patients.
+
 ## Snapshots
 
 Before every account delete the server saves a snapshot of those accounts' settings, passwords included, encrypted on this server. Asking to restore a snapshot (`plan_snapshot_action`) creates the accounts again with the same settings, so phones re-register on their own. You can also ask for a snapshot of some accounts, a tenant or the whole PBX at any time. Voicemail, recordings and call history are not in a snapshot. The PBX's own system snapshots are listed too, and can be created, restored or deleted (`plan_snapshot_action`). Those are a full copy of the PBX folder on the PBX's own disk, which can take hundreds of megabytes each, and a person approves each one.
