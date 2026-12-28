@@ -3,6 +3,8 @@
 - These checks now answer with a card, like registrations and trunks already did: outage history, watch list, watch alerts, PBX log, certificates (and a certificate checked before import), the history of one change, finding an extension on every tenant, phone buttons, a voice agent's settings, and whether a voice agent can reach OpenAI.
 - Green is fine, amber is worth a look, red is a problem. Problems come first.
 - Outage history points out a phone that dropped three times or more.
+- The PBX log check says when the PBX stopped logging and since when. Before, it asked for more minutes.
+- The software version card no longer shows raw data and an amber mark when no update is running.
 - The answers themselves are the same as before, and nothing new is read from the PBX. While AI works freely there is still no card.
 
 ## December 25, 2026 — Phone app: the top buttons can be reached again (branch setup-updates)

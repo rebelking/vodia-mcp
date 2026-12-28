@@ -4024,6 +4024,13 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan snapshot action"); }
   });
 
+  // The PBX always sends this record, also when no update was ever started.
+  const updateRow = (update) => {
+    if (!update || (typeof update === "object" && String(update.initiated) !== "true" && !Number(update.total))) return [];
+    if (typeof update !== "object") return [{ label: "Update in progress", status: "unchecked", note: String(update).slice(0, 90) }];
+    const yes = (key) => String(update[key]) === "true";
+    return [yes("finished") ? { label: "Last update", status: yes("success") ? "ok" : "bad", note: yes("success") ? "Finished" : "It did not finish correctly" } : { label: "Update in progress", status: "unchecked", note: Number(update.total) ? `${Math.min(100, Math.round(100 * (Number(update.done) || 0) / Number(update.total)))}% done` : "Started" }];
+  };
   server.registerTool("get_software_status", {
     title: "Software version and updates",
     description: "Show the PBX version that is running, newer versions Vodia offers, and the progress of any software update. Changes nothing.",
@@ -4040,7 +4047,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       const notes = published.filter((v) => newer.includes(v.name) && v.notes).map((v) => `${v.name}: ${v.notes}`).join(", ") || null;
       const done = success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
       const short = (v) => (String(v).length > 120 ? `${String(v).slice(0, 117)}...` : String(v));
-      const rows = [{ label: "Running", status: "ok", note: running || "unknown version" }, { label: "Newer from Vodia", status: newer.length ? "unchecked" : published.length ? "ok" : "unchecked", note: newer.length ? newer.join(", ") : published.length ? "Nothing newer." : "Vodia's version list could not be read." }, ...(update ? [{ label: "Update in progress", status: "unchecked", note: short(typeof update === "object" ? JSON.stringify(update) : String(update)) }] : [])];
+      const rows = [{ label: "Running", status: "ok", note: running || "unknown version" }, { label: "Newer from Vodia", status: newer.length ? "unchecked" : published.length ? "ok" : "unchecked", note: newer.length ? newer.join(", ") : published.length ? "Nothing newer." : "Vodia's version list could not be read." }, ...updateRow(update)];
       return withReport(done, { title: "Software version", rows, headline: newer.length ? `Running ${running}. ${newer.length} newer version${newer.length === 1 ? "" : "s"} available.` : `Running ${running || "an unknown version"}.` });
     } catch (error) { return failure(error, "software status"); }
   });

@@ -72,6 +72,13 @@ export function logLevels(config) {
   return { levels, low: ["sip", "trunk", "tls", "dns"].filter((name) => levels[name] !== null && levels[name] < 7), exposesLogins: levels.webserver !== null && levels.webserver >= 7 };
 }
 
+// Lines are there, but all of them are older than the time asked for: the PBX has stopped logging, and more words or minutes won't help.
+export function oldLogNote(rows, config, { minutes, now = Date.now() } = {}) {
+  const newest = Math.max(0, ...rows.map((row) => row.at || 0));
+  if (!newest || !minutes || newest >= now - minutes * 60_000) return "";
+  return `The newest line in the PBX's log is from ${new Date(newest).toISOString().slice(0, 16).replace("T", " ")} UTC, so the PBX has not logged anything since. ${emptyLogNote(config).replace("The PBX's log is empty. ", "")}`;
+}
+
 // Vodia stops logging by itself after log_duration seconds, also when the levels still show 9. That looks like a broken log.
 export function emptyLogNote(config) {
   const seconds = Number(config?.log_duration);

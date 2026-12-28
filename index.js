@@ -70,7 +70,7 @@ import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { cleanPhoneFile } from "./phone-file-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
-import { cleanLogDeep, emptyLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
+import { cleanLogDeep, emptyLogNote, oldLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
 import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
 import { assertPlainRead } from "./read-guard-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
@@ -6409,11 +6409,11 @@ server.registerTool(
     try {
       if (ALLOWED_DOMAINS.size) throw new Error("This server is limited to some tenants, and the PBX log covers all of them. Use get_tenant_log or get_specific_cdr.");
       const [log, config] = await Promise.all([callOperation("get_rest_system_log", {}), callOperation("get_rest_system_config", {}).then((row) => row.data).catch(() => ({}))]);
-      const found = pickLog(readLogRows(log.data), { domain, contains, kinds, minutes, limit, web, maxChars: Math.min(90_000, Math.floor(toolResultLimitBytes / 2)) }), levels = logLevels(config);
+      const allRows = readLogRows(log.data), found = pickLog(allRows, { domain, contains, kinds, minutes, limit, web, maxChars: Math.min(90_000, Math.floor(toolResultLimitBytes / 2)) }), levels = logLevels(config);
       const notes = [];
       if (levels.low.length) notes.push(`The log level is too low for ${levels.low.join(", ")}, so lines about connections may be missing. plan_sip_trace_logging turns them up for a while; then the person calls again.`);
       if (levels.exposesLogins) notes.push("The web server log level is high, so the PBX writes web requests with their logins into its log. Lower log_event_webserver when the test is done.");
-      if (!found.lines.length) notes.push(found.read ? "No line matched. Try more minutes or fewer words." : emptyLogNote(config));
+      if (!found.lines.length) notes.push(found.read ? oldLogNote(allRows, config, { minutes }) || "No line matched. Try more minutes or fewer words." : emptyLogNote(config));
       if (found.left) notes.push(`${found.left} older matching lines were left out.`);
       return withReport(scopedSuccess({ ...found, logLevels: levels.levels, notes }, { source: "/rest/system/log", secretsHidden: true }, `${found.lines.length} log line${found.lines.length === 1 ? "" : "s"} of ${found.matched} that match.${notes.length ? ` ${notes.join(" ")}` : ""}`), pbxLogReport(domain, { ...found, notes }));
     } catch (error) { return failure(error); }
