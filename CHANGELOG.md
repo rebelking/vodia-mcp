@@ -1,3 +1,8 @@
+## December 29, 2026 — Tenant names on the tenants card (branch setup-updates)
+
+- **List tenants** shows each tenant by its name, with its address and other addresses below. Before, the card showed the PBX's row number ("1", "89") and "5 fields".
+- The same fix covers every report card where the PBX answers with a numbered list instead of a normal one: rows are named after the item, and use the number only when the item has no name.
+
 ## December 28, 2026 — Phone template parameters for an extension or a whole tenant (branch setup-updates)
 
 - New card, **Phone template parameters**: add a new phone setting, change one or remove one, for one extension or for every phone of a tenant. It is the PBX's Template Parameter page. In the AI app, ask to add a phone parameter (**show_template_parameters**).
