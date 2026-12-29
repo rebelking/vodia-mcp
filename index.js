@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { receiptMeta, withReport, registrationsReport, genericReport } from "./receipt.js";
+import { receiptMeta, withReport, registrationsReport, genericReport, tenantsReport } from "./receipt.js";
 import { registerMspGuidedApp } from "./msp-guided-app-v1.js";
 import {
   checkSavedCloudflareConnection,
@@ -2958,6 +2958,7 @@ registerPbXReadTool(
     title: "List Vodia tenants",
     description: "List all tenant domains visible to the configured PBX API account.",
     inputSchema: {},
+    report: (_args, data) => tenantsReport(data),
   },
   "get_rest_system_domains",
   () => ({})

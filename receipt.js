@@ -125,7 +125,29 @@ function itemRow(item, index) {
   return { label, status: "ok", ...(parts.length ? { note: parts.join(" \u00b7 ") } : {}) };
 }
 
+// The PBX answers some lists as a numbered object, { "1": {...}, "89": {...} }. That is a list too: each row is
+// named after the item itself, and only falls back to its number when the item has no name.
+export function numberedRows(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const entries = Object.entries(data);
+  if (!entries.length || !entries.every(([k, v]) => /^\d+$/.test(k) && v && typeof v === "object" && !Array.isArray(v))) return null;
+  return entries.map(([k, v]) => (LABELS.some((name) => { const value = first(v[name]); return isScalar(value) && value !== "" && value !== null; }) ? v : { id: k, ...v, ...(v.id ? {} : { id: k }) }));
+}
+
+// list_domains -> each tenant by the name people know it by, with its address below.
+export function tenantsReport(data) {
+  const list = numberedRows(data) || (Array.isArray(data) ? data : []);
+  const rows = list.slice(0, 50).map((item) => {
+    const address = String(first(item?.name) ?? item ?? ""), display = String(item?.display || "").trim(), label = display || address || "Unnamed tenant";
+    const others = (Array.isArray(item?.alias) ? item.alias : []).map(String).filter((alias) => alias && alias !== address);
+    return { label: short(label), status: "ok", ...(address && address !== label || others.length ? { note: short([address !== label ? address : "", others.length ? `also ${others.join(", ")}` : ""].filter(Boolean).join(" \u00b7 ")) } : {}) };
+  });
+  if (list.length > rows.length) rows.push({ label: `${list.length - rows.length} more`, status: "unchecked", note: "Ask for one by name to see it." });
+  return { title: "Tenants", tenant: null, rows, headline: list.length ? `${list.length} tenant${list.length === 1 ? "" : "s"} on this PBX.` : "No tenants found.", ...(list.length ? { outcome: "done" } : { outcome: "unchecked" }) };
+}
+
 export function genericReport(title, tenant, data) {
+  data = numberedRows(data) || data;
   if (data && data.truncated) return { title, tenant, headline: "The answer is too large to show here. Ask for a smaller range.", rows: [{ label: "Too large", status: "unchecked", note: "Narrow the question or use a page." }], outcome: "unchecked" };
   if (Array.isArray(data)) {
     const shown = data.slice(0, 50), rows = shown.map(itemRow);

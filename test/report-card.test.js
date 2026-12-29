@@ -79,3 +79,27 @@ test("a key inside a script never shows in a receipt value, before or after bein
   assert.match(String(shown), /Hotel assistant/, "the rest of the script is still readable");
   assert.equal(privacySafeAuditValue("content", `var secret = "__VODIA_MCP_AI_KEY__"`).includes("__VODIA"), false);
 });
+
+import { tenantsReport } from "../receipt.js";
+
+test("tenants are shown by name, not by the PBX's row number", () => {
+  const data = { 1: { name: "main.example.com", display: "Main office", alias: ["main.example.com", "sbc.example.com"], country: "1", area: "" }, 89: { name: "test.example.com", display: "test.example.com", alias: ["test.example.com"] }, 104: { name: "bare.example.com" } };
+  const r = tenantsReport(data);
+  assert.deepEqual(r.rows.map((row) => row.label), ["Main office", "test.example.com", "bare.example.com"]);
+  assert.equal(r.rows[0].note, "main.example.com \u00b7 also sbc.example.com");
+  assert.equal(r.rows[1].note, undefined, "the address is not said twice");
+  assert.equal(r.headline, "3 tenants on this PBX.");
+  assert.equal(tenantsReport({}).outcome, "unchecked");
+  assert.equal(tenantsReport([{ name: "a.example.com" }]).rows[0].label, "a.example.com");
+  const many = tenantsReport(Object.fromEntries(Array.from({ length: 60 }, (_, n) => [n + 1, { name: `t${n}.example.com` }])));
+  assert.equal(many.rows.at(-1).label, "10 more"); assert.match(many.headline, /60 tenants/);
+});
+
+test("generic report: a numbered object is a list, named after each item", () => {
+  const r = genericReport("List certificates", null, { 1: { name: "Main", host: "a" }, 7: { color: "red", secret: "hunter2" } });
+  assert.deepEqual(r.rows.map((row) => row.label), ["Main", "7"], "the number is used only when there is no name");
+  assert.match(r.rows[1].note, /Color: red/); assert.match(r.headline, /2 found/);
+  assert.ok(!JSON.stringify(r).includes("hunter2"));
+  const settings = genericReport("Settings", null, { 1: "on", 2: "off" });
+  assert.deepEqual(settings.rows.map((row) => row.label), ["1", "2"], "plain numbered values stay as they are");
+});

@@ -1,3 +1,8 @@
+## December 29, 2026 — Tenant names on the tenants card
+
+- **List tenants** shows each tenant by its name, with its address and other addresses below. Before, the card showed the PBX's row number ("1", "89") and "5 fields".
+- The same fix covers every report card where the PBX answers with a numbered list instead of a normal one: rows are named after the item, and use the number only when the item has no name.
+
 ## December 25, 2026 — A new menu, a Home page and simpler AI permissions (branch setup-redesign)
 
 - The setup page has a grouped menu: Home, Approvals, Activity, Access and Settings. On a phone it is a bar at the bottom. My sign-in, Phone app and feedback are under your email at the top right.
