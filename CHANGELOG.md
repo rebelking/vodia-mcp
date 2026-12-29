@@ -1,3 +1,9 @@
+## December 29, 2026 — Voice agents speak to the caller, not about them
+
+- Fixed: before a transfer, a voice agent could say "You are transferring the caller now." It now says "I'm transferring you now."
+- The other sentences written the same way are fixed too: holding, connecting to a person, silence, the time limit, unrelated questions and unknown destinations.
+- Agents that already exist keep their old script. Save each one again in the voice agent builder to get the new wording.
+
 ## December 29, 2026 — Tenant names on the tenants card
 
 - **List tenants** shows each tenant by its name, with its address and other addresses below. Before, the card showed the PBX's row number ("1", "89") and "5 fields".

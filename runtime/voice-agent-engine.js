@@ -157,7 +157,7 @@ function waitForCaller() {
       return
     }
     state = "ending"
-    speak("Say one short sentence: you can't hear anyone, so you are ending the call, and they are welcome to call again. Do not call any tool.")
+    speak("Tell the caller in one short sentence: \"I can't hear anyone, so I'm ending the call. You're welcome to call again.\" Do not call any tool.")
     whenSpoken(8000, function() { hangup("nobody is talking") })
   }, QUIET_SECONDS * 1000)
 }
@@ -168,11 +168,11 @@ function limitLength() {
     if (state !== "live" || heldCall) return
     log("longest call reached, " + LONGEST_CALL + " minutes")
     if (agent.fallback) {
-      speak("Say one short sentence: you are connecting the caller to a person now. Do not call any tool.")
+      speak("Tell the caller in one short sentence: \"I'm connecting you to a person now.\" Do not call any tool.")
       whenSpoken(8000, function() { transferTo(agent.fallback, "longest call") })
     } else {
       state = "ending"
-      speak("Say one short sentence: this call has reached its time limit, they are welcome to call again, goodbye. Do not call any tool.")
+      speak("Tell the caller in one short sentence: \"This call has reached its time limit. You're welcome to call again, goodbye.\" Do not call any tool.")
       whenSpoken(8000, function() { hangup("longest call") })
     }
   }, LONGEST_CALL * 60 * 1000)
@@ -225,11 +225,11 @@ function refuseTopic(callId) {
   toolResult(callId, { ok: true, answer_allowed: false })
   if (offTopic >= 3 && agent.endCall) {
     state = "ending"
-    speak("Do not answer the question. Say one short, polite sentence: you can only help with " + (agent.company || "this business") + ", so you are ending the call now, goodbye. Do not call any tool.")
+    speak("Do not answer the question. Tell the caller in one short, polite sentence: \"I can only help with " + (agent.company || "this business") + ", so I'm ending the call now. Goodbye.\" Do not call any tool.")
     whenSpoken(8000, function() { hangup("off topic " + offTopic + " times") })
     return
   }
-  speak("Do not answer the question, not even partly. Say one short, friendly sentence: you can only help with " + (agent.company || "this business") + ". Then ask what they need from it. Do not call any tool.")
+  speak("Do not answer the question, not even partly. Tell the caller in one short, friendly sentence: \"I can only help with " + (agent.company || "this business") + ".\" Then ask what they need from it. Do not call any tool.")
 }
 
 // Only the destinations the administrator listed. A caller can't have the PBX dial any other number.
@@ -247,12 +247,12 @@ function startTransfer(callId, args) {
   var number = resolveDestination(args.destination)
   if (!number) {
     toolResult(callId, { ok: false, error: "unknown_destination" })
-    speak("Say you cannot connect to that, and offer the departments you can transfer to.")
+    speak("Tell the caller: \"I can't connect you to that.\" Then offer the departments you can transfer to.")
     return
   }
   if (agent.transferMode === "screened" && typeof call.control === "function") return screenedTransfer(callId, number, args.reason)
   toolResult(callId, { ok: true })
-  speak("Say one short sentence: you are transferring the caller now. Do not call any tool.")
+  speak("Tell the caller in one short sentence: \"I'm transferring you now.\" Do not call any tool.")
   whenSpoken(5000, function() { transferTo(number, "requested") })
 }
 
@@ -260,7 +260,7 @@ function startTransfer(callId, args) {
 function screenedTransfer(callId, number, reason) {
   if (heldCall) return
   toolResult(callId, { ok: true })
-  speak("Say one short sentence: please hold while you check if they are available. Do not call any tool.")
+  speak("Tell the caller in one short sentence: \"Please hold while I check if they're available.\" Do not call any tool.")
   heldCall = { id: null, timer: null }
   whenSpoken(5000, function() {
     if (!heldCall || state !== "live") return
