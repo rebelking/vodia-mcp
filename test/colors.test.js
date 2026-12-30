@@ -49,3 +49,9 @@ test("Connections is first in the menu and first under More, and is listed once"
   assert.equal(menu.flatMap(([, items]) => items).filter((id) => id === "connections").length, 1);
   assert.match(app, /more: \(\) => listPage\(id, \[\["", \["connections"\]\], \.\.\.MENU\.slice\(2\)\]\)/);
 });
+
+test("on a phone the header stays below the clock and battery", () => {
+  const rules = [...css.matchAll(/header:has\(\.color-box\)\{([^}]*padding:[^}]*)\}/g)];
+  assert.ok(rules.length);
+  for (const [, rule] of rules) assert.match(rule, /safe-area-inset-top/);
+});

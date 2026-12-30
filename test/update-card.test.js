@@ -69,3 +69,11 @@ test("the card is a real app: the tool points at it and the page is served", asy
   assert.match(page.text, /\[hidden\]\{display:none/);
   for (const id of ["headline", "version", "branch", "built"]) assert.ok(page.text.includes(`id="${id}"`), `card page has ${id}`);
 });
+
+test("the operator checks draw a report card", async () => {
+  const client = await start("reports", ""), tools = (await client.listTools()).tools;
+  for (const name of ["get_outage_history", "get_watch_list", "get_pbx_log", "check_certificates", "get_alert_debug", "get_change_history"])
+    assert.equal(tools.find((t) => t.name === name)?._meta?.ui?.resourceUri, "ui://vodia/change-receipt/v1/mcp-app.html", name);
+  const seen = await client.callTool({ name: "get_outage_history", arguments: { days: 1 } });
+  assert.equal(seen.structuredContent.meta.receipt.title, "Outage history"); assert.ok(seen.structuredContent.data.outages, "the data keeps its shape");
+});

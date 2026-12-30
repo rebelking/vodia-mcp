@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { receiptMeta, withReport, registrationsReport, genericReport, tenantsReport } from "./receipt.js";
+import { alertsReport, certificateUploadReport, certificatesReport, changeHistoryReport, outagesReport, pbxLogReport, watchListReport } from "./reports-v1.js";
 import { registerMspGuidedApp } from "./msp-guided-app-v1.js";
 import {
   checkSavedCloudflareConnection,
@@ -31,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { getAdminRuntimeInfo, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
+import { getAdminRuntimeInfo, maskContacts, registerAdminTools, registerLearningApprovalTools } from "./admin.js";
 import { resolveCallRecordId } from "./calls.js";
 import { redactSensitive } from "./redact.js";
 import { searchOperations } from "./search-v1.js";
@@ -69,7 +70,7 @@ import { troubleNow } from "./watch-v1.js";
 import { watchListView } from "./watch-list-v1.js";
 import { cleanPhoneFile } from "./phone-file-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
-import { cleanLogDeep, emptyLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
+import { cleanLogDeep, emptyLogNote, oldLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
 import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
 import { assertPlainRead } from "./read-guard-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
@@ -2157,9 +2158,21 @@ async function readOperation(operation, pathParams, queryParams) {
   };
 }
 
+// Directory and account-settings reads run the contact-PII mask (emails, phone-style and
+// MAC/hex identifiers) on top of the secret redaction, the same pass the approval preimage
+// uses. This stops an AI app from harvesting contact details through a plain read. CDRs, call
+// history, registrations and trunk reads are deliberately left out: operators need the numbers
+// there. Names and dropdown values are not contact identifiers, so maskContacts leaves them.
+const CONTACT_PII_READS = new Set([
+  "get_rest_domain_domain_user_settings_ext",
+  "get_rest_domain_domain_extensions_3",
+  "get_rest_domain_domain_users",
+]);
+
 export async function callOperation(operationId, args = {}) {
   const result = await callOperationRaw(operationId, args);
-  const redactedData = redactSensitive(result.data, 0, { operationId });
+  const secretsRedacted = redactSensitive(result.data, 0, { operationId });
+  const redactedData = CONTACT_PII_READS.has(operationId) ? maskContacts(secretsRedacted) : secretsRedacted;
   return {
     data: redactedData,
     meta: {
@@ -6284,13 +6297,14 @@ server.registerTool(
     description: "Follow one change by its change_id (from any plan tool) through this server's own audit log: when it was planned, whether a person was asked and who approved it, when it was applied, and the result. Use this, not get_system_audit_log or get_tenant_audit_log: those are the PBX's logs and do not contain change IDs.",
     inputSchema: { change_id: z.string().min(4).max(200) },
     outputSchema: toolOutputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   async ({ change_id }) => {
     scopedAudit("get_change_history", { looked_up: change_id });
     try {
       const data = changeHistory(change_id);
-      return scopedSuccess(data, { found: data.found }, data.found ? "Change history found." : "No log lines for that change_id. Check the ID, and that the AI app is connected to the server that made the change.");
+      return withReport(scopedSuccess(data, { found: data.found }, data.found ? "Change history found." : "No log lines for that change_id. Check the ID, and that the AI app is connected to the server that made the change."), changeHistoryReport(data));
     } catch (error) {
       return failure(error);
     }
@@ -6348,12 +6362,13 @@ server.registerTool(
   "get_outage_history",
   {
     title: "Show outage history",
-    description: "Sum up what went down on the PBX and for how long: phones that lost their registration, SIP trunks that went down and call quality problems, with start, end, length, and what is still down. Kept for 90 days, also across restarts. Use it when the administrator asks what happened today, overnight or this week, which phones or trunks dropped, how often, or for how long. Read-only. Show the result as the summary and a short table. For what is wrong right now use get_pbx_trouble.",
+    description: "Sum up what went down on the PBX and for how long: phones that lost their registration, SIP trunks that went down and call quality problems, with start, end, length, and what is still down. Kept for 90 days, also across restarts. Use it when the administrator asks what happened today, overnight or this week, which phones or trunks dropped, how often, or for how long. Read-only. For what is wrong right now use get_pbx_trouble.",
     inputSchema: {
       days: z.number().int().min(1).max(90).default(1).describe("How many days back: 1 = the last 24 hours"),
       domain: z.string().min(1).optional().describe("Only this tenant"),
     },
     outputSchema: toolOutputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   async ({ days = 1, domain }) => {
@@ -6361,7 +6376,7 @@ server.registerTool(
     const history = outageHistory({ days, domain }), shown = history.items.slice(0, 100);
     const how = (item) => ({ open: `still down, ${minutesText(item.minutes)} so far`, back: `back after ${minutesText(item.minutes || 1)} (${item.end})`, joined: "then part of a bigger outage", unknown: "end not seen: the MCP server restarted" })[item.how];
     const lines = shown.map((item) => `- ${item.kind}: ${item.name} on ${item.domain}, from ${item.start}, ${how(item)}`);
-    return success({ outages: { ...history, items: shown, total: history.items.length } }, {}, [history.summary, ...lines].join("\n"));
+    return withReport(success({ outages: { ...history, items: shown, total: history.items.length } }, {}, [history.summary, ...lines].join("\n")), outagesReport(domain, history));
   }
 );
 
@@ -6374,12 +6389,13 @@ server.registerTool(
     description: "Show which phones the PBX watch alerts for and how long it waits before it does: every phone or only the listed ones, the extra minutes a phone may be gone, the phones that must stay up the phones that are never alerted, how fast alerts come (normal or fast) and the daily quiet time. Read-only. To change it, the administrator uses the Watch list page in the Vodia MCP setup page. Use it to explain why a phone did or did not raise an alert.",
     inputSchema: {},
     outputSchema: toolOutputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   async () => {
     scopedAudit("get_watch_list", {});
     const watchList = watchListView();
-    return success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Watch list.`);
+    return withReport(success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Watch list.`), watchListReport(watchList));
   }
 );
 
@@ -6398,6 +6414,7 @@ server.registerTool(
       web: z.boolean().default(false).describe("Also the PBX's web requests, which are many"),
     },
     outputSchema: toolOutputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   async ({ domain, contains, kinds, minutes, limit, web }) => {
@@ -6405,13 +6422,13 @@ server.registerTool(
     try {
       if (ALLOWED_DOMAINS.size) throw new Error("This server is limited to some tenants, and the PBX log covers all of them. Use get_tenant_log or get_specific_cdr.");
       const [log, config] = await Promise.all([callOperation("get_rest_system_log", {}), callOperation("get_rest_system_config", {}).then((row) => row.data).catch(() => ({}))]);
-      const found = pickLog(readLogRows(log.data), { domain, contains, kinds, minutes, limit, web, maxChars: Math.min(90_000, Math.floor(toolResultLimitBytes / 2)) }), levels = logLevels(config);
+      const allRows = readLogRows(log.data), found = pickLog(allRows, { domain, contains, kinds, minutes, limit, web, maxChars: Math.min(90_000, Math.floor(toolResultLimitBytes / 2)) }), levels = logLevels(config);
       const notes = [];
       if (levels.low.length) notes.push(`The log level is too low for ${levels.low.join(", ")}, so lines about connections may be missing. plan_sip_trace_logging turns them up for a while; then the person calls again.`);
       if (levels.exposesLogins) notes.push("The web server log level is high, so the PBX writes web requests with their logins into its log. Lower log_event_webserver when the test is done.");
-      if (!found.lines.length) notes.push(found.read ? "No line matched. Try more minutes or fewer words." : emptyLogNote(config));
+      if (!found.lines.length) notes.push(found.read ? oldLogNote(allRows, config, { minutes }) || "No line matched. Try more minutes or fewer words." : emptyLogNote(config));
       if (found.left) notes.push(`${found.left} older matching lines were left out.`);
-      return scopedSuccess({ ...found, logLevels: levels.levels, notes }, { source: "/rest/system/log", secretsHidden: true }, `${found.lines.length} log line${found.lines.length === 1 ? "" : "s"} of ${found.matched} that match.${notes.length ? ` ${notes.join(" ")}` : ""}`);
+      return withReport(scopedSuccess({ ...found, logLevels: levels.levels, notes }, { source: "/rest/system/log", secretsHidden: true }, `${found.lines.length} log line${found.lines.length === 1 ? "" : "s"} of ${found.matched} that match.${notes.length ? ` ${notes.join(" ")}` : ""}`), pbxLogReport(domain, { ...found, notes }));
     } catch (error) { return failure(error); }
   }
 );
@@ -6431,6 +6448,7 @@ server.registerTool(
       private_key: z.string().max(20000).optional().describe("Optional, with certificate: its private key in PEM, to check it has no password and belongs to the certificate. Only read here, never stored or shown."),
     },
     outputSchema: toolOutputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
   },
   async ({ domain, live = true, sip = false, warn_days, certificate, private_key }) => {
@@ -6443,7 +6461,7 @@ server.registerTool(
         const c = result.certificate;
         const about = c ? ` It is for ${c.names.slice(0, 5).join(", ")}, issued by ${c.issuer}, valid until ${c.validTo.slice(0, 10)} (${c.daysLeft} days), ${c.key.type}${c.key.bits ? ` ${c.key.bits}-bit` : c.key.curve ? ` ${c.key.curve}` : ""}; chain ${result.chain.status}${result.chain.intermediates.length ? ` (${result.chain.intermediates.join(" > ")})` : ""}.` : "";
         const verdict = result.status === "fail" ? "Do NOT import this certificate as it is." : result.status === "warn" ? "It can be imported, with warnings." : "It is good to import.";
-        return success({ upload: result, pbxVersion: status?.version || null }, {}, `${verdict}${about}${result.problems.length ? ` Problems: ${result.problems.join("; ")}.` : ""}${result.warnings.length ? ` Warnings: ${result.warnings.join("; ")}.` : ""}`);
+        return withReport(success({ upload: result, pbxVersion: status?.version || null }, {}, `${verdict}${about}${result.problems.length ? ` Problems: ${result.problems.join("; ")}.` : ""}${result.warnings.length ? ` Warnings: ${result.warnings.join("; ")}.` : ""}`), certificateUploadReport(domain, result));
       }
       const [status, domains, certList, config] = await Promise.all([
         callOperation("get_rest_system_status", {}).then((r) => r.data).catch(() => ({})),
@@ -6485,7 +6503,7 @@ server.registerTool(
       const count = (s) => checks.filter((c) => c.status === s).length;
       const summary = `${checks.length} name${checks.length === 1 ? "" : "s"} checked on PBX ${status?.version || "?"}: ${count("ok")} ok, ${count("warn")} warning, ${count("fail")} failing.${extra.length ? ` ${extra.length} certificate${extra.length === 1 ? " is" : "s are"} left over from tenants that no longer exist.` : ""}`;
       const bad = checks.filter((c) => c.status !== "ok").slice(0, 12).map((c) => `${c.host}: ${[...c.problems, ...c.warnings].slice(0, 3).join("; ")}`);
-      return success({ summary, pbxVersion: status?.version || null, acme, notes, checks, leftovers: extra, certificateList: shape }, {}, `${summary}${notes.length ? ` ${notes.join(" ")}` : ""}${bad.length ? ` Needs attention: ${bad.join(" | ")}` : " Every name has a good certificate."}`);
+      return withReport(success({ summary, pbxVersion: status?.version || null, acme, notes, checks, leftovers: extra, certificateList: shape }, {}, `${summary}${notes.length ? ` ${notes.join(" ")}` : ""}${bad.length ? ` Needs attention: ${bad.join(" | ")}` : " Every name has a good certificate."}`), certificatesReport(domain, { summary, notes, checks, leftovers: extra }));
     } catch (error) { return failure(error); }
   }
 );
@@ -6503,6 +6521,7 @@ server.registerTool(
       limit: z.number().int().min(1).max(200).optional().describe("How many alerts to list, default 20"),
     },
     outputSchema: toolOutputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   },
   async ({ match, domain, hours, limit }) => {
@@ -6519,7 +6538,7 @@ server.registerTool(
     if (w.sendTo !== "email" && chain.phoneApp && !phones) notes.push("No administrator phone has notifications turned on, so phone-app alerts have nowhere to go. Open the setup page on the phone and turn notifications on.");
     if (w.sendTo !== "phone" && chain.email && !chain.email.ready) notes.push("Alerts are set to go by email, but email is not set up on the setup page.");
     const chainLine = w.watching === undefined ? "The setup page is not running here, so the alert chain cannot be shown." : `Watch ${w.watching ? "running" : "stopped"}, last look ${w.lastCheck || "never"}${w.checks !== null && w.checks !== undefined ? ` (${w.checks} looks since start)` : ""}; alerts go to ${w.sendTo === "both" ? "the phone app and email" : w.sendTo === "email" ? "email" : "the phone app"}; ${phones} administrator phone${phones === 1 ? "" : "s"} with notifications on.`;
-    return success({ alerts: log, chain, notes }, {}, `${chainLine} ${log.summary}${notes.length ? ` Problems: ${notes.join(" ")}` : ""}${log.items.length ? ` Latest: ${log.items.slice(0, 5).map((r) => `${r.at} ${r.line}`).join(" | ")}` : ""}`);
+    return withReport(success({ alerts: log, chain, notes }, {}, `${chainLine} ${log.summary}${notes.length ? ` Problems: ${notes.join(" ")}` : ""}${log.items.length ? ` Latest: ${log.items.slice(0, 5).map((r) => `${r.at} ${r.line}`).join(" | ")}` : ""}`), alertsReport(domain, { alerts: log, chain, notes }));
   }
 );
 let lastTestAlert = 0;

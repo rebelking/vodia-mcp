@@ -14,16 +14,19 @@ import { followUpQuestions, followUpText, accountKind, huntStepDefaults } from "
 import { CONNECTOR_VERSION } from "./version.js";
 import { checkPhone, checkTenant } from "./find-problem-v1.js";
 import { isGenericWord, searchOperations, spellings } from "./search-v1.js";
-import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER } from "./voice-agents-v1.js";
+import { createSchedule, getSchedule, listSchedules, openTimes, scheduleAgentKey, cleanSchedule, hoursText } from "./schedule-v1.js";
+import { VOICE_AGENT_TEMPLATES, COMPANY_PRESETS, OPENAI_VOICES, OPENAI_MODELS, replacementModel, presetFor, buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER, CALENDAR_PLACEHOLDER } from "./voice-agents-v1.js";
 import { testAgentCalls, checkAgentScript } from "./voice-test-v1.js";
 import { checkOpenAiRoute, routeText } from "./voice-route-v1.js";
 import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
+import { effective, findParameter, mergeLines, paramRow } from "./template-params-v1.js";
 import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
 import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { issueCertificate } from "./acme-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport, genericReport } from "./receipt.js";
+import { buttonsReport, findExtensionReport, routeReport, voiceAgentReport } from "./reports-v1.js";
 import { keepDays, listSnapshots, readSnapshot, removeSnapshot, restorable, snapshotMeta, snapshotsBeforeDelete, snapshotSpace, takeSnapshot, validId } from "./snapshots-v1.js";
 import {
   approveLearnedOperation,
@@ -144,12 +147,23 @@ const verifiedPortalOperations = [
     blockedReason: "GET operation clears provisioning history and must use plan/apply.",
     evidence: { source: "Vodia 70.5 tenant MAC portal capture", verified: true },
   },
+  ...[
+    { operationId: "post_rest_user_account_parameters", path: "/rest/user/{account}/parameters", summary: "Set a phone template parameter for one extension", tags: ["User - Settings & Devices"], parameter: { name: "account", description: "Extension in extension@tenant-domain form.", example: "1001@pbx.example.com" }, evidence: { source: "Vodia 70.10 extension Template Parameter page, 2026-12-28", verified: true } },
+    { operationId: "post_rest_domain_domain_parameters", path: "/rest/domain/{domain}/parameters", summary: "Set a phone template parameter for a whole tenant", tags: ["Tenant - Settings"], parameter: { name: "domain", description: "Tenant domain.", example: "pbx.example.com" }, evidence: { source: "Same request as the extension page; the tenant page was not captured. Every write is read back.", verified: false } },
+  ].map(({ parameter, ...operation }) => ({
+    ...operation, method: "POST",
+    description: "Sends one parameter as { name, value }. The value replaces the whole parameter. Use plan_template_parameter, which keeps the other lines.",
+    parameters: [{ in: "path", required: true, type: "string", enum: null, ...parameter }],
+    requestBody: { required: true, contentTypes: ["application/json"], schema: { type: "object", properties: { name: { type: "string" }, value: { type: "string" } } }, example: { name: "yealink-general", value: "features.example = 1" } },
+    responses: { "200": { description: "Saved.", contentTypes: ["application/json"] } },
+    callable: true, risk: "write", adminTier: "standard", blockedReason: null,
+  })),
 ];
 for (const operation of verifiedPortalOperations) {
   if (!apiCatalog.operations.some((candidate) => candidate.operationId === operation.operationId)) {
     apiCatalog.operations.push(operation);
     apiCatalog.totalOperations += 1;
-    apiCatalog.counts.GET = (apiCatalog.counts.GET || 0) + 1;
+    apiCatalog.counts[operation.method] = (apiCatalog.counts[operation.method] || 0) + 1;
   }
 }
 // Portal capture verified that this POST has two modes: with ?trunk=<id> it
@@ -404,6 +418,16 @@ async function loadSecret(fill, callOperation) {
   if (!fill.key) throw new Error(fill.saved ? "The saved OpenAI key is gone from the setup page. Nothing was changed. Save it again, then make a new plan." : `The key in ${fill.fromAccount} is gone. Nothing was changed.`);
 }
 function fillSecret(fill) { return fill?.key || ""; }
+// The calendar key belongs to this server, so it is looked up again when the script is sent.
+function fillScript(content, fill) {
+  let text = String(content);
+  if (fill.schedule) {
+    const key = scheduleAgentKey(fill.schedule);
+    if (!key) throw new Error("The calendar this agent uses was removed. Nothing was changed. Make a new plan.");
+    fill.calendarKey = key; text = text.replace(CALENDAR_PLACEHOLDER, () => key);
+  }
+  return text.replace(KEY_PLACEHOLDER, () => fillSecret(fill));
+}
 
 function validateWriteBody(body) {
   const encoded = JSON.stringify(body ?? {});
@@ -570,6 +594,12 @@ export function settledState(data) {
   if (Array.isArray(data)) return data.map((row) => settledState(row));
   if (!data || typeof data !== "object") return data;
   return Object.fromEntries(Object.entries(data).filter(([name, value]) => !LIVE_STATUS_FIELDS.has(name) && !(name === "time" && typeof value === "string" && LIVE_CLOCK.test(value))));
+}
+
+async function readTemplateParameters(callOperation, at) {
+  const { data } = await callOperation(at.reader, { pathParams: at.pathParams });
+  if (!Array.isArray(data) || !data.length) throw new Error("The PBX gave no template parameters. Check the extension and tenant.");
+  return data.map(paramRow);
 }
 
 async function preimageFor(operation, pathParams, queryParams, callOperation) {
@@ -1556,6 +1586,7 @@ function settingOptions(data) {
 
 export const SETTING_CARD_URI = "ui://vodia/setting-choice/v1/mcp-app.html";
 export const RESTART_CARD_URI = "ui://vodia/pbx-restart/v1/mcp-app.html";
+export const PARAMETER_CARD_URI = "ui://vodia/template-parameters/v1/mcp-app.html";
 export const DEVICE_CARD_URI = "ui://vodia/device-form/v1/mcp-app.html";
 export const DIAGNOSE_CARD_URI = "ui://vodia/diagnose/v1/mcp-app.html";
 export const VOICE_AGENT_CARD_URI = "ui://vodia/voice-agent/v1/mcp-app.html";
@@ -1677,6 +1708,9 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
   if (typeof server.registerResource === "function") server.registerResource("Vodia device form", DEVICE_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: DEVICE_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/device-form-app.html"), "utf8") }],
   }));
+  if (typeof server.registerResource === "function") server.registerResource("Vodia template parameters", PARAMETER_CARD_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
+    contents: [{ uri: PARAMETER_CARD_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/template-parameters-app.html"), "utf8") }],
+  }));
   // The confirmation card: what was changed, as the PBX reports it afterwards, whatever the "Ask me" settings are.
   if (typeof server.registerResource === "function") server.registerResource("Vodia change confirmation", RECEIPT_URI, { mimeType: "text/html;profile=mcp-app" }, async () => ({
     contents: [{ uri: RECEIPT_URI, mimeType: "text/html;profile=mcp-app", text: readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "ui/change-receipt-app.html"), "utf8") }],
@@ -1762,6 +1796,86 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     } catch (error) { return failure(error); }
   });
 
+  // Phone template parameters, for one extension or a whole tenant.
+  const parameterLevel = (domain, extension) => {
+    const ext = String(extension || "").trim();
+    return ext
+      ? { level: "extension", where: `extension ${ext}`, reader: "get_rest_user_account_parameters", writer: "post_rest_user_account_parameters", pathParams: { account: `${ext}@${domain}` } }
+      : { level: "tenant", where: `every phone on ${domain}`, reader: "get_rest_domain_domain_parameters", writer: "post_rest_domain_domain_parameters", pathParams: { domain } };
+  };
+  const readParameters = (at) => readTemplateParameters(callOperation, at);
+
+  server.registerTool("show_template_parameters", {
+    title: "Show phone template parameters as a card",
+    description: "Show a card to add, change or remove phone template parameters (the PBX's Template Parameter page) for one extension, or for a whole tenant when extension is left out. Use it when a person wants to add a phone setting that has no field on the PBX, such as a Yealink, snom, Grandstream or Fanvil settings line. Returns the parameters that are set at that level and, for one vendor, all of them. The change goes through plan_template_parameter and the normal approval. In apps without cards, ask for the level, vendor, setting and value in words, then call plan_template_parameter. Read-only.",
+    inputSchema: {
+      domain: z.string().min(1),
+      extension: z.string().max(128).optional().describe("Leave out for the whole tenant"),
+      vendor: z.string().max(64).optional().describe("Phone vendor, for example Yealink"),
+    },
+    outputSchema,
+    _meta: { ui: { resourceUri: PARAMETER_CARD_URI }, "ui/resourceUri": PARAMETER_CARD_URI },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, extension, vendor }) => {
+    audit("show_template_parameters", { actor, domain, extension, vendor });
+    try {
+      enforceTenant({ domain });
+      const at = parameterLevel(domain, extension), rows = await readParameters(at);
+      const vendors = [...new Set(rows.map((row) => row.vendor))].sort((a, b) => a.localeCompare(b));
+      const picked = vendor ? vendors.find((name) => name.toLowerCase() === vendor.trim().toLowerCase()) : undefined;
+      if (vendor && !picked) throw new Error(`The PBX has no parameters for "${vendor}". Vendors: ${vendors.join(", ")}.`);
+      const set = rows.filter((row) => row.set);
+      const data = redactSensitive({ domain, extension: String(extension || "").trim(), level: at.level, vendors, vendor: picked || "", set, parameters: picked ? rows.filter((row) => row.vendor === picked) : [], apply: { planTool: "plan_template_parameter", applyTool: "apply_vodia_change" } });
+      return success(data, { domain, count: rows.length }, `${set.length ? `Set for ${at.where}: ${set.map((row) => row.display).join(", ")}.` : `Nothing is set for ${at.where} itself.`} If the card is shown, wait for the person. If not, ask for the vendor, setting and value, then call plan_template_parameter.`);
+    } catch (error) { return failure(error, "template parameters"); }
+  });
+
+  server.registerTool("plan_template_parameter", {
+    title: "Plan adding or changing a phone template parameter",
+    description: "Plan adding, changing or removing phone template parameters for one extension, or for every phone of a tenant when extension is left out. For a new phone setting, use the vendor's General parameter (yealink-general, snom-general, fanvil-txt-general and so on) and give the lines in settings: only those lines change and all other lines stay. Several lines go in one plan. Use value only to replace the complete text of a parameter, or for a parameter that holds one value. Do not guess setting names or values: they come from the person or the phone maker. A phone uses the change after it downloads its settings again (plan_trigger_mac_provisioning). Applies with apply_vodia_change.",
+    inputSchema: {
+      domain: z.string().min(1),
+      extension: z.string().max(128).optional().describe("Leave out only when the person wants it for the whole tenant"),
+      parameter: z.string().min(1).max(200).describe("Name as in show_template_parameters, for example yealink-general"),
+      settings: z.array(z.object({ key: z.string().min(1).max(200), value: z.string().max(4000).nullable().describe("null removes the line") })).min(1).max(100).optional(),
+      value: z.string().max(100_000).optional().describe("The complete new text. Empty takes over the value of the level above"),
+      reason: z.string().min(3).max(500),
+    },
+    outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, extension, parameter, settings, value, reason }) => {
+    audit("plan_template_parameter", { actor, domain, extension, parameter, settings: (settings || []).map((row) => row.key), reason });
+    try {
+      enforceTenant({ domain });
+      if ((settings === undefined) === (value === undefined)) throw new Error("Give either settings (lines to add, change or remove) or value (the complete text), not both.");
+      const at = parameterLevel(domain, extension), row = findParameter(await readParameters(at), parameter);
+      if (settings && !row.block) throw new Error(`${row.display} holds one value, not lines. Send it as value.`);
+      const keys = (settings || []).map((item) => item.key.trim());
+      if (new Set(keys).size !== keys.length) throw new Error("The same setting is in the list twice.");
+      const now = effective(row);
+      const made = settings ? mergeLines(now, settings.map((item) => ({ key: item.key.trim(), value: item.value === null ? null : item.value.trim() }))) : { value: value.replace(/\r\n?/g, "\n"), rows: [{ key: row.display, before: now || null, after: value || null }] };
+      if (row.set ? made.value === row.value : settings ? made.value === now : made.value === "") throw new Error(`${row.display} already has this for ${at.where}. Nothing to change.`);
+      const plan = await makePlan({
+        operationId: at.writer, pathParams: at.pathParams, body: { name: row.name, value: made.value }, reason, actor, callOperation,
+        preimageOverride: { available: true, operationId: at.reader, data: { name: row.name, value: row.value } },
+        precondition: { type: "template-parameter-state", at, name: row.name, expectedHash: stateHash(row) },
+      });
+      const lineCount = (text) => String(text).split("\n").filter((line) => line.trim()).length, kept = settings ? lineCount(made.value) - made.rows.filter((item) => item.after !== null).length : 0;
+      const notes = [
+        at.level === "tenant" ? `This is for every ${row.vendor} phone on ${domain}. An extension with its own ${row.display} keeps using its own.` : "",
+        settings && !row.set && now ? `This ${at.level} used the ${row.display} of the level above until now. Its lines are copied, so later changes there no longer reach this ${at.level}.` : "",
+      ].filter(Boolean);
+      plan.approvalRows = [
+        { name: "For", after: at.level === "tenant" ? `Every ${row.vendor} phone on ${domain}` : `Extension ${String(extension).trim()} only` },
+        { name: "Parameter", after: row.display },
+        ...made.rows.map((item) => ({ name: item.key, before: item.before ?? "not set", after: item.after ?? "removed" })),
+        ...(kept > 0 ? [{ name: "Other lines", after: `${kept} stay as they are` }] : []),
+        ...notes.map((text) => ({ name: "Note", after: text })),
+      ];
+      return success({ ...publicPlan(plan, redactSensitive), level: at.level, parameter: row.name, lines: redactSensitive(made.rows), notes }, { expiresAt: plan.expiresAt }, `Planned for ${at.where}, ${row.display}: ${redactSensitive(made.rows).map((item) => `${item.key} ${item.after === null ? "removed" : item.before === null ? "added" : "changed"}`).join(", ")}. ${notes.join(" ")} Phones use it after they download their settings again.`);
+    } catch (error) { return failure(error, "plan"); }
+  });
+
   server.registerTool("show_device_form", {
     title: "Show the add-phone form as a card",
     description: "Show a form card for adding or changing a phone by MAC address, with the same fields as the PBX Add Device page: extension, device name, MAC address, vendor, model, serial number (Yealink, optional for Grandstream), SIP transport, T.38 and refresh. The person fills it in and presses Add phone; the change still goes through plan_provision_mac and the normal approval. Use this whenever a person wants to add a phone and has not given every detail. Pass any details they already gave as prefill. In apps without cards (Codex, Grok, a terminal), ask for the missing fields in words, then call plan_provision_mac. Read-only.",
@@ -1842,6 +1956,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Check why a voice agent doesn't answer, or whether it is ready to: is there an OpenAI trunk and is it on, does the dial plan the agent uses send its dial name (default openai) to that trunk, and does an earlier rule such as a catch-all * take the call first. Each problem comes with the exact plan tool and arguments that fix it; offer the fix, never apply it unasked. Leave agent out to check for a new agent. Read-only.",
     inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32).optional(), dial: z.string().min(1).max(40).optional() },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, agent, dial }) => {
     audit("check_voice_agent_route", { actor, domain, agent });
@@ -1849,7 +1964,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       enforceTenant({ domain });
       const named = dial || (agent ? readAgentScript(await readAgentContent(agentAccount(domain, agent))).settings.dial : "") || "openai";
       const route = await openAiRoute(domain, agent, named);
-      return success({ openaiRoute: route }, {}, route.status === "ok" ? route.summary : routeText(route).trim());
+      return withReport(success({ openaiRoute: route }, {}, route.status === "ok" ? route.summary : routeText(route).trim()), routeReport(domain, agent, route));
     } catch (error) { return failure(error, "voice agent route check"); }
   });
 
@@ -1944,6 +2059,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Read one voice agent: its account settings and what its ivrnode.js script is set up to do (provider, model, voice, greeting, instructions, transfers, fallback). API keys in the script are hidden. Read-only.",
     inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32) },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ domain, agent }) => {
     audit("get_voice_agent", { actor, domain, agent });
@@ -1959,7 +2075,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const newer = replacementModel(read.settings.model);
       if (newer) data.warnings = [`OpenAI is turning off ${read.settings.model}. Move this agent to ${newer}: plan_voice_agent for an agent made with the builder, or change the model in its script.`];
       if (Number(read.settings.fallbackSeconds) > 14) data.warnings = [...(data.warnings || []), `The fallback waits ${read.settings.fallbackSeconds} seconds, but OpenAI drops a call that is not picked up after about 15 seconds, so the caller may never reach it. Use 12 or less.`];
-      return success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`);
+      return withReport(success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`), voiceAgentReport(domain, agent, data));
     } catch (error) { return failure(error, "read"); }
   });
 
@@ -1979,7 +2095,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       let calls = null, current = null;
       if (read.madeByBuilder) {
         // The script on the PBX is never run here. The same settings are built again and that script is tested.
-        const fresh = buildAgentScript(read.settings).script, bare = (text) => text.replace(/^var secret\s*=.*$/m, "").trim();
+        const fresh = buildAgentScript(read.settings).script, bare = (text) => text.replace(/^var secret\s*=.*$/m, "").replace(/^var calendarSecret\s*=.*$/m, "").trim();
         current = bare(fresh) === bare(content.replace(/\r\n/g, "\n"));
         calls = testAgentCalls(read.settings);
       }
@@ -2006,6 +2122,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       fallback: z.string().max(32).optional(), fallback_seconds: z.number().int().min(5).max(600).default(10).describe("Seconds to wait for OpenAI before the caller goes to the fallback. At most 12 is used: OpenAI drops a call that is not picked up after about 15 seconds"),
       details: z.array(z.string().max(40)).max(15).default([]), webhook: z.string().max(500).optional(), end_call: z.boolean().default(true), dial: z.string().max(40).optional(),
       key_from: z.string().max(32).default("saved").describe("'saved' for the key on the setup page, or another voice agent's number to reuse its key"),
+      schedule: z.string().max(80).optional().describe("The calendar to book appointments in, by name or id from list_schedules. Leave out to keep the one it has; empty text removes it"),
       reason: z.string().min(3).max(500),
     },
     outputSchema,
@@ -2033,6 +2150,15 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         if (!keyInScript(await readAgentContent(agentAccount(domain, from)))) throw new Error(`Voice agent ${from}'s script has no key to reuse.`);
         keySource = { provider: "openai", fromAccount: agentAccount(domain, from) };
       }
+      // Left out, the agent keeps the calendar it has, so editing its greeting never takes appointments away.
+      let calendar = null, lostCalendar = "";
+      if (args.schedule === undefined) {
+        const had = readAgentScript(await readAgentContent(account)).settings.schedule;
+        if (had?.id) { calendar = listSchedulesSafe(domain).find((row) => row.id === had.id) || null; if (!calendar) lostCalendar = had.name || "its calendar"; }
+      } else if (String(args.schedule).trim()) calendar = findCalendar(domain, args.schedule);
+      const publicBase = String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+      args = { ...args, schedule: calendar ? { id: calendar.id, name: calendar.name, url: `${publicBase}/schedule-agent` } : null };
+      if (calendar) keySource.schedule = calendar.id;
       const { script, config } = buildAgentScript(args);
       const calls = testAgentCalls(args), failed = calls.filter((row) => !row.ok);
       const body = { content: script, comment: `Voice agent builder: ${config.name}` };
@@ -2052,14 +2178,16 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         { name: "fallback", after: config.fallback ? `${config.fallback} after ${config.fallbackSeconds} seconds` : "none" },
         ...(config.details.length ? [{ name: "details to collect", after: config.details.join(", ") }] : []),
         ...(config.webhook ? [{ name: "webhook", after: config.webhook }] : []),
+        ...(config.schedule ? [{ name: "appointments", after: `offers open times and books them in ${config.schedule.name}'s calendar` }] : []),
         { name: "ends calls itself", after: config.endCall ? "yes" : "no" }, { name: "dials", after: config.dial },
         { name: "AI key", after: keySource.saved ? "the OpenAI key saved on the Vodia MCP setup page (added when sent)" : `the key already in ${keySource.fromAccount} (copied when sent)` },
       ];
-      const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
+      const summary = { agent: account, name: config.name, model: config.model, voice: config.voice, greeting: config.greeting, transfers: config.transfers, fallback: config.fallback || null, fallbackSeconds: config.fallbackSeconds, details: config.details, webhook: config.webhook || null, calendar: config.schedule?.name || null, dial: config.dial, key: keySource.saved ? "the OpenAI key saved on the setup page" : `the key already in ${keySource.fromAccount}` };
       const route = await openAiRoute(domain, agent, config.dial);
       const offline = await phonesOffline(domain, accounts, [config.fallback, ...config.transfers.map((row) => row.number)]);
       const notes = [
         ...(failed.length ? [`${failed.length} of ${calls.length} test calls failed: ${failed.map((row) => `${row.name} (${row.detail})`).join("; ")}.`] : [`All ${calls.length} test calls passed.`]),
+        ...(lostCalendar ? [`The calendar ${lostCalendar} was removed, so this agent will no longer book appointments.`] : []),
         ...(offline.length ? [`No phone is registered right now on ${offline.join(", ")}${offline.includes(config.fallback) ? `, and ${config.fallback} is the fallback` : ""}. Callers sent there may not reach anyone.`] : []),
       ];
       return success({ ...publicPlan(plan, redactSensitive), agentSummary: summary, testCalls: calls, phonesOffline: offline, openaiRoute: route }, { expiresAt: plan.expiresAt }, `Voice agent script planned for ${account} (${config.name}). The key is filled in only when the approved change is sent. ${notes.join(" ")}${routeText(route)}`);
@@ -2133,6 +2261,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "System-administrator inventory search across every visible Vodia tenant.",
     inputSchema: { extension: z.string().min(1).optional(), max_tenants: z.number().int().min(1).max(500).default(100) },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ extension, max_tenants }) => {
     audit("find_extension_across_tenants", { actor, extension, max_tenants });
@@ -2149,7 +2278,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           if (records.length) matches.push({ domain, records });
         } catch (error) { errors.push({ domain, error: error.message || String(error) }); }
       }
-      return success(redactSensitive({ matches, errors }), { tenantsChecked: domains.length, tenantsMatched: matches.length }, `Checked ${domains.length} tenants and found matches in ${matches.length}.`);
+      return withReport(success(redactSensitive({ matches, errors }), { tenantsChecked: domains.length, tenantsMatched: matches.length }, `Checked ${domains.length} tenants and found matches in ${matches.length}.`), findExtensionReport(extension, redactSensitive({ matches, errors }), domains.length));
     } catch (error) { return failure(error); }
   });
 
@@ -3134,6 +3263,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     description: "Read the buttons (line keys, BLF, speed dials) of every phone set up for an extension: which phones there are, vendor and model, which are registered now, and what each set button does. An extension can have more than one phone, each with its own buttons. Read-only.",
     inputSchema: { account: z.string().min(3).describe("Account in extension@tenant-domain form"), device: z.string().max(32).optional().describe("Only this phone: its MAC address (or IPEI)") },
     outputSchema,
+    _meta: receiptMeta,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ account, device }) => {
     audit("get_extension_buttons", { actor, account });
@@ -3145,7 +3275,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         buttons: d.keys.map((key) => ({ button: `${key.name} ${key.sort}`.trim(), does: keyText(key), ...key })),
       })) };
       const text = !devices.length ? "No phone is set up for this extension." : devices.map((d) => `${deviceLabel(d)}: ${!d.readable ? d.error : d.keys.length ? d.keys.map((key) => `${key.name} ${key.sort} = ${keyText(key)}`).join(", ") : "no buttons set, all follow the template or the phone"}.`).join("\n");
-      return success(data, { devices: devices.length }, `${text}${all.length > 1 && !device ? "\nThere is more than one phone: ask which one before changing buttons." : ""}`);
+      return withReport(success(data, { devices: devices.length }, `${text}${all.length > 1 && !device ? "\nThere is more than one phone: ask which one before changing buttons." : ""}`), buttonsReport(account, devices));
     } catch (error) { return failure(error); }
   });
 
@@ -3664,6 +3794,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         if (stateHash(current.data) !== plan.precondition.expectedHash) {
           throw new Error(`Button profile for '${plan.precondition.account}' changed after the plan was created. Nothing was written; create and review a new plan.`);
         }
+      } else if (plan.precondition?.type === "template-parameter-state") {
+        const current = (await readTemplateParameters(callOperation, plan.precondition.at)).find((row) => row.name === plan.precondition.name);
+        if (!current || stateHash(current) !== plan.precondition.expectedHash) {
+          throw new Error(`Template parameter '${plan.precondition.name}' changed after the plan was created. Nothing was written; create and review a new plan.`);
+        }
       } else if (plan.precondition?.type === "did-list-state") {
         const current = await callOperation("get_rest_domain_domain_did", {
           pathParams: { domain: plan.precondition.domain },
@@ -3688,7 +3823,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       }
       // A voice agent script gets its AI key only now, on its way to the PBX.
       if (plan.secretFill) await loadSecret(plan.secretFill, callOperation);
-      const result = await rawRequest(operation, plan.secretFill ? { ...plan, body: { ...plan.body, content: String(plan.body.content).replace(KEY_PLACEHOLDER, () => fillSecret(plan.secretFill)) } } : plan);
+      const result = await rawRequest(operation, plan.secretFill ? { ...plan, body: { ...plan.body, content: fillScript(plan.body.content, plan.secretFill) } } : plan);
       if (plan.autoRestoreSeconds && plan.preimage?.available && plan.preimage.data && typeof plan.preimage.data === "object") {
         const source = Array.isArray(plan.preimage.data) ? plan.preimage.data[0] : plan.preimage.data;
         const restoreBody = Object.fromEntries(Object.keys(plan.body).filter((key) => Object.hasOwn(source || {}, key)).map((key) => [key, source[key]]));
@@ -3724,6 +3859,11 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         : plan.precondition?.type === "button-profile-state"
           ? await buttonState(plan.precondition.account, plan.precondition.mac).then((data) => ({ available: true, operationId: "get_rest_user_account_buttons", data }))
             .catch((error) => ({ available: false, error: error.message || String(error), data: null }))
+        : plan.precondition?.type === "template-parameter-state"
+          ? await readTemplateParameters(callOperation, plan.precondition.at).then((rows) => {
+            const row = rows.find((item) => item.name === plan.precondition.name);
+            return { available: Boolean(row), operationId: plan.precondition.at.reader, data: row ? { name: row.name, value: row.value } : null };
+          }).catch((error) => ({ available: false, error: error.message || String(error), data: null }))
         : plan.precondition?.type === "did-list-state"
           ? await callOperation("get_rest_domain_domain_did", {
             pathParams: { domain: plan.precondition.domain },
@@ -3742,6 +3882,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         const used = fillSecret(plan.secretFill);
         verification.data = { ...verification.data, content: used ? verification.data.content.split(used).join(KEY_PLACEHOLDER) : verification.data.content };
         plan.secretFill.key = null;
+        if (plan.secretFill.calendarKey) { verification.data.content = verification.data.content.split(plan.secretFill.calendarKey).join(CALENDAR_PLACEHOLDER); plan.secretFill.calendarKey = null; }
       }
       const fieldCheck = plan.method !== "DELETE" && verification?.available && plan.precondition?.type !== "audio-upload" ? compareWrite(plan.body, verification.data, readBackRowPicker(plan)) : null;
       if (plan.precondition?.type === "audio-upload" && verification?.available && verification.matches === false) {
@@ -3873,6 +4014,14 @@ export async function waitForCertificate(domain, tries = 6) {
   let seen = null;
   for (let i = 0; i < tries; i += 1) { seen = await reachOf(domain).catch(() => null); if (seen?.reached && seen.status !== "fail") break; await sleep(Number(process.env.VODIA_MCP_ACME_POLL_MS || 3000)); }
   return { good: Boolean(seen?.reached && seen.status !== "fail"), problem: (seen?.problems || [])[0] || "could not be checked" };
+}
+
+// Calendars on one tenant. A server without the setup page has none.
+function listSchedulesSafe(domain) { try { return listSchedules(domain); } catch { return []; } }
+function findCalendar(domain, wanted) {
+  const text = String(wanted || "").trim().toLowerCase(), rows = listSchedules(domain), found = rows.find((row) => row.id === text || row.name.toLowerCase() === text);
+  if (!found) throw new Error(rows.length ? `There is no calendar "${String(wanted).slice(0, 80)}" on ${domain}. It has: ${rows.map((row) => row.name).join(", ")}.` : `There is no calendar on ${domain} yet. Make one with plan_schedule, or on the setup page under Schedules.`);
+  return found;
 }
 
 // Plans for snapshot restores and deletes, software updates and restarts. Each has its own apply tool.
@@ -4019,6 +4168,13 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan snapshot action"); }
   });
 
+  // The PBX always sends this record, also when no update was ever started.
+  const updateRow = (update) => {
+    if (!update || (typeof update === "object" && String(update.initiated) !== "true" && !Number(update.total))) return [];
+    if (typeof update !== "object") return [{ label: "Update in progress", status: "unchecked", note: String(update).slice(0, 90) }];
+    const yes = (key) => String(update[key]) === "true";
+    return [yes("finished") ? { label: "Last update", status: yes("success") ? "ok" : "bad", note: yes("success") ? "Finished" : "It did not finish correctly" } : { label: "Update in progress", status: "unchecked", note: Number(update.total) ? `${Math.min(100, Math.round(100 * (Number(update.done) || 0) / Number(update.total)))}% done` : "Started" }];
+  };
   server.registerTool("get_software_status", {
     title: "Software version and updates",
     description: "Show the PBX version that is running, newer versions Vodia offers, and the progress of any software update. Changes nothing.",
@@ -4035,7 +4191,7 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
       const notes = published.filter((v) => newer.includes(v.name) && v.notes).map((v) => `${v.name}: ${v.notes}`).join(", ") || null;
       const done = success({ running, build: status.build_date || status.build || null, newer, published: published.map(({ name, date, notes: link }) => ({ version: name, date, releaseNotes: link })), updateInProgress: update, releaseNotes: notes }, {}, `Running ${running || "an unknown version"}.${newer.length ? ` Newer from Vodia: ${newer.join(", ")}.` : published.length ? " Nothing newer from Vodia." : " Vodia's version list could not be read, so there may be a newer one."}`);
       const short = (v) => (String(v).length > 120 ? `${String(v).slice(0, 117)}...` : String(v));
-      const rows = [{ label: "Running", status: "ok", note: running || "unknown version" }, { label: "Newer from Vodia", status: newer.length ? "unchecked" : published.length ? "ok" : "unchecked", note: newer.length ? newer.join(", ") : published.length ? "Nothing newer." : "Vodia's version list could not be read." }, ...(update ? [{ label: "Update in progress", status: "unchecked", note: short(typeof update === "object" ? JSON.stringify(update) : String(update)) }] : [])];
+      const rows = [{ label: "Running", status: "ok", note: running || "unknown version" }, { label: "Newer from Vodia", status: newer.length ? "unchecked" : published.length ? "ok" : "unchecked", note: newer.length ? newer.join(", ") : published.length ? "Nothing newer." : "Vodia's version list could not be read." }, ...updateRow(update)];
       return withReport(done, { title: "Software version", rows, headline: newer.length ? `Running ${running}. ${newer.length} newer version${newer.length === 1 ? "" : "s"} available.` : `Running ${running || "an unknown version"}.` });
     } catch (error) { return failure(error, "software status"); }
   });
@@ -4210,10 +4366,59 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
     } catch (error) { return failure(error, "plan phone move"); }
   });
 
+  const setupLink = () => `${String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "")}/setup/schedules`;
+  server.registerTool("list_schedules", {
+    title: "List calendars for appointments",
+    description: "List the calendars on a tenant that a voice agent can book appointments in, for example a doctor's: business hours, length of an appointment, how many are coming up, and whether the person has opened their page. Never says who is booked. Read-only.",
+    inputSchema: { domain: z.string().min(1) }, outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain }) => {
+    audit("list_schedules", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const rows = listSchedules(domain);
+      return success({ schedules: rows }, { domain }, rows.length ? rows.map((row) => `${row.name}: ${row.hoursText} (${row.timezone}). ${row.slotMinutes} minutes each, ${row.upcoming} coming up.${row.devices ? "" : ` Nobody has opened this calendar's page yet: make a link at ${setupLink()}.`}`).join("\n") : `No calendars on ${domain} yet. plan_schedule makes one.`);
+    } catch (error) { return failure(error, "calendars"); }
+  });
+  server.registerTool("get_schedule_openings", {
+    title: "Show open appointment times",
+    description: "Show the times a voice agent would offer from a calendar right now, for one day or the next open ones. Use it to check a calendar. Read-only; it does not say who is booked.",
+    inputSchema: { domain: z.string().min(1), schedule: z.string().min(1).max(80).describe("Name or id from list_schedules"), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), part: z.enum(["morning", "afternoon", "evening"]).optional() }, outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, schedule, date, part }) => {
+    audit("get_schedule_openings", { actor, domain });
+    try {
+      enforceTenant({ domain });
+      const calendar = findCalendar(domain, schedule), found = openTimes(getSchedule(calendar.id), { date, part, limit: 12 });
+      return success({ schedule: calendar.name, ...found }, { domain }, `${calendar.name}: ${found.note ? `${found.note} ` : ""}${found.openings.map((row) => row.say).join("; ") || "nothing is open"}.`);
+    } catch (error) { return failure(error, "open times"); }
+  });
+  server.registerTool("plan_schedule", {
+    title: "Plan a calendar for appointments",
+    description: "Plan a calendar on this server that a voice agent can offer times from and book into, for example for a doctor. Ask for the business hours and the time zone; never guess them. The person marks busy times on their own small page, without an account here. After it is applied, an administrator makes that person's private link on the setup page under Schedules (never through the AI app), and plan_voice_agent with schedule connects the voice agent. Changes nothing on the PBX. Apply with apply_maintenance_change.",
+    inputSchema: {
+      domain: z.string().min(1), name: z.string().min(1).max(80).describe("Whose calendar, for example Dr. Rivera"), timezone: z.string().min(1).max(60).describe("For example America/New_York"),
+      hours: z.object(Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, z.array(z.array(z.string()).length(2)).max(4).optional()]))).describe('Business hours in 24-hour time, for example {"mon":[["09:00","12:00"],["13:00","17:00"]]}. A day left out is closed'),
+      slot_minutes: z.number().int().min(10).max(240).default(30), notice_minutes: z.number().int().min(0).max(10080).default(120).describe("The shortest notice for a booking"), days_ahead: z.number().int().min(1).max(180).default(30),
+      reason: z.string().min(3).max(500),
+    }, outputSchema,
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  }, async ({ domain, name, timezone, hours, slot_minutes, notice_minutes, days_ahead, reason }) => {
+    audit("plan_schedule", { actor, domain, reason });
+    try {
+      enforceTenant({ domain });
+      const input = cleanSchedule({ tenant: domain, name, timezone, hours, slotMinutes: slot_minutes, noticeMinutes: notice_minutes, daysAhead: days_ahead });
+      if (listSchedules(domain).some((row) => row.name.toLowerCase() === input.name.toLowerCase())) throw new Error(`${domain} already has a calendar named ${input.name}.`);
+      const plan = savePlan({ kind: "schedule-create", tool: "plan_schedule", title: "New calendar for appointments", where: domain, about: `${input.name}. Callers can only be offered times inside these hours.`, reason, risk: "operational", needs: [], input, path: "On this server, not on the PBX", requiredConfirmation: `CREATE CALENDAR ${input.name}`,
+        rows: [{ name: "Calendar", after: input.name }, { name: "Business hours", after: hoursText(input.hours) }, { name: "Time zone", after: input.timezone }, { name: "Each appointment", after: `${input.slotMinutes} minutes` }, { name: "Shortest notice", after: `${input.noticeMinutes} minutes` }, { name: "Booking ahead", after: `up to ${input.daysAhead} days` }] });
+      return planOut(plan, `Calendar planned for ${input.name} on ${domain}. Nothing has been made yet.`);
+    } catch (error) { return failure(error, "plan calendar"); }
+  });
+
   server.registerTool("apply_maintenance_change", {
     _meta: receiptMeta,
     title: "Apply a snapshot, software update or restart plan",
-    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook, plan_tenant_certificate, plan_remove_phone or plan_move_phone, with its exact confirmation.",
+    description: "Apply one unexpired plan from plan_snapshot_action, plan_software_update, plan_pbx_restart, plan_openai_webhook, plan_tenant_certificate, plan_remove_phone, plan_move_phone or plan_schedule, with its exact confirmation.",
     inputSchema: { change_id: z.string().min(1).max(200), confirmation: z.string().min(1).max(512) },
     outputSchema,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -4235,6 +4440,10 @@ export function registerMaintenanceTools(server, { audit, success, failure, call
         const made = await setUpWebhook(key, { url: plan.url, name: webhookName(plan.domain) });
         rows.push({ label: `OpenAI webhook to ${plan.url}`, after: made.did, status: "ok" }, { label: "Sample call message", after: made.answered ? `HTTP ${made.answered}` : "not checked", status: made.reach === "ok" ? "ok" : "unchecked", note: made.note });
         text = `OpenAI webhook ${made.did}: calls go to ${plan.url}. ${made.note}`;
+      } else if (plan.kind === "schedule-create") {
+        const made = createSchedule(plan.input, actor);
+        rows.push({ label: "Calendar", after: made.name, status: "ok", note: hoursText(made.hours) });
+        text = `The calendar for ${made.name} is ready on ${made.tenant}. Next: an administrator makes ${made.name}'s private link at ${setupLink()}, and plan_voice_agent with schedule "${made.name}" lets a voice agent book into it.`;
       } else if (plan.kind === "phone-remove") {
         const answer = await removePhone(plan.domain, plan.mac), still = await phoneOn(callOperation, plan.domain, plan.mac);
         if (still) throw new Error(`The PBX did not remove phone ${plan.mac}${answer?.data === false ? " (it answered false)" : ""}: it is still on ${plan.domain}.`);

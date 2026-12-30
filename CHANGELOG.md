@@ -1,13 +1,48 @@
 ## December 29, 2026 — Voice agents speak to the caller, not about them
 
 - Fixed: before a transfer, a voice agent could say "You are transferring the caller now." It now says "I'm transferring you now."
-- The other sentences written the same way are fixed too: holding, connecting to a person, silence, the time limit, unrelated questions and unknown destinations.
+- The other sentences written the same way are fixed too: holding, connecting to a person, silence, the time limit, unrelated questions, unknown destinations and an unreachable calendar.
 - Agents that already exist keep their old script. Save each one again in the voice agent builder to get the new wording.
 
 ## December 29, 2026 — Tenant names on the tenants card
 
 - **List tenants** shows each tenant by its name, with its address and other addresses below. Before, the card showed the PBX's row number ("1", "89") and "5 fields".
 - The same fix covers every report card where the PBX answers with a numbered list instead of a normal one: rows are named after the item, and use the number only when the item has no name.
+
+## December 28, 2026 — Phone template parameters for an extension or a whole tenant
+
+- New card, **Phone template parameters**: add a new phone setting, change one or remove one, for one extension or for every phone of a tenant. It is the PBX's Template Parameter page. In the AI app, ask to add a phone parameter (**show_template_parameters**).
+- New tool **plan_template_parameter** does the same from a plain request, with several lines in one approval, for example `features.io.account = 1` and `features.io.call_timeout = 0` under Yealink General.
+- Only the lines you name change. Other lines and comments stay. If somebody changed the parameter after the plan was made, nothing is written.
+- The approval page shows each line before and after, and says in words whether it is for one extension or for every phone of that vendor on the tenant.
+- An extension that had no value of its own starts with a copy of the tenant's lines, so it does not lose them.
+- Every save is read back from the PBX. Phones use it after they download their settings again.
+- The request was captured on the extension page of PBX 70.10. The tenant page uses the same kind of request but has not been tried on a real PBX yet.
+
+## December 28, 2026 — Schedules: a voice agent that books appointments
+
+- New page **Schedules**, under Access: a calendar for one person on a tenant, for example a doctor, with business hours, time zone and the length of an appointment.
+- The person gets a private link and a small page of their own at `/schedule`. They tap the times they are busy, mark a whole day busy, change the business hours, and see or cancel appointments. They have no account here and can't see the PBX, other tenants or the AI tools.
+- The link works once, for 7 days, on one device. That device stays signed in for 90 days. **Sign out all devices** ends it at once.
+- A voice agent can use the calendar: `plan_voice_agent` has a new field, `schedule`. The agent offers only open times inside the business hours, reads the name, number and time back, and books. Two callers can never get the same time. If the calendar can't be reached, the caller is told that nothing was booked.
+- Editing an agent keeps its calendar. An agent made before this has none until it is planned again with `schedule`.
+- The agent's calendar key works for one calendar, can't read who is booked, and is only added when the approved script goes to the PBX. AI apps and logs never see it, or the callers' names and numbers.
+- New AI tools: **list_schedules**, **get_schedule_openings** and **plan_schedule** (a person approves it).
+- Four more pretend calls test agents that have a calendar: looking up times, booking, a time somebody else just took, and a calendar that doesn't answer.
+- Appointments are deleted 90 days after they took place. They are kept in this server's own database, not in the PBX and not in Google or Outlook. Callers get no text message or email.
+
+## December 28, 2026 — Report cards for ten more operator checks
+
+- These checks now answer with a card, like registrations and trunks already did: outage history, watch list, watch alerts, PBX log, certificates (and a certificate checked before import), the history of one change, finding an extension on every tenant, phone buttons, a voice agent's settings, and whether a voice agent can reach OpenAI.
+- Green is fine, amber is worth a look, red is a problem. Problems come first.
+- Outage history points out a phone that dropped three times or more.
+- The PBX log check says when the PBX stopped logging and since when. Before, it asked for more minutes.
+- The software version card no longer shows raw data and an amber mark when no update is running.
+- The answers themselves are the same as before, and nothing new is read from the PBX. While AI works freely there is still no card.
+
+## December 25, 2026 — Phone app: the top buttons can be reached again
+
+- On an iPhone, the logo, your account, **Color** and light/dark sat under the clock and battery and could not be tapped. They now start below them. Pages scrolled up no longer show through behind the clock, and the red Stop now bar stays below it.
 
 ## December 25, 2026 — A new menu, a Home page and simpler AI permissions (branch setup-redesign)
 

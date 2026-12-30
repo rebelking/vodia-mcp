@@ -42,3 +42,10 @@ test("an empty log is explained by the PBX's own time limit, with the way to sta
   assert.match(emptyLogNote({ log_duration: "3600" }), /time limit \(now 1 hour\)/); assert.match(emptyLogNote({ log_duration: "1800" }), /30 minutes/); assert.match(emptyLogNote({ log_duration: "7200" }), /2 hours/);
   for (const config of [{}, null, { log_duration: "" }, { log_duration: "0" }]) assert.match(emptyLogNote(config), /time limit, even.*plan_sip_trace_logging/);
 });
+
+import { oldLogNote } from "../pbx-log-v1.js";
+test("a log that stopped long ago says so, instead of asking for more minutes", () => {
+  const now = Date.parse("2026-12-28T14:45:00Z"), rows = [{ at: Date.parse("2026-12-24T16:00:00Z") }, { at: null }];
+  assert.match(oldLogNote(rows, { log_duration: "3600" }, { minutes: 1440, now }), /newest line .* 2026-12-24 16:00 UTC.*stops logging by itself.*plan_sip_trace_logging/s);
+  assert.equal(oldLogNote([{ at: now - 60_000 }], {}, { minutes: 15, now }), ""); assert.equal(oldLogNote([{ at: null }], {}, { minutes: 15, now }), "");
+});

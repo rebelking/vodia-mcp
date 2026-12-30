@@ -26,6 +26,7 @@ import { redactSensitive } from "./redact.js";
 import { SYMPTOMS } from "./diagnose-v1.js";
 import { checkPhone, checkTenant } from "./find-problem-v1.js";
 import { checkUpload, majorOf } from "./certs-v1.js";
+import { installSchedules } from "./schedule-v1.js";
 import { reachOf, noDns } from "./openai-setup-v1.js";
 import { approvalSnapshot, byPerson, NotApproved, createApprovalDesk, PERMISSIONS, profileAllows, useApprovalDesk } from "./approvals.js";
 
@@ -885,6 +886,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     log("setup_update_requested", who, { ref });
     return { ok: true, ref };
   });
+  // Calendars a voice agent can book into, and the small page where one person marks busy times.
+  installSchedules(app, { express, database: db, audit, base, route, limit, Problem, prove: extra.prove, tenants: () => tenant("") });
   api.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
   app.use(["/setup", "/join", "/approve", "/pcap", "/setup-assets"], (_req, res, next) => {

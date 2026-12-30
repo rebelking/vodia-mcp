@@ -248,3 +248,20 @@ Core template fields:
 - `aadr`: defaults to the captured `3.80.16.0/23 99.77.253.0/24` unless overridden
 
 The assistant must ask for missing required inputs rather than inventing them.
+
+## Phone template parameters
+
+Captured from the extension's Template Parameter page on PBX 70.10. Only the parameter that changed is sent, and
+the value replaces the whole parameter, so read it first and send the other lines back with it.
+
+```
+POST /rest/user/{extension}@{tenant}/parameters     one extension
+POST /rest/domain/{tenant}/parameters               whole tenant (same request, not captured yet)
+
+{ "name": "yealink-general", "value": "features.io.account = 1\nfeatures.io.call_timeout = 0" }
+```
+
+`GET` on the same path lists all parameters: `override` is true when the value is set at that level, and `default`
+is what it takes over from the level above.
+
+MCP planner: `plan_template_parameter` keeps the other lines. Card: `show_template_parameters`.
