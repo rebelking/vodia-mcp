@@ -109,7 +109,7 @@ export function routeReport(domain, agent, route) {
 const PROVIDERS = { openai: "OpenAI", gemini: "Gemini", grok: "Grok", elevenlabs: "ElevenLabs" };
 export function voiceAgentReport(domain, agent, data) {
   const ai = data.ai || {}, route = data.openaiRoute, warnings = data.warnings || [];
-  if (!data.hasScript) return { title: `Voice agent ${agent}`, tenant: domain, headline: "It has no script, so it works as a plain keypad menu.", outcome: "unchecked", rows: [{ label: "Script", status: "unchecked", note: "None" }] };
+  if (!data.hasScript) return { title: `Voice agent ${agent}`, tenant: domain, headline: data.note || "It has no script.", outcome: "unchecked", rows: [{ label: "Script", status: "unchecked", note: "None" }] };
   const field = (label, value, max) => value === undefined || value === null || value === "" ? [] : [{ label, status: "ok", note: cut(value, max) }];
   const rows = [
     ...(route ? routeRows(route).filter((row) => row.status === "bad") : []),

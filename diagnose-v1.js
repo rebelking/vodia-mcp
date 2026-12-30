@@ -66,20 +66,34 @@ export function clockText(seconds, tz) {
   try { return `${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(seconds * 1000)).replace(/\u202f/g, " ")} tenant time (${utc})`; } catch { return utc; }
 }
 
+// One extension can have a desk phone, a browser and an app at the same time, and the PBX keeps one history for all.
+// A device is known by its own ID (sip.instance), or else by its make and model.
+const deviceOf = (row) => (/urn:uuid:([0-9a-f-]{36})/i.exec(String(row.contact || "")) || [])[1]?.toLowerCase() || String(row.ua || "").split(/\s+/).slice(0, 2).join(" ");
+const deviceName = (ua) => String(ua || "").split(/\s+/).slice(0, 2).join(" ");
+// The user portal in a web browser. It signs off whenever the tab is closed or the computer sleeps.
+const isBrowser = (row) => /;wrtc=true\b/i.test(String(row.contact || "")) || /^(?:Chrome|Firefox|Safari|Edg|Edge|Opera)\//i.test(String(row.ua || ""));
+
 // The registration history: how often it dropped, for how long, and whether the public address moved.
+// Each device is followed on its own: a phone that signs in is not the browser that signed off coming back.
 export function readRegistrationHistory(rows, now = Date.now() / 1000) {
   const list = (Array.isArray(rows) ? rows : []).filter((row) => row && row.time).sort((a, b) => a.time - b.time);
-  const drops = [];
+  const drops = [], firstSeen = new Map();
+  for (const [i, row] of list.entries()) if (!firstSeen.has(deviceOf(row))) firstSeen.set(deviceOf(row), i);
   for (let i = 0; i < list.length; i += 1) {
     if (list[i].registered !== false) continue;
-    const back = list.slice(i + 1).find((row) => row.registered);
-    drops.push({ at: list[i].time, seconds: back ? back.time - list[i].time : now - list[i].time, back: Boolean(back), address: list[i].adr || "" });
+    const device = deviceOf(list[i]), browser = isBrowser(list[i]), later = list.slice(i + 1).filter((row) => row.registered);
+    // A new desk phone that was never seen before took the place of one that never came back.
+    const back = later.find((row) => deviceOf(row) === device) || (browser ? undefined : later.find((row) => !isBrowser(row) && firstSeen.get(deviceOf(row)) > i));
+    drops.push({ at: list[i].time, seconds: back ? back.time - list[i].time : now - list[i].time, back: Boolean(back), address: list[i].adr || "", device: deviceName(list[i].ua), ...(browser ? { browser: true } : {}) });
   }
-  const addresses = [...new Set(list.map((row) => addrOf(row.adr)?.ip).filter(Boolean))];
+  // Two devices in two places have two addresses, and nothing moved. Only one device that shows several did.
+  const seenAt = new Map();
+  for (const row of list.filter((item) => !isBrowser(item))) { const ip = addrOf(row.adr)?.ip; if (ip) seenAt.set(deviceOf(row), (seenAt.get(deviceOf(row)) || new Set()).add(ip)); }
+  const addresses = [...seenAt.values()].reduce((most, ips) => (ips.size > most.length ? [...ips] : most), []);
   const ports = [...new Set(list.map((row) => row.adr).filter(Boolean))];
   const span = list.length ? Math.max(1, (list.at(-1).time - list[0].time) / 86400) : 0;
-  const nightly = findNightly(drops, span);
-  return { events: list.length, days: Math.round(span * 10) / 10, drops, publicIps: addresses, addresses: ports, daily: Boolean(nightly), nightly, longest: drops.reduce((a, d) => Math.max(a, d.seconds), 0) };
+  const phones = drops.filter((d) => !d.browser), nightly = findNightly(phones, span);
+  return { events: list.length, days: Math.round(span * 10) / 10, drops, publicIps: addresses, addresses: ports, daily: Boolean(nightly), nightly, longest: phones.reduce((a, d) => Math.max(a, d.seconds), 0) };
 }
 
 // One call record: how long it lasted, and each leg's quality.
@@ -152,7 +166,10 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
   if (history) {
     // Drops that come back every night are looked at on their own; the rest are still real drops.
     const nightly = history.nightly || null;
-    const lost = history.drops.filter((d) => d.seconds >= 30 && !nightly?.drops.includes(d));
+    const lost = history.drops.filter((d) => !d.browser && d.seconds >= 30 && !nightly?.drops.includes(d));
+    const closed = history.drops.filter((d) => d.browser);
+    if (closed.length) add("phone", 0, `Not a fault: ${extension} was also signed in from a web browser, which signed off ${closed.length} time${closed.length === 1 ? "" : "s"}.`, closed.slice(-4).map((d) => `${when(d.at)}: ${d.device || "browser"}`).join("; "), "Registration history",
+      "A browser signs off when its tab is closed or the computer sleeps. These are left out of the verdict and don't touch the desk phone.");
     if (nightly) {
       const at = clockText(nightly.at, tz), short = nightly.short;
       const took = Math.round(nightly.shortest) === Math.round(nightly.longest) ? minutes(nightly.longest) : `${minutes(nightly.shortest)} to ${minutes(nightly.longest)}`;
@@ -174,7 +191,7 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
       oneDrop = lost.length === 1 && history.publicIps.length <= 1;
       const longest = lost.reduce((most, d) => Math.max(most, d.seconds), 0);
       add(history.publicIps.length > 1 ? "internet" : "customer network", symptom !== "registration_drops" ? 1 : oneDrop ? 2 : 3, `Registration dropped ${lost.length}${nightly ? " other" : ""} time${lost.length === 1 ? "" : "s"} in ${history.days} days, the longest for ${minutes(longest)}.`,
-        lost.slice(-4).map((d) => `${when(d.at)}: gone ${d.back ? `for ${minutes(d.seconds)}` : "and not back yet"}`).join("; "), "Registration history",
+        lost.slice(-4).map((d) => `${when(d.at)}: ${d.device ? `${d.device} ` : ""}gone ${d.back ? `for ${minutes(d.seconds)}` : "and not back yet"}`).join("; "), "Registration history",
         history.publicIps.length > 1 ? "The customer's public IP changed between registrations; their internet connection or router restarted." : oneDrop ? "One drop is not a pattern: the phone may have been unplugged, restarted or moved. Ask what happened at that time, and look again if it comes back."
           : "The phone stopped refreshing its registration while its address stayed the same: power, the local network or the router's NAT table.");
     }

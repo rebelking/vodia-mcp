@@ -1,3 +1,12 @@
+## December 30, 2026 — Four mistakes found while testing on a real PBX
+
+- Fixed: **Find a problem** and **diagnose_phone_problem** follow each device of an extension on its own. Before, a browser that signed off could be counted as the desk phone being gone for hours, and the customer's network was blamed. A browser that signs off is now shown as "Not a fault". A desk phone that really drops is still found, and named.
+- Fixed: a laptop in another place no longer reads as "the customer's public IP changed".
+- Fixed: call quality alerts give the number that was bad, for example "at worst 82 ms jitter". Before, they could say "worst MOS 4.2 (ms jitter)", a good score. The false jitter alerts themselves were fixed on December 25.
+- **test_voice_agent** also asks OpenAI whether it accepts the key in that agent's own script. That key can differ from the one on the setup page. The key is only sent to OpenAI and is never shown.
+- The route check no longer says "Ready", because it only looks at the trunk and the dial plan.
+- Fixed: **test_voice_agent** and **get_voice_agent** called an extension "a plain keypad menu". They now say what the number is, or that there is no such account. A voice agent with no script and no keypad settings is reported as reaching nothing.
+
 ## December 30, 2026 — The status report says what really asks while AI works freely
 
 - Fixed: while **Work freely** was on, **get_connector_info** still listed creating tenants, DNS changes and OpenAI webhooks under "always asks", although they run right away then. The list now follows the mode.

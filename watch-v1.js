@@ -16,7 +16,7 @@
 //   An extension or trunk with 2 or more bad-sounding calls within an hour is reported.
 // - When a reported problem clears, a "back to normal" event is raised.
 
-import { rateCall } from "./quality-v1.js";
+import { rateCall, worstReasons } from "./quality-v1.js";
 
 const DEFAULT_EVERY_MS = 60 * 1000; // a problem shows on two looks in a row, so it is reported within about 2 minutes
 const FAST_EVERY_MS = 30 * 1000, FAST_RECHECK_MS = 10 * 1000;
@@ -112,9 +112,9 @@ export function compareQuality(memory, domain, calls, newestId, now = Date.now()
   for (const entry of seen.bad) byTarget.set(entry.target, [...(byTarget.get(entry.target) || []), entry]);
   for (const [target, list] of byTarget) {
     if (list.length < QUALITY_MIN_CALLS) continue;
-    const mos = list.map((e) => e.mos).filter((v) => typeof v === "number" && v > 0);
-    const reasons = [...new Set(list.flatMap((e) => e.why.map((w) => w.replace(/[0-9.]+/, "").trim())))];
-    issues.push({ id: `quality:${domain}:${target}`, kind: "quality", domain, title: `Poor call quality on ${target}`, detail: `${list.length} bad-sounding calls in the last hour${mos.length ? `, worst MOS ${Math.min(...mos)}` : ""} (${reasons.join(", ")}).`, account: list[0].name });
+    // Only what crossed a limit is named. A good MOS next to a jitter problem reads like a false alarm.
+    const reasons = worstReasons(list.flatMap((e) => e.why));
+    issues.push({ id: `quality:${domain}:${target}`, kind: "quality", domain, title: `Poor call quality on ${target}`, detail: `${list.length} bad-sounding calls in the last hour, at worst ${reasons.join(", ")}.`, account: list[0].name });
   }
   if (newestId !== null && newestId !== undefined) seen.lastId = newestId;
   memory.set(domain, seen);

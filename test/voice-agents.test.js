@@ -56,7 +56,7 @@ const approve = (item) => web("/approvals/decide", { id: item.id, seal: item.sea
 test.before(async () => {
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
   env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
-    VODIA_ADMIN_PROFILE: "operator",
+    VODIA_ADMIN_PROFILE: "operator", VODIA_MCP_OPENAI_API: "http://127.0.0.1:9/v1",
     VODIA_URL: `http://127.0.0.1:${pbx.address().port}`, VODIA_USER: "u", VODIA_PASS: "p",
     VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
   server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });
@@ -180,6 +180,11 @@ test("planning and test_voice_agent say how the test calls went, without running
   scripts["800"] = { content: kept };
   const other = await call("test_voice_agent", { ...D, agent: "501" });
   assert.equal(other.bad, false, other.text); assert.equal(other.data.testCalls, null); assert.match(other.text, /wasn't made with the builder/);
+  assert.equal(good.data.openaiAccess.status, "unknown", "no OpenAI in this test"); assert.equal(good.data.openaiAccess.text.includes(OLD_KEY), false);
+  const phone = await call("test_voice_agent", { ...D, agent: "140" });
+  assert.match(phone.text, /140@one\.example\.com is an extension.*not a voice agent/); assert.doesNotMatch(phone.text, /keypad/); assert.equal(phone.data.accountType, "extensions");
+  assert.match((await call("get_voice_agent", { ...D, agent: "140" })).text, /is an extension/);
+  assert.match((await call("test_voice_agent", { ...D, agent: "998" })).text, /no active account 998/);
 });
 
 test("the route check finds a trunk that is off, a catch-all that comes first, and a missing rule, with a fix that works", () => {

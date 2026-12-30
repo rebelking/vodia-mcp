@@ -67,7 +67,7 @@ export function checkOpenAiRoute({ domain, dial = "openai", trunks, plan, assign
     problems.push({ code: "not-assigned", text: `The dial plan "${plan.name}" is not in use: the tenant's default dial plan is None, so "${dial}" goes nowhere.${others ? " As the default, its other rules also count for every account without its own dial plan." : ""}`, fixLabel: "Make it the default dial plan", fix: { tool: "plan_update_tenant_settings", arguments: { domain, changes: { default_dialplan: String(plan.id) }, reason: `Make "${plan.name}" the default dial plan, so voice agents reach OpenAI` } } });
   }
   const status = problems.length ? "problem" : "ok";
-  return { status, dial, trunk: trunk && { id: String(trunk.id), name: trunk.name }, dialPlan: { id: String(plan.id), name: plan.name }, problems, summary: status === "ok" ? `Ready: "${dial}" goes to the OpenAI trunk "${trunk.name}" through ${planName}.` : problems.map((row) => row.text).join(" ") };
+  return { status, dial, trunk: trunk && { id: String(trunk.id), name: trunk.name }, dialPlan: { id: String(plan.id), name: plan.name }, problems, summary: status === "ok" ? `The way to OpenAI is right: "${dial}" goes to the OpenAI trunk "${trunk.name}" through ${planName}.` : problems.map((row) => row.text).join(" ") };
 }
 
 // The same for the AI app: what is wrong and the exact call that fixes each part.

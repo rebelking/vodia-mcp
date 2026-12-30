@@ -22,7 +22,7 @@ import { cleanPhoneFile, linesAround } from "./phone-file-v1.js";
 import { changeKeys, deviceId, deviceLabel, keyText, pickDevice, readDevices, saveBody } from "./phone-buttons-v1.js";
 import { effective, findParameter, mergeLines, paramRow } from "./template-params-v1.js";
 import { aiKeyStatus, getAiKey, hasOwnAiKey } from "./ai-keys-v1.js";
-import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE } from "./openai-setup-v1.js";
+import { openAiSetup, setupText, setUpWebhook, isPublicName, webhookAddress, webhookName, keyMark, readWebhooks, reachOf, noDns, findWebhook, CALL_EVENT, WEBHOOK_PAGE, checkAgentKey } from "./openai-setup-v1.js";
 import { createSavedCloudflareProofRecord, deleteSavedCloudflareDnsRecordById, getCloudflareIntegrationStatus } from "./cloudflare-integration.js";
 import { issueCertificate } from "./acme-v1.js";
 import { RECEIPT_URI, receiptMeta, friendlyField, withReceipt, withReport, provisioningReport, genericReport } from "./receipt.js";
@@ -1909,6 +1909,20 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try { return String((await callOperation("get_rest_ivrnode_account_webtempl", { pathParams: { account }, queryParams: { name: "ivrnode.js" } })).data?.content || ""); }
     catch (error) { if (/HTTP 404/.test(String(error?.message || error))) return ""; throw error; }
   };
+  const KEYPAD = ["match", "acturl_settings", "acturl_regex", "soap_uri", "wavfile"];
+  const hasKeypad = (set) => KEYPAD.some((name) => String(set?.[name] || "").trim());
+  const KINDS = { extensions: "an extension", hunts: "a ring group", acds: "a call queue", attendants: "an auto attendant", conferences: "a conference room", orbits: "a park orbit", srvflags: "a service flag" };
+  // What a number without a script is. An extension has no script either, and that does not make it a menu.
+  const withoutScript = async (domain, agent) => {
+    const number = String(agent).trim(), account = agentAccount(domain, agent);
+    let found = null, listed = true;
+    try { found = (await tenantAccounts(domain)).find((row) => row.number === number) || null; } catch { listed = false; }
+    if (found && found.type !== "ivrnodes") return { kind: found.type, text: `${account} is ${KINDS[found.type] || "another kind of account"}${found.name ? ` (${found.name})` : ""}, not a voice agent.` };
+    if (listed && !found) return { kind: null, text: `There is no active account ${number} on ${domain}.` };
+    let set = null; try { set = (await callOperation("get_rest_ivrnode_account_settings", { pathParams: { account } })).data; } catch {}
+    return !set ? { kind: "ivrnodes", text: `Voice agent ${account} has no script.` } : hasKeypad(set) ? { kind: "ivrnodes", keypad: true, text: `Voice agent ${account} has no script. It works as a plain keypad menu.` }
+      : { kind: "ivrnodes", keypad: false, text: `Voice agent ${account} has no script and no keypad menu, so callers reach nothing.` };
+  };
   const tenantAccounts = async (domain) => {
     const rows = (await callOperation("get_rest_domain_domain_users", { pathParams: { domain } })).data;
     return (Array.isArray(rows) ? rows : []).filter((row) => !row.disabled).map((row) => ({ number: String(row.name ?? (row.alias || [])[0] ?? ""), name: String(row.displayname || "").trim(), type: String(row.usertype || "") })).filter((row) => row.number);
@@ -1978,7 +1992,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
           const account = agentAccount(domain, row.number);
           if ((await readAgentContent(account)).trim()) return null;
           const set = (await callOperation("get_rest_ivrnode_account_settings", { pathParams: { account } })).data;
-          return set && !["match", "acturl_settings", "acturl_regex", "soap_uri", "wavfile"].some((name) => String(set[name] || "").trim()) ? { number: row.number, name: row.name } : null;
+          return set && !hasKeypad(set) ? { number: row.number, name: row.name } : null;
         } catch { return null; }
       }));
       return rows.filter(Boolean);
@@ -2072,16 +2086,18 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
       const data = redactSensitive({ agent: account, accountSettings: settings, hasScript: Boolean(content), scriptHasKey: Boolean(keyInScript(content)), madeByBuilder: read.madeByBuilder, ai: read.settings });
       const route = content && (read.madeByBuilder || read.settings.provider === "openai") ? await openAiRoute(domain, agent, read.settings.dial) : null;
       if (route) data.openaiRoute = route;
+      const none = content ? null : await withoutScript(domain, agent);
+      if (none) data.accountType = none.kind;
       const newer = replacementModel(read.settings.model);
       if (newer) data.warnings = [`OpenAI is turning off ${read.settings.model}. Move this agent to ${newer}: plan_voice_agent for an agent made with the builder, or change the model in its script.`];
       if (Number(read.settings.fallbackSeconds) > 14) data.warnings = [...(data.warnings || []), `The fallback waits ${read.settings.fallbackSeconds} seconds, but OpenAI drops a call that is not picked up after about 15 seconds, so the caller may never reach it. Use 12 or less.`];
-      return withReport(success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : `Voice agent ${account} has no script, so it works as a plain keypad menu.`), voiceAgentReport(domain, agent, data));
+      return withReport(success(data, {}, content ? `Voice agent ${account}${read.settings.provider ? ` uses ${read.settings.provider}` : ""}.${routeText(route)}` : none.text), voiceAgentReport(domain, agent, none ? { ...data, note: none.text } : data));
     } catch (error) { return failure(error, "read"); }
   });
 
   server.registerTool("test_voice_agent", {
     title: "Test a voice agent without calling it",
-    description: "Test a voice agent that is on the PBX, before anyone calls it. Reads its script for known mistakes: a model OpenAI is turning off, a syntax error, callers able to reach any outside number, caller data in the log. For an agent made with the builder it also plays whole calls against a pretend PBX and OpenAI: OpenAI not picking up, a bad key, no credit, the connection dropping, transfers, goodbye. It says whether calls can reach OpenAI. No real call is made and nothing changes, so it can't judge the voice or the wording: still make a real test call. Use it after creating or changing an agent, or when someone asks if an agent is safe to use. Read-only.",
+    description: "Test a voice agent that is on the PBX, before anyone calls it. Reads its script for known mistakes: a model OpenAI is turning off, a syntax error, callers able to reach any outside number, caller data in the log. For an agent made with the builder it also plays whole calls against a pretend PBX and OpenAI: OpenAI not picking up, a bad key, no credit, the connection dropping, transfers, goodbye. It says whether calls can reach OpenAI and whether OpenAI accepts the key in the script (the key is only sent to OpenAI). No real call is made and nothing changes, so it can't judge the voice or the wording: still make a real test call. Use it after creating or changing an agent, or when someone asks if an agent is safe to use. Read-only.",
     inputSchema: { domain: z.string().min(1), agent: z.string().min(1).max(32) },
     outputSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -2090,7 +2106,7 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
     try {
       enforceTenant({ domain });
       const account = agentAccount(domain, agent), content = await readAgentContent(account);
-      if (!content) return success({ agent: account, hasScript: false }, {}, `Voice agent ${account} has no script, so there is nothing to test. It works as a plain keypad menu.`);
+      if (!content) { const what = await withoutScript(domain, agent); return success({ agent: account, hasScript: false, accountType: what.kind }, {}, `${what.text} There is no script to test.`); }
       const read = readAgentScript(content), mistakes = checkAgentScript(content);
       let calls = null, current = null;
       if (read.madeByBuilder) {
@@ -2100,13 +2116,17 @@ export function registerAdminTools(server, { audit, success, failure, redactSens
         calls = testAgentCalls(read.settings);
       }
       const route = read.settings.provider && read.settings.provider !== "openai" ? null : await openAiRoute(domain, agent, read.settings.dial);
+      // The key this agent really uses, not the one on the setup page: they can differ.
+      const openaiKey = route ? await checkAgentKey(keyInScript(content), read.settings.model || OPENAI_MODELS[0]) : null;
       const failed = (calls || []).filter((row) => !row.ok);
       const lines = [
+        ...(openaiKey?.status === "refused" ? [openaiKey.text] : []),
         ...(calls ? [`${calls.length - failed.length} of ${calls.length} test calls passed.${failed.length ? ` Failed: ${failed.map((row) => `${row.name} (${row.detail})`).join("; ")}.` : ""}`] : ["This agent wasn't made with the builder, so its script was read but no test calls were played."]),
         ...(current === false ? ["The script on the PBX is older than this builder or was edited by hand, so the test calls show what it would do after an update. Plan it again with plan_voice_agent to update it."] : []),
         ...(mistakes.length ? [`Found in the script on the PBX: ${mistakes.map((row) => `${row.line ? `line ${row.line}: ` : ""}${row.message}`).join(" ")}`] : ["No known mistakes in the script on the PBX."]),
+        ...(openaiKey && openaiKey.status !== "refused" ? [openaiKey.text] : []),
       ];
-      return success(redactSensitive({ agent: account, hasScript: true, madeByBuilder: read.madeByBuilder, scriptIsCurrent: current, testCalls: calls, mistakes, openaiRoute: route }), {}, `${lines.join(" ")}${routeText(route)}`);
+      return success(redactSensitive({ agent: account, hasScript: true, madeByBuilder: read.madeByBuilder, scriptIsCurrent: current, testCalls: calls, mistakes, openaiAccess: openaiKey, openaiRoute: route }), {}, `${lines.join(" ")}${routeText(route)}`);
     } catch (error) { return failure(error, "voice agent test"); }
   });
 

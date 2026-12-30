@@ -61,6 +61,17 @@ export function rateLeg(quality, limits = LIMITS) {
   return { ...worst, bad: why.length > 0, why };
 }
 
+// What was bad across several calls, each once with its worst number: "82 ms jitter", not "ms jitter".
+const reasonName = (reason) => String(reason).replace(/^MOS\b.*/, "MOS").replace(/^[0-9.]+(?:%| ms)\s*/, "");
+export function worstReasons(reasons) {
+  const worst = new Map(), size = (text) => Number((/[0-9.]+/.exec(text) || [])[0]) || 0;
+  for (const reason of reasons) {
+    const name = reasonName(reason), had = worst.get(name);
+    if (!had || (name === "MOS" ? size(reason) < size(had) : size(reason) > size(had))) worst.set(name, reason);
+  }
+  return [...worst.values()];
+}
+
 const who = (from) => { const m = /<sip:([^@>]+)@/.exec(String(from || "")); return m ? m[1] : String(from || "").slice(0, 40); };
 
 // The sides of a call as [leg, isTrunk]. A call that rings someone's cell phone lists the carrier's leg twice, once under
@@ -103,10 +114,10 @@ export function summarize(calls) {
     const entry = byTarget.get(leg.target) || { target: leg.target, kind: leg.kind, name: leg.name, calls: 0, worstMos: null, why: new Set() };
     entry.calls += 1;
     if (leg.mos !== null && (entry.worstMos === null || leg.mos < entry.worstMos)) entry.worstMos = leg.mos;
-    for (const reason of leg.why) entry.why.add(reason.replace(/[0-9.]+/, "").trim());
+    for (const reason of leg.why) entry.why.add(reason);
     byTarget.set(leg.target, entry);
   }
-  const targets = [...byTarget.values()].map((t) => ({ ...t, why: [...t.why] })).sort((a, b) => b.calls - a.calls);
+  const targets = [...byTarget.values()].map((t) => ({ ...t, why: worstReasons(t.why) })).sort((a, b) => b.calls - a.calls);
   const mosValues = rated.map((call) => call.worstMos).filter((v) => typeof v === "number" && v > 0);
   return { checked: rated.length, bad: bad.length, averageMos: mosValues.length ? Math.round((mosValues.reduce((a, b) => a + b, 0) / mosValues.length) * 100) / 100 : null, targets };
 }

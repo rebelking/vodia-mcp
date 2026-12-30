@@ -25,6 +25,16 @@ export async function askOpenAi(key, method, path, body) {
   } catch (error) { return { status: 0, ok: false, data: null, project: null, why: error?.name === "TimeoutError" ? "OpenAI did not answer in time" : "OpenAI could not be reached from this server" }; }
 }
 
+// The key inside one agent's own script, which can be another one than the key saved on the setup page.
+export async function checkAgentKey(key, model) {
+  if (!key || !/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) return { status: "unknown", text: "No OpenAI key could be found in the script, so it was not checked." };
+  const seen = await askOpenAi(key, "GET", `/models/${encodeURIComponent(model)}`);
+  if (seen.ok) return { status: "ok", text: `The OpenAI key in this agent's script works and can use ${model}. Credit can't be checked here.` };
+  if (seen.status === 401) return { status: "refused", text: "OpenAI REFUSES THE KEY in this agent's script, so the AI can't answer. Save a new key on the setup page, then save this agent again." };
+  if (seen.status === 404) return { status: "refused", text: `The key in this agent's script works, but its OpenAI project can't use ${model}, so the AI can't answer.` };
+  return { status: "unknown", text: `The key in this agent's script could not be checked${seen.why ? ` (${seen.why})` : ""}.` };
+}
+
 export async function readWebhooks(key) {
   const rows = []; let after = "";
   for (let page = 0; page < 10; page += 1) {
@@ -93,7 +103,7 @@ export async function openAiSetup({ domain, key, keyOwn = false, model, route, t
 
   const page = setupPage ? { link: setupPage } : {};
   if (!key) add("key", "OpenAI key", "todo", "No OpenAI key is saved. Make one in the customer's OpenAI project, then save it on the Vodia MCP setup page under AI voice agents. Never paste it in the chat.", { ...page, linkLabel: "Open the setup page" });
-  else if (seen.status === 401) add("key", "OpenAI key", "todo", "OpenAI refuses the saved key. It may have been deleted. Save a new one on the setup page.", { ...page, linkLabel: "Open the setup page" });
+  else if (seen.status === 401) add("key", "OpenAI key", "todo", "OpenAI refuses the saved key. It may have been deleted. Save a new one on the setup page. Each agent keeps the key it was made with in its own script, so agents that exist may still answer: test_voice_agent checks the key of one agent.", { ...page, linkLabel: "Open the setup page" });
   else if (seen.status === 404) add("key", "OpenAI key", "todo", `The key works, but its OpenAI project can't use ${model}. Allow that model in the project's limits, or use a key from another project.`);
   else if (seen.ok) add("key", "OpenAI key", "ok", `The ${keyOwn ? "key saved for this tenant" : "shared key"} works and can use ${model}. Credit can't be checked here: without credit on the OpenAI account, calls go to the fallback.`);
   else add("key", "OpenAI key", "unknown", `The key could not be checked${seen.why ? ` (${seen.why})` : ""}. A key with limited permissions may still work for calls.`);
