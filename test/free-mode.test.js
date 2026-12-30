@@ -42,6 +42,8 @@ async function rpc(token, method, params) {
 }
 const call = async (name, args) => { const result = await rpc(admin, "tools/call", { name, arguments: args }); return { bad: Boolean(result.isError), text: result.content.map((item) => item.text).join("\n"), data: result.structuredContent?.data }; };
 
+const approvals = async () => (await call("get_connector_info", {})).data.admin.approvals;
+
 test.before(async () => {
   await new Promise((done) => pbx.listen(0, "127.0.0.1", done));
   env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
@@ -65,6 +67,11 @@ let snapshotId;
 test("free mode: a range is deleted with no link and no card, after a snapshot", async () => {
   const on = await web("/work-freely", { on: true, minutes: 15, proof: proof(PASSWORD) });
   assert.equal(on.ok, true, JSON.stringify(on)); assert.equal(on.freeMode.on, true);
+  // The status an AI app reads must not promise to ask for something that runs right away.
+  const said = await approvals();
+  assert.equal(said.workingFreely.on, true); assert.ok(said.workingFreely.until);
+  assert.deepEqual(said.alwaysAsks, ["AWS changes", "Deleting MSP customers"]);
+  assert.equal(said.switches.sensitive.result, "runs now"); assert.match(said.switches.sensitive.why, /working freely/);
   const made = await call("plan_delete_accounts", { domain: T, accounts: "7101-7103", reason: "free mode test" });
   assert.equal(made.bad, false, made.text);
   const done = await call("apply_delete_accounts", { change_id: made.data.changeId, confirmation: made.data.requiredConfirmation });
@@ -113,8 +120,15 @@ test("a restart is only planned with a choice the PBX has", async () => {
 test("turning free mode off brings the approval link back", async () => {
   const off = await web("/work-freely", { on: false });
   assert.equal(off.freeMode.on, false);
+  const said = await approvals();
+  assert.equal(said.workingFreely.on, false);
+  for (const name of ["Creating tenants", "DNS changes", "OpenAI webhooks"]) assert.ok(said.alwaysAsks.includes(name), name);
   const made = await call("take_snapshot", { scope: "tenant", domain: T });
   assert.equal(made.bad, false, made.text);
+  // Free mode had turned Sensitive settings on. It is off again, so a restore can't even be planned until a person allows it.
+  const refused = await call("plan_snapshot_action", { action: "restore", snapshot_id: made.data.id, reason: "check asking" });
+  assert.ok(refused.bad); assert.match(refused.text, /Sensitive settings/);
+  assert.equal((await web("/permissions", { name: "sensitive", on: true, minutes: 15, proof: proof(PASSWORD) })).ok, true);
   const restore = await call("plan_snapshot_action", { action: "restore", snapshot_id: made.data.id, reason: "check asking" });
   assert.equal(restore.bad, false, restore.text);
   const applied = await call("apply_maintenance_change", { change_id: restore.data.changeId, confirmation: restore.data.requiredConfirmation });

@@ -36,10 +36,11 @@ import { randomBytes as instanceBytes } from "node:crypto";
 const INSTANCE = { id: instanceBytes(4).toString("hex"), startedAt: new Date().toISOString(), pid: process.pid };
 const when = (ms) => (ms ? new Date(ms).toISOString() : null);
 // What one kind of change does right now: "runs now", "asks first" or "blocked", and why.
-function outcome({ changesOn, on, allowedByProfile, ask }) {
+function outcome({ changesOn, on, allowedByProfile, ask, free }) {
   if (!changesOn) return { result: "blocked", why: "Changes are turned off on the setup page." };
   if (allowedByProfile === false) return { result: "blocked", why: "VODIA_ADMIN_PROFILE in the server settings does not allow it." };
   if (on === false) return { result: "blocked", why: "This switch is off on the setup page." };
+  if (!ask && free) return { result: "runs now", why: `AI is working freely until ${when(free.until)}, so it runs without a link and is logged.` };
   return ask ? { result: "asks first", why: "A person approves each change on the approval page." } : { result: "runs now", why: "\"Ask me before each change\" is unchecked, so it runs without a link and is logged." };
 }
 // What the connector is really using right now, read fresh from the same database the setup
@@ -49,11 +50,11 @@ export function approvalSnapshot() {
   const server = { ...INSTANCE, address: String(process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, "") || null };
   if (!desk?.permission) return { available: false, serverInstance: server, readAt: new Date().toISOString(), note: "No setup page is attached to this server, so the env file decides." };
   const changesOn = desk.changesOn(), meta = desk.meta();
-  const ask = !desk.noAsk("changes");
+  const ask = !desk.noAsk("changes"), working = desk.freeMode?.(), free = working?.on ? working : null;
   const switches = Object.fromEntries(Object.keys(PERMISSIONS).map((name) => {
     const state = desk.permission(name), allowedByProfile = profileAllows(name), asks = state.on ? !desk.noAsk(name) : null;
     return [name, { title: PERMISSIONS[name].title, on: state.on, until: when(state.until), askBeforeEachChange: asks, changedAt: when(state.changedAt), changedBy: desk.whoIs(state.changedBy),
-      allowedByProfile, ...outcome({ changesOn, on: state.on, allowedByProfile, ask: asks }) }];
+      allowedByProfile, ...outcome({ changesOn, on: state.on, allowedByProfile, ask: asks, free }) }];
   }));
   return {
     available: true,
@@ -62,9 +63,11 @@ export function approvalSnapshot() {
     settingsRevision: desk.revision(),
     adminProfile: profile(),
     changes: { on: changesOn, changedAt: when(meta.changes?.changed_at), changedBy: desk.whoIs(meta.changes?.changed_by) },
-    everydayChanges: { askBeforeEachChange: changesOn ? ask : null, goAheadUntil: when(desk.goAheadUntil("changes")), changedAt: when(meta.ask?.changed_at), changedBy: desk.whoIs(meta.ask?.changed_by), ...outcome({ changesOn, ask }) },
+    everydayChanges: { askBeforeEachChange: changesOn ? ask : null, goAheadUntil: when(desk.goAheadUntil("changes")), changedAt: when(meta.ask?.changed_at), changedBy: desk.whoIs(meta.ask?.changed_by), ...outcome({ changesOn, ask, free }) },
     switches,
-    alwaysAsks: ["Creating tenants", "DNS changes", "AWS changes", "OpenAI webhooks"],
+    // While AI works freely, mustAsk() stops asking for tenants, DNS and webhooks. This list has to say the same.
+    workingFreely: { on: Boolean(free), until: when(free?.until) },
+    alwaysAsks: free ? ["AWS changes", "Deleting MSP customers"] : ["Creating tenants", "DNS changes", "AWS changes", "OpenAI webhooks", "Deleting MSP customers"],
     // Kept for apps that read the 1.1.0 names.
     changesOn,
     askBeforeEverydayChanges: ask,
@@ -265,7 +268,7 @@ export function createApprovalDesk({ db, audit, publicBase, seedPermissions = fa
   if (freeRow()?.until) freeMode(); else endFree("server", "no end time");
   // Whether a person must approve this change on the page. Plans that say what they need
   // (account and PBX changes) can skip it; anything else (tenants, AWS, DNS) always asks,
-  // except in free mode, where only AWS (money) still asks.
+  // except in free mode, where only AWS (money) and deleting MSP customers still ask. approvalSnapshot() reports this.
   function mustAsk(needs, tool = "") {
     if (freeMode().on && !/^(?:aws_|msp_)/.test(tool)) {
       if (!Array.isArray(needs) || !needs.length) return false;

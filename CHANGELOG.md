@@ -1,3 +1,9 @@
+## December 30, 2026 — The status report says what really asks while AI works freely
+
+- Fixed: while **Work freely** was on, **get_connector_info** still listed creating tenants, DNS changes and OpenAI webhooks under "always asks", although they run right away then. The list now follows the mode.
+- It also has a new field, `workingFreely`, with the end time. The reason next to each switch says that AI is working freely, not that a box is unchecked.
+- What asks and what runs has not changed. The approvals page in the docs now names OpenAI webhooks and deleting MSP customers too.
+
 ## December 29, 2026 — Voice agents speak to the caller, not about them
 
 - Fixed: before a transfer, a voice agent could say "You are transferring the caller now." It now says "I'm transferring you now."

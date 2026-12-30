@@ -22,7 +22,7 @@ Each kind of change has its own level: **Blocked**, **Ask me first** or **Don't 
 
 ## Always asks
 
-**Creating a tenant (a domain) always needs your approval on the approval page.** The same is true for DNS changes and AWS changes. "Don't ask" never covers them. **Work freely** covers tenants and DNS, but not AWS.
+**Creating a tenant (a domain) always needs your approval on the approval page.** The same is true for DNS changes, OpenAI webhooks, AWS changes and deleting MSP customers. "Don't ask" never covers them. **Work freely** covers tenants, DNS and OpenAI webhooks, but not AWS or deleting MSP customers.
 
 ## How a change flows
 
