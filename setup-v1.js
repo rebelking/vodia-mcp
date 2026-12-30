@@ -845,11 +845,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const status = await pbxRead("get_rest_system_status", {}).catch(() => ({}));
     const result = checkUpload({ certificate, privateKey, host: domain, pbxMajor: majorOf(status?.version) });
     const problems = [...result.problems], warnings = [...result.warnings];
-    // Certbot makes ECDSA keys unless it is told otherwise. Vodia's guide says TLS then fails on the PBX.
-    if (result.certificate?.key?.type === "ECDSA") problems.push("it has an ECDSA key, and the PBX needs RSA. Make it again with certbot and add --key-type rsa --rsa-key-size 2048");
     const reach = await reachOf(domain).catch(() => null);
     if (noDns(reach)) warnings.push(`${domain} has no DNS record, so nobody can use this address until it has one`);
-    return { domain, certificate, privateKey, view: { domain, status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, names: result.certificate?.names || [], issuer: result.certificate?.issuer || "", until: result.certificate?.validTo || null, hasDns: !noDns(reach) } };
+    return { domain, certificate, privateKey, view: { domain, status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, checks: result.checks, pbxVersion: status?.version || null, names: result.certificate?.names || [], issuer: result.certificate?.issuer || "", until: result.certificate?.validTo || null, hasDns: !noDns(reach) } };
   };
   route("get", "/certificates", "admin", async () => ({ tenants: (await tenant("")).names }));
   route("post", "/certificates/check", "admin", async (req) => { limit(req, "certificate-check", 60); return (await lookAtCertificate(req)).view; });

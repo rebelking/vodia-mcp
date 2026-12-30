@@ -30,9 +30,10 @@ test("an uploaded wildcard without its intermediate is caught; with it, it is co
   assert.match(wrongOrder.warnings.join(), /not in the usual order/);
 });
 
-test("a 4096-bit key fails before version 70 and is fine on 70", () => {
+test("a 4096-bit key fails on version 68 and is fine on 69 and 70", () => {
   assert.match(describeBundle(f("leaf.pem") + f("int.pem"), { ...opts, pbxMajor: 68 }).problems.join(), /only takes 2048-bit RSA/);
   assert.equal(describeBundle(f("leaf.pem") + f("int.pem"), { ...opts, pbxMajor: 70 }).problems.length, 0);
+  assert.equal(describeBundle(f("leaf.pem") + f("int.pem"), { ...opts, pbxMajor: 69 }).problems.length, 0);
   assert.equal(majorOf("70.10 (Debian64)"), 70);
 });
 
@@ -125,4 +126,39 @@ test("a name this server still remembers as missing is looked up again with publ
   assert.deepEqual(asked, ["no-such-name.invalid"]); assert.match(none.problems[0], /has no DNS record/); assert.equal("noName" in none, false);
   const found = await liveCheck("no-such-name.invalid", 1, { lookup: async () => "127.0.0.1", timeoutMs: 2000 });
   assert.doesNotMatch(found.problems[0], /no DNS record/, "the address from the public resolver is used");
+});
+
+test("an upload gets one line per check, each naming its own mistake", () => {
+  const chain = f("leaf.pem") + f("int.pem"), base = { certificate: chain, privateKey: f("leaf.key"), host: "pbx.example.com", pbxMajor: 70, extraRoots: [root] };
+  const look = (change = {}) => { const r = checkUpload({ ...base, ...change }); return { ...r, of: (id) => r.checks.find((c) => c.id === id), failed: r.checks.filter((c) => c.status === "fail").map((c) => c.id) }; };
+  const good = look(); assert.deepEqual(good.failed, []); assert.equal(good.checks.length, 11); assert.equal(good.of("dates").status, "warn");
+  assert.ok(good.checks.every((c) => c.note && c.status !== "skipped"));
+  const is = (change, failed, why) => { const r = look(change); assert.deepEqual(r.failed, failed, JSON.stringify(r.problems)); assert.match(r.problems.join(), why); assert.equal(r.status, "fail"); assert.doesNotMatch(JSON.stringify(r), /MII/); return r; };
+  is({ certificate: f("leaf.pem") }, ["chain"], /Test Intermediate.*missing.*fullchain/);
+  is({ certificate: f("int.pem") + f("leaf.pem") }, ["order"], /server certificate must come first/);
+  is({ certificate: chain + f("int.pem") }, ["order"], /given twice/);
+  is({ pbxMajor: 68 }, ["size"], /4096-bit.*version 68.*only takes 2048.*version 69 or newer/);
+  assert.equal(look({ pbxMajor: 69 }).of("size").status, "ok"); assert.equal(look({ pbxMajor: null }).of("size").status, "warn");
+  is({ privateKey: f("other.key") }, ["match"], /does not belong/);
+  is({ privateKey: f("leaf-enc.key") }, ["password"], /password/);
+  is({ host: "example.com" }, ["name"], /does not cover example\.com itself/);
+  is({ now: Date.now() + 60 * 86_400_000 }, ["dates"], /expired on/);
+  is({ now: Date.now() + 3300 * 86_400_000 }, ["dates"], /intermediate "Test Intermediate" expired/);
+  const swapped = is({ certificate: f("leaf.key"), privateKey: chain }, ["file", "key"], /holds a private key.*holds a certificate/); assert.equal(swapped.of("chain").status, "skipped");
+  is({ certificate: chain + f("leaf.key") }, ["file"], /also holds a private key/);
+  is({ certificate: chain.trimEnd().slice(0, -40) }, ["file", "chain"], /only 1 of the 2/);
+  is({ certificate: "-----BEGIN CERTIFICATE REQUEST-----\nx\n-----END CERTIFICATE REQUEST-----" }, ["file"], /request \(CSR\)/);
+  is({ certificate: "-----BEGIN PKCS7-----\nx" }, ["file"], /P7B/); is({ certificate: "0\ufffd\u0003" }, ["file"], /binary/);
+  is({ privateKey: "hello" }, ["key"], /could not be read/);
+  is({ certificate: f("int.pem"), privateKey: f("int.key"), host: undefined }, ["use"], /no server certificate/);
+  // A root that came along is harmless.
+  assert.deepEqual(look({ certificate: chain + f("ca.pem") }).failed, []);
+});
+
+test("SHA-1, client-only, old-style names, ECDSA and small keys are caught", () => {
+  const ca = (name) => checkUpload({ certificate: f(name) + f("int.pem"), privateKey: f(name.replace(".pem", ".key")), host: "pbx.example.com", pbxMajor: 70, extraRoots: [root] });
+  const failed = (r) => r.checks.filter((c) => c.status === "fail").map((c) => c.id);
+  assert.deepEqual(failed(ca("sha1.pem")), ["signature"]); assert.match(ca("sha1.pem").problems.join(), /SHA-1/);
+  assert.deepEqual(failed(ca("client.pem")), ["use"]); assert.match(ca("cnonly.pem").warnings.join(), /Subject Alternative Name/); assert.deepEqual(failed(ca("cnonly.pem")), []);
+  assert.deepEqual(failed(ca("ec.pem")), ["size"]); assert.match(ca("ec.pem").problems.join(), /--key-type rsa/); assert.deepEqual(failed(ca("small.pem")), ["size"]);
 });

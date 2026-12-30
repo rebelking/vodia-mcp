@@ -71,7 +71,7 @@ import { watchListView } from "./watch-list-v1.js";
 import { cleanPhoneFile } from "./phone-file-v1.js";
 import { alertLog, alertDebugStatus, sendTestAlert } from "./alert-log-v1.js";
 import { cleanLogDeep, emptyLogNote, oldLogNote, LOG_READS, logLevels, pickLog, readLogRows } from "./pbx-log-v1.js";
-import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS } from "./certs-v1.js";
+import { serverCerts, tenantsOf, checkTenants, leftovers, liveCheck, majorOf, checkUpload, applyLive, listShape, WARN_DAYS, BIG_KEYS_FROM } from "./certs-v1.js";
 import { assertPlainRead } from "./read-guard-v1.js";
 import { outageHistory, minutesText } from "./outage-log-v1.js";
 import { buildOverview } from "./overview-v1.js";
@@ -6438,7 +6438,7 @@ server.registerTool(
   "check_certificates",
   {
     title: "Check the PBX certificates",
-    description: `Check that every tenant name (and alias) has a certificate that is set up and imported correctly: it covers the name (wildcards cover one level only, and not the bare domain), it is not expired or expiring within ${WARN_DAYS} days, the chain includes its intermediate, the private key on the PBX belongs to it, it is from a public CA and not self-signed, and its key size suits the PBX version (before version 70 only 2048-bit RSA). Also the Let's Encrypt (ACME) settings, tenant names with no certificate, and certificates left over from deleted tenants. With live=true it also connects to each name over TLS (port 443, and 5061 with sip=true) to see what phones and browsers really get. Read-only; never returns certificate files or keys. When a tenant has no valid certificate of its own, plan_tenant_certificate gets one from Let's Encrypt. Give certificate (and optionally private_key) to check one a customer wants to import before it goes on the PBX: missing intermediate, wildcard that does not cover the tenant name, private key with a password (the PBX does not accept that) or one that does not match. Use it after a certificate was uploaded or renewed, when phones or browsers complain about the certificate, or before a PBX upgrade.`,
+    description: `Check that every tenant name (and alias) has a certificate that is set up and imported correctly: it covers the name (wildcards cover one level only, and not the bare domain), it is not expired or expiring within ${WARN_DAYS} days, the chain includes its intermediate, the private key on the PBX belongs to it, it is from a public CA and not self-signed, and its key size suits the PBX version (before version 69 only 2048-bit RSA). Also the Let's Encrypt (ACME) settings, tenant names with no certificate, and certificates left over from deleted tenants. With live=true it also connects to each name over TLS (port 443, and 5061 with sip=true) to see what phones and browsers really get. Read-only; never returns certificate files or keys. When a tenant has no valid certificate of its own, plan_tenant_certificate gets one from Let's Encrypt. Give certificate (and optionally private_key) to check one a customer wants to import before it goes on the PBX: missing intermediate, wildcard that does not cover the tenant name, certificates in the wrong order, private key with a password (the PBX does not accept that) or one that does not match, ECDSA key, key size this PBX version does not take, expired, or a damaged or wrong kind of file. The answer has one line per check. Use it after a certificate was uploaded or renewed, when phones or browsers complain about the certificate, or before a PBX upgrade.`,
     inputSchema: {
       domain: z.string().min(1).optional().describe("One tenant (or one of its names); leave out for all"),
       live: z.boolean().optional().describe("Also do a real TLS handshake to each name (default true)"),
@@ -6498,7 +6498,7 @@ server.registerTool(
       if (!acme.on) notes.push("Let's Encrypt (ACME) is off, so certificates are not issued or renewed by the PBX.");
       if (acme.on && !acme.dnsProvider) notes.push("No DNS provider is set for ACME, so renewal uses HTTP on port 80, which must be reachable from the internet.");
       if (acme.on && (acme.logging === 0 || acme.logging === "0")) notes.push("ACME logging is off, so a failed renewal leaves nothing in the log.");
-      if (pbxMajor !== null && pbxMajor < 70) notes.push(`This PBX runs version ${status.version}: certificate keys must be RSA 2048-bit; version 70.10 also has the newer Let's Encrypt chain.`);
+      if (pbxMajor !== null && pbxMajor < 70) notes.push(`This PBX runs version ${status.version}: ${pbxMajor < BIG_KEYS_FROM ? "certificate keys must be RSA 2048-bit; " : ""}version 70.10 also has the newer Let's Encrypt chain.`);
       const extra = domain || ALLOWED_DOMAINS.size ? [] : leftovers(tenants, certs);
       const count = (s) => checks.filter((c) => c.status === s).length;
       const summary = `${checks.length} name${checks.length === 1 ? "" : "s"} checked on PBX ${status?.version || "?"}: ${count("ok")} ok, ${count("warn")} warning, ${count("fail")} failing.${extra.length ? ` ${extra.length} certificate${extra.length === 1 ? " is" : "s are"} left over from tenants that no longer exist.` : ""}`;

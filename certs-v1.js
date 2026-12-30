@@ -12,7 +12,7 @@
 // - the chain is missing its intermediate, or the certificates were pasted in the wrong order
 // - self-signed or Vodia's own certificate where a public one is expected
 // - the private key on the PBX does not belong to the certificate (checked here, never returned)
-// - key size: PBX versions before 70 take RSA keys up to 2048 bits only; 3072/4096-bit keys fail there
+// - key size: PBX versions before 69 take 2048-bit RSA keys only; 3072/4096-bit keys fail there
 // - a tenant name with no certificate, and certificates left over from tenants that no longer exist
 // Nothing secret is returned: no PEM, no private key, only what is printed on the certificate.
 import { X509Certificate, createPrivateKey, createPublicKey } from "node:crypto";
@@ -21,6 +21,8 @@ import { readFileSync } from "node:fs";
 import { Resolver } from "node:dns/promises";
 
 export const WARN_DAYS = 30;
+// From this version on the PBX takes 3072 and 4096-bit RSA keys (doc.vodia.com/docs/admin-certs).
+export const BIG_KEYS_FROM = 69;
 const DAY = 86_400_000;
 
 export function pemBlocks(text) {
@@ -100,14 +102,14 @@ export function describeBundle(pem, { now = Date.now(), warnDays = WARN_DAYS, pb
   if (rest.length && order.length - 1 < rest.length) warnings.push(`${rest.length - (order.length - 1)} certificate${rest.length - (order.length - 1) === 1 ? "" : "s"} in the bundle do not belong to this chain`);
   if (certs[0] !== leaf) warnings.push("the certificates are not in the usual order (the server certificate should come first)");
   const key = keyOf(leaf);
-  if (pbxMajor !== null && pbxMajor < 70 && key.type === "RSA" && key.bits > 2048) problems.push(`RSA ${key.bits}-bit key: this PBX (version ${pbxMajor}) only takes 2048-bit RSA keys; use a 2048-bit key or upgrade to version 70`);
+  if (pbxMajor !== null && pbxMajor < BIG_KEYS_FROM && key.type === "RSA" && key.bits > 2048) problems.push(`RSA ${key.bits}-bit key: this PBX (version ${pbxMajor}) only takes 2048-bit RSA keys; use a 2048-bit key or upgrade to version ${BIG_KEYS_FROM} or newer`);
   if (pbxMajor !== null && pbxMajor < 70 && key.type === "ECDSA") warnings.push("ECDSA key: check that this PBX version accepts it, older versions expect RSA 2048");
   const names = namesOf(leaf);
   return {
     ok: !problems.length, problems, warnings,
     leaf: { commonName: cnOf(leaf.subject), names, wildcard: names.some((n) => n.startsWith("*.")), issuer: cnOf(leaf.issuer) || orgOf(leaf.issuer), issuerOrg: orgOf(leaf.issuer), validFrom: new Date(from).toISOString(), validTo: new Date(to).toISOString(), daysLeft, key, selfSigned: self, serial: leaf.serialNumber, fingerprint256: leaf.fingerprint256 },
     chain: { status: chain, length: order.length, intermediates: order.slice(1).map((c) => cnOf(c.subject)) },
-    _leaf: leaf,
+    _leaf: leaf, _order: order,
   };
 }
 
@@ -285,32 +287,105 @@ function handshake(host, port, { timeoutMs = 6000, now = Date.now(), warnDays = 
 
 export const majorOf = (version) => { const m = /^(\d+)/.exec(String(version || "")); return m ? Number(m[1]) : null; };
 
+// The signature algorithm of a certificate, read from its DER: SEQUENCE { tbsCertificate, SEQUENCE { OID, ... }, ... }.
+const WEAK = { "2a864886f70d010104": "MD5", "2a864886f70d010105": "SHA-1", "2a8648ce3d0401": "SHA-1" };
+export function weakSignature(x509) {
+  const der = x509.raw;
+  const open = (at) => { const first = der[at + 1]; if (first < 128) return { from: at + 2, size: first }; const n = first & 127; return { from: at + 2 + n, size: der.readUIntBE(at + 2, n) }; };
+  try {
+    const tbs = open(open(0).from), oid = open(open(tbs.from + tbs.size).from);
+    return WEAK[der.subarray(oid.from, oid.from + oid.size).toString("hex")] || null;
+  } catch { return null; }
+}
+
+// What a file is when it is not the PEM certificate the PBX needs.
+function notACertificate(text) {
+  if (/BEGIN (NEW )?CERTIFICATE REQUEST-----/.test(text)) return "this is a certificate request (CSR), not a certificate; send it to the certificate authority and use the certificate you get back";
+  if (/BEGIN PKCS7-----/.test(text)) return "this is a PKCS#7 (P7B) file; convert it first with openssl pkcs7 -print_certs -in file.p7b -out fullchain.pem";
+  if (/PRIVATE KEY-----/.test(text)) return "this file holds a private key, not a certificate; the two files may be swapped";
+  if (/-----BEGIN CERTIFICATE-----/.test(text)) return "the certificate is cut off: it has a BEGIN CERTIFICATE line but no END CERTIFICATE line";
+  if (/[\u0000-\u0008\ufffd]/.test(text) || (/^[A-Za-z0-9+/=\s]+$/.test(text.trim()) && text.trim().length > 200)) return "this looks like a binary (DER or PFX/P12) file; the PBX needs PEM text that starts with -----BEGIN CERTIFICATE-----";
+  return "no certificate found: it must be PEM text that starts with -----BEGIN CERTIFICATE-----";
+}
+
+const PARTS = [["file", "Certificate file"], ["order", "Order in the file"], ["chain", "Intermediate certificate"], ["dates", "Dates"], ["name", "Tenant name"], ["size", "Key type and size"], ["signature", "Signature"], ["use", "Made for a server"], ["key", "Private key file"], ["password", "No password on the key"], ["match", "Key belongs to the certificate"]];
+const SERVER_AUTH = ["1.3.6.1.5.5.7.3.1", "2.5.29.37.0"];
+const dayOf = (iso) => String(iso).slice(0, 10);
+
 // A certificate someone wants to import, checked before it goes on the PBX: the PEM bundle as they got it from
 // the CA (server certificate plus intermediates) and, if given, the private key. The key is only read here.
-// The PBX does not take a private key protected by a password, so that is caught first.
+// Every part gets its own line in "checks" (ok, warn, fail, or skipped when it could not be looked at), so a person
+// sees all that is wrong at once. The rules are those of doc.vodia.com/docs/admin-certs and RFC 5280.
 export function checkUpload({ certificate, privateKey, host, pbxMajor = null, warnDays = WARN_DAYS, now = Date.now(), extraRoots = [] }) {
+  const seen = Object.fromEntries(PARTS.map(([id]) => [id, { status: "skipped", notes: [] }]));
   const problems = [], warnings = [];
+  const ok = (id, note) => { if (seen[id].status === "skipped") seen[id] = { status: "ok", notes: [note] }; };
+  const fail = (id, note) => { if (seen[id].status !== "fail") seen[id] = { status: "fail", notes: [] }; seen[id].notes.push(note); problems.push(note); };
+  const warn = (id, note) => { warnings.push(note); if (seen[id].status === "fail") return; if (seen[id].status !== "warn") seen[id] = { status: "warn", notes: [] }; seen[id].notes.push(note); };
   const text = String(certificate || "");
-  if (/PRIVATE KEY-----/.test(text) && !privateKey) privateKey = text;
-  if (!pemBlocks(text).length) {
-    if (/^[A-Za-z0-9+/=\s]+$/.test(text.trim()) && text.trim().length > 200) problems.push("this looks like a binary (DER or PFX/P12) file in base64; the PBX needs PEM text that starts with -----BEGIN CERTIFICATE-----");
-    else problems.push("no certificate found: paste the PEM text that starts with -----BEGIN CERTIFICATE-----");
-    return { status: "fail", problems, warnings };
+  if (/PRIVATE KEY-----/.test(text) && pemBlocks(text).length) {
+    if (!privateKey) privateKey = text;
+    else fail("file", "the certificate file also holds a private key; take the key out, so it is only in the private key file");
   }
-  const d = describeBundle(text, { now, warnDays, pbxMajor, extraRoots });
-  problems.push(...d.problems); warnings.push(...d.warnings);
-  let key = null;
+  const blocks = pemBlocks(text), certs = parsePem(text), begins = (text.match(/-----BEGIN CERTIFICATE-----/g) || []).length;
+  let d = null, key = null;
+  if (!blocks.length) fail("file", notACertificate(text));
+  else if (certs.length < Math.max(blocks.length, begins)) fail("file", `${certs.length ? `only ${certs.length} of the ${Math.max(blocks.length, begins)} certificates in the file` : "the certificate"} can be read; the rest is damaged or cut off. Download it again and copy whole BEGIN to END blocks`);
+  if (certs.length) {
+    ok("file", `${certs.length} certificate${certs.length === 1 ? "" : "s"}, readable PEM`);
+    d = describeBundle(certs.map((c) => c.toString()).join("\n"), { now, warnDays, extraRoots });
+    const { leaf } = d, own = d._leaf, order = d._order;
+    if (own.ca && !leaf.selfSigned) fail("use", "there is no server certificate in the file, only one of a certificate authority; put the certificate for the tenant's name first");
+    // Order: the server certificate, then each one that signed the one before. A root may come along; it is not needed.
+    const given = certs.filter((c) => order.includes(c) || order.some((o) => o.fingerprint256 === c.fingerprint256)), extra = certs.length - given.length;
+    if (certs[0].fingerprint256 !== own.fingerprint256) fail("order", "the certificates are in the wrong order: the server certificate must come first, then the intermediate");
+    else if (given.some((c, i) => c.fingerprint256 !== order[i]?.fingerprint256)) fail("order", "the intermediates are in the wrong order or given twice: each certificate must be followed by the one that signed it");
+    else ok("order", certs.length === 1 ? "only one certificate in the file" : "server certificate first, then its intermediates");
+    if (extra) warn("order", `${extra} certificate${extra === 1 ? " in the file does" : "s in the file do"} not belong to this chain; take ${extra === 1 ? "it" : "them"} out`);
+    if (d.chain.status === "self-signed") warn("chain", "self-signed: phones and browsers will not trust it");
+    else if (d.chain.status === "incomplete") fail("chain", `${d.problems.find((p) => p.startsWith("the chain is incomplete"))}. Add it below the server certificate (certbot: use fullchain.pem, not cert.pem)`);
+    else ok("chain", d.chain.intermediates.length ? `complete: ${d.chain.intermediates.join(", ")}` : "not needed, a trusted root signed it");
+    for (const note of d.problems.filter((p) => /^(expired|not valid until)/.test(p))) fail("dates", note);
+    for (const c of order.slice(1)) if (Date.parse(c.validTo) < now) fail("dates", `the intermediate "${cnOf(c.subject)}" expired on ${dayOf(new Date(c.validTo).toISOString())}; get the current one from the certificate authority`);
+    for (const note of d.warnings.filter((w) => w.startsWith("expires in"))) warn("dates", note);
+    ok("dates", `valid until ${dayOf(leaf.validTo)}`);
+    if (host && !leaf.names.some((n) => covers(n, host))) fail("name", `it does not cover ${host}: ${whyNotCovered(leaf.names, host)}`);
+    if (!/DNS:/.test(own.subjectAltName || "")) warn("name", "the name is only in the old Common Name field, not in Subject Alternative Name; browsers and newer phones will not accept it");
+    ok("name", host ? `covers ${host}` : leaf.names.slice(0, 5).join(", "));
+    const { type, bits } = leaf.key, onPbx = pbxMajor === null ? "" : ` (version ${pbxMajor})`;
+    if (type !== "RSA") fail("size", `it has an ${type} key, and the PBX needs RSA. Make it again with an RSA key; with certbot, add --key-type rsa --rsa-key-size 2048`);
+    else if (bits < 2048) fail("size", `RSA ${bits}-bit key: that is too small; use 2048 bits`);
+    else if (bits > 4096) fail("size", `RSA ${bits}-bit key: the PBX takes up to 4096 bits`);
+    else if (bits > 2048 && pbxMajor !== null && pbxMajor < BIG_KEYS_FROM) fail("size", `RSA ${bits}-bit key: this PBX${onPbx} only takes 2048-bit RSA keys; use a 2048-bit key or upgrade to version ${BIG_KEYS_FROM} or newer`);
+    else if (![2048, 3072, 4096].includes(bits)) warn("size", `RSA ${bits}-bit key: Vodia lists 2048, 3072 and 4096 bits, so this size may not work`);
+    else if (bits > 2048 && pbxMajor === null) warn("size", `RSA ${bits}-bit key: it needs PBX version ${BIG_KEYS_FROM} or newer, and the version of this PBX could not be read`);
+    else ok("size", `RSA ${bits}-bit, fine for this PBX${onPbx}`);
+    const weak = order.filter((c) => !isSelfSigned(c)).map((c) => [c, weakSignature(c)]).find(([, w]) => w);
+    if (weak) fail("signature", `"${cnOf(weak[0].subject)}" is signed with ${weak[1]}, which phones and browsers no longer accept; have it issued again with SHA-256`);
+    else ok("signature", "SHA-256 or an equally strong kind");
+    if (own.keyUsage?.length && !own.keyUsage.some((use) => SERVER_AUTH.includes(use))) fail("use", "it was not issued for servers (no Server Authentication in it), for example a client or email certificate");
+    else ok("use", "can be used by a server");
+  }
   if (privateKey) {
     const k = String(privateKey);
-    if (/ENCRYPTED PRIVATE KEY-----|Proc-Type:\s*4,ENCRYPTED/.test(k)) { key = "password-protected"; problems.push("the private key is protected by a password; the PBX does not accept that. Remove the password first, e.g. openssl pkey -in key.pem -out key-nopass.pem (or openssl rsa for an RSA key)"); }
+    if (/ENCRYPTED PRIVATE KEY-----|Proc-Type:\s*4,ENCRYPTED/.test(k)) { key = "password-protected"; ok("key", "a private key in PEM"); fail("password", "the private key is protected by a password; the PBX does not accept that. Remove the password first, e.g. openssl pkey -in key.pem -out key-nopass.pem (or openssl rsa for an RSA key)"); }
     else {
-      const match = keyMatches(d._leaf, k);
-      if (match === null) { key = "unreadable"; problems.push("the private key could not be read; it must be PEM text starting with -----BEGIN PRIVATE KEY----- or -----BEGIN RSA PRIVATE KEY-----"); }
-      else if (!match) { key = "does not match"; problems.push("the private key does not belong to this certificate (it is for a different certificate or an older request)"); }
-      else key = "matches";
+      let read = null; try { read = createPrivateKey(k); } catch {}
+      if (!read) {
+        key = "unreadable";
+        fail("key", !/PRIVATE KEY-----/.test(k) && pemBlocks(k).length ? "this file holds a certificate, not a private key; the two files may be swapped"
+          : /BEGIN PUBLIC KEY-----/.test(k) ? "this is the public key; the PBX needs the private key"
+          : /BEGIN OPENSSH PRIVATE KEY-----/.test(k) ? "this is an SSH key, not the key of a certificate"
+          : "the private key could not be read; it must be PEM text starting with -----BEGIN PRIVATE KEY----- or -----BEGIN RSA PRIVATE KEY-----");
+      } else {
+        ok("key", "a private key in PEM"); ok("password", "none");
+        if (d) {
+          if (keyMatches(d._leaf, k)) { key = "matches"; ok("match", "they are a pair"); }
+          else { key = "does not match"; fail("match", "the private key does not belong to this certificate (it is for a different certificate or an older request)"); }
+        } else key = "not compared";
+      }
     }
-  } else warnings.push("no private key given, so it was not checked that the key matches and has no password");
-  if (host && !d.leaf.names.some((n) => covers(n, host))) problems.push(`it does not cover ${host}: ${whyNotCovered(d.leaf.names, host)}`);
-  if (d.leaf.selfSigned) warnings.push("self-signed: phones and browsers will not trust it");
-  return { status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, privateKey: key, certificate: stripLeaf(d.leaf), chain: d.chain };
+  } else warn("key", "no private key given, so it was not checked that the key matches and has no password");
+  const checks = PARTS.map(([id, label]) => ({ id, label, status: seen[id].status, note: seen[id].notes.join("; ") || "could not be checked yet" }));
+  return { status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, checks, privateKey: key, certificate: d ? stripLeaf(d.leaf) : null, chain: d ? d.chain : null };
 }

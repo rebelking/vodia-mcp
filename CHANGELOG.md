@@ -1,3 +1,10 @@
+## December 30, 2026 — Certificates page: every check on its own line
+
+- The **Certificates** page checks the files as soon as the tenant and both files are chosen, and shows one line per check: file, order, intermediate, dates, tenant name, key type and size, signature, made for a server, private key, password, and whether the key belongs to the certificate. All mistakes show at once.
+- New checks: certificates in the wrong order or given twice, an expired intermediate, a damaged or cut-off file, the two files swapped, a private key inside the certificate file, a CSR, P7B, PFX or DER file instead of PEM, SHA-1 or MD5 signatures, client-only certificates, a name that is not in Subject Alternative Name, and RSA keys that are too small or too big.
+- Fixed: 3072 and 4096-bit RSA keys were refused on PBX version 69. Only version 68 and older need 2048 bits, as doc.vodia.com says.
+- **check_certificates** gives the same lines in the AI app when it checks a certificate before import. It now refuses ECDSA keys there too.
+
 ## December 30, 2026 — Four mistakes found while testing on a real PBX
 
 - Fixed: **Find a problem** and **diagnose_phone_problem** follow each device of an extension on its own. Before, a browser that signed off could be counted as the desk phone being gone for hours, and the customer's network was blamed. A browser that signs off is now shown as "Not a fault". A desk phone that really drops is still found, and named.

@@ -804,9 +804,15 @@ function certificatesCard() {
       return { domain: tenant.value, certificate: await cert.input.files[0].text(), privateKey: await key.input.files[0].text() };
     };
     const list = (rows) => h("ul", {}, ...rows.map((row) => h("li", {}, row)));
-    const found = (seen) => [seen.problems.length ? note("bad", h("b", {}, "Don't use this one yet."), list(seen.problems)) : note("good", `Good for ${seen.domain}${seen.until ? ` until ${new Date(seen.until).toLocaleDateString()}` : ""}${seen.issuer ? `, from ${seen.issuer}` : ""}.`), seen.warnings.length && note("note", h("b", {}, "Good to know:"), list(seen.warnings))].filter(Boolean);
-    const look = h("button", { type: "button" }, "Only check");
+    const MARK = { ok: ["\u2713", "Good"], warn: ["!", "Look at this"], fail: ["\u2715", "Problem"], skipped: ["\u2013", "Not checked"] };
+    const lines = (checks) => h("ul", { className: "checks" }, ...checks.map((c) => h("li", { className: c.status }, h("span", { className: "mark", role: "img", "aria-label": MARK[c.status][1] }, MARK[c.status][0]), h("div", {}, h("b", {}, c.label), h("span", {}, c.note)))));
+    const found = (seen) => [seen.problems.length ? note("bad", h("b", {}, `Don't use this one yet: ${seen.problems.length} problem${seen.problems.length === 1 ? "" : "s"} to fix.`)) : note("good", `Good for ${seen.domain}${seen.until ? ` until ${new Date(seen.until).toLocaleDateString()}` : ""}${seen.issuer ? `, from ${seen.issuer}` : ""}.`), lines(seen.checks), extras(seen)].filter(Boolean);
+    // Warnings that are not about the files, such as a missing DNS record.
+    const extras = (seen) => { const rest = seen.warnings.filter((w) => !seen.checks.some((c) => c.note.includes(w))); return rest.length ? note("note", h("b", {}, "Good to know:"), list(rest)) : null; };
+    const look = h("button", { type: "button" }, "Check again");
     look.addEventListener("click", () => run(look, box, "Checking\u2026", async () => box.replaceChildren(...found(await api("/certificates/check", await files())))));
+    // As soon as the tenant and both files are chosen, they are checked. Nothing is sent to the PBX.
+    for (const input of [tenant, cert.input, key.input]) input.addEventListener("change", () => { box.replaceChildren(); if (tenant.value && cert.input.files[0] && key.input.files[0] && !look.disabled) look.click(); });
     spot.replaceChildren(form([h("div", {}, h("label", { htmlFor: id }, "Tenant"), tenant), h("div", { className: "row" }, cert.box, key.box)], "Put it on the PBX", "Sending\u2026", async () => {
       box.replaceChildren();
       const done = await sure("/certificates", await files()); key.input.value = ""; cert.input.value = "";
@@ -814,7 +820,7 @@ function certificatesCard() {
     }, look), box);
   };
   api("/certificates").then(paint).catch((error) => spot.replaceChildren(note("bad", error.message)));
-  return section("+", "", "Certificates", "Put a certificate you already have on the PBX, for example one made with certbot. The files are checked first: the right tenant, not expired, complete, and a key that belongs to it.", null,
+  return section("+", "", "Certificates", "Put a certificate you already have on the PBX, for example one made with certbot. The files are checked as soon as you choose them: the intermediate, the order, the dates, the tenant name, the key size for your PBX version, and whether the private key belongs to it. Nothing with a problem is sent.", null,
     h("div", { className: "stack" }, note("note", "Is the tenant's domain in Cloudflare? Then you don't need files. Ask your AI app: \u201cGet a certificate for customer.example.com\u201d."), spot));
 }
 // AI provider keys for voice agents: typed once here, kept on this server, never shown again or sent to the AI app.

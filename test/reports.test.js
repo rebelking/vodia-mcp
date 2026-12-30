@@ -43,6 +43,8 @@ test("certificates: failing names come first, and an upload gets a clear yes or 
   const r = drawn(certificatesReport(null, { summary: "2 names checked.", notes: ["ACME is off."], leftovers: [{}], checks: [check("a.example.com", "ok"), check("b.example.com", "fail", ["it is expired"])] }));
   assert.equal(r.outcome, "failed"); assert.equal(r.rows[0].label, "b.example.com"); assert.match(r.rows[1].note, /valid until 2027-03-01 \(63 days\)/); assert.match(JSON.stringify(r.rows), /1 certificate from tenants/);
   assert.match(drawn(certificateUploadReport(D, { status: "fail", problems: ["the private key has a password"], warnings: [], certificate: null })).headline, /Do not import/);
+  const lines = drawn(certificateUploadReport(D, { status: "fail", problems: ["x"], warnings: [], certificate: null, checks: [{ label: "Dates", status: "ok", note: "fine" }, { label: "Intermediate certificate", status: "fail", note: "missing" }] })).rows;
+  assert.equal(lines[0].label, "Intermediate certificate"); assert.equal(lines[0].status, "bad"); assert.equal(lines[1].status, "ok");
 });
 
 test("alerts: a failed delivery and a stopped watch are red", () => {

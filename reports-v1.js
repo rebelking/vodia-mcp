@@ -64,11 +64,11 @@ export function certificatesReport(domain, data) {
     ...data.notes.map((note) => ({ label: "Note", status: "unchecked", note: cut(note, 300) })),
   ] };
 }
+const rank = { fail: 0, warn: 1, skipped: 2, ok: 3 };
 export function certificateUploadReport(domain, result) {
   const cert = result.certificate;
   return { title: "Certificate check before import", tenant: domain || null, headline: result.status === "fail" ? "Do not import this certificate as it is." : result.status === "warn" ? "It can be imported, with warnings." : "It is good to import.", outcome: result.status === "fail" ? "failed" : result.status === "warn" ? "unchecked" : "done", rows: [
-    ...result.problems.map((text) => ({ label: "Problem", status: "bad", note: cut(text, 400) })),
-    ...result.warnings.map((text) => ({ label: "Warning", status: "unchecked", note: cut(text, 400) })),
+    ...[...(result.checks || result.problems.map((note) => ({ label: "Problem", status: "fail", note })))].sort((a, b) => rank[a.status] - rank[b.status]).map((c) => ({ label: c.label, status: { ok: "ok", fail: "bad" }[c.status] || "unchecked", note: cut(c.note, 400) })),
     ...(cert ? [{ label: "Names", status: "ok", note: cut(cert.names.join(", "), 300) }, { label: "Issued by", status: "ok", note: cut(cert.issuer) }, { label: "Valid until", status: "ok", note: `${String(cert.validTo).slice(0, 10)} (${plural(cert.daysLeft, "day")})` }] : []),
   ] };
 }

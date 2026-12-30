@@ -18,6 +18,13 @@ export function makeCerts() {
     ssl("genrsa", "-out", "other.key", "2048");
     ssl("pkcs8", "-topk8", "-in", "leaf.key", "-out", "leaf-enc.key", "-passout", "pass:test");
     ssl("rsa", "-in", "leaf.key", "-aes256", "-traditional", "-passout", "pass:test", "-out", "leaf-enc-trad.key");
-    return Object.fromEntries(["ca.pem", "int.pem", "leaf.pem", "leaf.key", "other.key", "leaf-enc.key", "leaf-enc-trad.key"].map((name) => [name, readFileSync(at(name), "utf8")]));
+    const san = "basicConstraints=CA:FALSE\nsubjectAltName=DNS:pbx.example.com\n";
+    const kinds = { sha1: [["rsa:2048"], san, "-sha1"], client: [["rsa:2048"], `${san}extendedKeyUsage=clientAuth\n`], cnonly: [["rsa:2048"], "basicConstraints=CA:FALSE\n"], ec: [["ec", "-pkeyopt", "ec_paramgen_curve:P-256"], san], small: [["rsa:1024"], san] };
+    for (const [name, [key, ext, hash = "-sha256"]] of Object.entries(kinds)) {
+      writeFileSync(at("kind.ext"), ext);
+      ssl("req", "-newkey", ...key, "-nodes", "-keyout", `${name}.key`, "-out", "kind.csr", "-subj", "/CN=pbx.example.com");
+      ssl("x509", "-req", hash, "-in", "kind.csr", "-CA", "int.pem", "-CAkey", "int.key", "-CAcreateserial", "-days", "90", "-extfile", "kind.ext", "-out", `${name}.pem`);
+    }
+    return Object.fromEntries([...Object.keys(kinds).flatMap((name) => [`${name}.pem`, `${name}.key`]), "int.key", "ca.pem", "int.pem", "leaf.pem", "leaf.key", "other.key", "leaf-enc.key", "leaf-enc-trad.key"].map((name) => [name, readFileSync(at(name), "utf8")]));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

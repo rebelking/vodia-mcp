@@ -180,3 +180,8 @@ button.help:not(.main):not(.link):is(:hover, [aria-expanded=true]) { background:
 .path-note { display: block; font-size: 13px; font-weight: 500; } .prove, .because { margin: 0; padding-left: 22px; } .prove li, .because li { padding: 4px 0; } .numbers td { font-variant-numeric: tabular-nums; } .numbers td { vertical-align: middle; } .numbers .link { text-align: left; padding-left: 0; }
 @media (max-width: 600px) { .path { flex-direction: column; } .path li { flex-direction: row; gap: 12px; padding: 6px 0; text-align: left; } .path li:not(:first-child)::before { top: -10px; left: 9px; right: auto; width: 2px; height: 20px; } .path-note { display: inline; margin-left: 8px; } .find-tools > div, .find-tools > div:last-child, .trend-tools > div { flex: 1 1 100%; } .find-tools button { width: 100%; } }
 .numbers .is-bad { color: var(--bad-ink); }
+
+ul.checks { list-style: none; margin: 0; padding: 0; } .checks li { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .checks li:first-child { border-top: 0; }
+.checks li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: 15px; } .checks li > div > span { color: var(--muted); } .checks b { font-weight: 600; }
+.checks .mark { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--chip); }
+.checks .ok .mark { background: var(--ok-bg); color: var(--ok); } .checks .fail .mark { background: var(--bad-bg); color: var(--bad); } .checks .fail > div > span { color: var(--bad-ink); }
