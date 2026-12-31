@@ -9,6 +9,7 @@ h1{margin:0 0 8px;font-size:34px;line-height:1.2;letter-spacing:-.01em}h2{margin
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;margin-bottom:20px}
 .head{display:flex;flex-wrap:wrap;gap:16px;align-items:center}.head>.text{flex:1 1 280px;min-width:0}
 .badge{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--chip)}
+.threat{display:inline-block;border-radius:6px;padding:1px 8px;font-weight:600;background:var(--bg);color:var(--muted)}.threat.high{background:var(--bad-bg);color:var(--bad-ink)}.threat.medium{color:var(--ink)}.threat.low{background:var(--ok-bg);color:var(--ok-ink)}
 .inuse{color:var(--bad);font-weight:600}.ip{white-space:nowrap}
 .badge.now{background:var(--accent);color:var(--accent-ink)}.badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.bad{background:var(--bad-bg);color:var(--bad)}
 form,.stack{display:flex;flex-direction:column;gap:20px}.head+form,.head+.stack,.stack+form,form+.stack{margin-top:24px}.stack:empty{display:none}

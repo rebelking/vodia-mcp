@@ -1381,24 +1381,25 @@ function outagesCard() {
 }
 // Security: blocked addresses, devices in unexpected countries, sign-ins after many failures, and the alert settings.
 function securityCards() {
-  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), options = h("div", { className: "stack" });
+  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), keySpot = h("div", { className: "stack" }), options = h("div", { className: "stack" });
   const range = h("select", { "aria-label": "How far back" }, ...[[24, "Last 24 hours"], [168, "7 days"], [720, "30 days"], [2160, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
   const where = (row) => h("div", {}, row.countryName, row.network && h("div", { className: "muted small" }, row.network));
   const table = (heads, rows) => h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell)))))));
+  const threat = (row) => row.threat && h("div", { className: "small" }, h("span", { className: `threat ${row.threat.level}` }, `Threat: ${row.threat.level}`), row.threat.why.length > 0 && ` ${row.threat.why.join(", ")}`);
   const draw = (data) => {
     const urgent = data.totals.customersBlocked || data.totals.devicesAbroad || data.totals.signIns;
     list.replaceChildren(...[note(urgent ? "bad" : "good", data.summary),
       data.watch.lastError && note("bad", `The PBX could not be read: ${data.watch.lastError}`),
       !data.location.ready && note("note", data.location.error || "Countries show up once the location files are downloaded. This takes a few minutes the first time."),
       data.addresses.length > 0 && h("h3", {}, "Blocked by the PBX"),
-      data.addresses.length > 0 && table(["Address", "From", "Traffic", "Times", "Last"], data.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "inuse small" }, `In use: ${row.knownAs}`)), where(row), h("div", {}, row.traffic.join(", "), h("div", { className: "muted small" }, row.reasons.join("; "))), String(row.times), whenText(row.last)])),
+      data.addresses.length > 0 && table(["Address", "From", "Traffic", "Times", "Last"], data.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "inuse small" }, `In use: ${row.knownAs}`), threat(row)), where(row), h("div", {}, row.traffic.join(", "), h("div", { className: "muted small" }, row.reasons.join("; "))), String(row.times), whenText(row.last)])),
       data.devicesAbroad.length > 0 && h("h3", {}, "Signed in from an unexpected country"),
       data.devicesAbroad.length > 0 && table(["Extension", "From", "Device", "Provisioned here"], data.devicesAbroad.map((row) => [h("div", {}, h("b", {}, row.user), h("div", { className: "muted small" }, row.domain)), where(row), h("div", {}, row.ua || "Unknown", h("div", { className: "muted small" }, `${row.ip} over ${row.transport}`)), row.provisioned ? "Yes" : "No"])),
       data.signIns.length > 0 && h("h3", {}, "Web sign-ins to look at"),
       data.signIns.length > 0 && table(["Account", "From", "Why", "When"], data.signIns.map((row) => [row.account, h("div", {}, row.ip, where(row)), h("div", {}, row.why, row.own && h("div", { className: "muted small" }, "From an address your phones or access list use")), whenText(row.at)])),
       data.connections.addresses.length > 0 && h("h3", {}, "Most connections"),
       data.connections.addresses.length > 0 && h("p", { className: "muted small" }, `Every address that connected, blocked or not. The PBX's own record, ${data.connections.from} to ${data.connections.to}, PBX time.`),
-      data.connections.addresses.length > 0 && table(["Address", "From", "Connections", "Last"], data.connections.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "muted small" }, `In use: ${row.knownAs}`)), where(row), h("div", {}, String(row.connections), h("div", { className: "muted small" }, `at most ${row.busiest} at a time`)), row.last])),
+      data.connections.addresses.length > 0 && table(["Address", "From", "Connections", "Last"], data.connections.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "muted small" }, `In use: ${row.knownAs}`), threat(row)), where(row), h("div", {}, String(row.connections), h("div", { className: "muted small" }, `at most ${row.busiest} at a time`)), row.last])),
       h("p", { className: "muted small" }, h("a", { href: "https://db-ip.com", target: "_blank", rel: "noopener" }, "IP Geolocation by DB-IP"), data.location.date ? `, ${data.location.date}` : "")].filter(Boolean));
     if (!options.childNodes.length) drawOptions(data.settings);
   };
@@ -1420,8 +1421,16 @@ function securityCards() {
     }));
   }
   load();
+  const paintKey = (at) => {
+    const box = h("div", { className: "stack" }), key = field("DB-IP key", { type: "password", autocomplete: "off", spellcheck: false, placeholder: at.on ? `Saved, ends in ${at.endsWith}. Type a new one to replace it.` : "Paste the key from your DB-IP account" }, at.on ? `Saved by ${at.savedBy} on ${new Date(at.savedAt).toLocaleString()}. ${at.today} of at most ${at.perDay} lookups used today.` : "Needs the Extended plan. The key is checked when you save it.");
+    const remove = at.on ? h("button", { type: "button" }, "Remove") : null;
+    remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paintKey(await sure("/security/threat/remove", {}))));
+    keySpot.replaceChildren(...[at.problem && note("bad", at.problem), form([key.box], at.on ? "Replace key" : "Save key", "Checking\u2026", async () => { const next = await sure("/security/threat", { key: key.input.value }); key.input.value = ""; paintKey(next); setTimeout(load, 4000); }, remove), box].filter(Boolean));
+  };
+  api("/security/threat").then(paintKey).catch((error) => keySpot.replaceChildren(note("bad", error.message)));
   return h("div", {}, section("\u26e8", "", "What happened", "Addresses the PBX blocked, devices in other countries and sign-ins to look at.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range)), list)),
     section("?", "", "Check an address", "Country, network, and whether one of your phones or trunks uses it. The address is looked up on this server.", null, check, found),
+    section("!", "", "Threat check", h("span", {}, "Optional. Shows if a blocked or flooding address is a known attacker, a VPN or a proxy. Those addresses are sent to ", h("a", { href: "https://db-ip.com/api/extended", target: "_blank", rel: "noopener" }, "DB-IP"), ". Your phones, trunks and people never are."), null, keySpot),
     section("\u2699", "", "Alerts", "They go where your other alerts go: see Outages and watch list.", null, options));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.

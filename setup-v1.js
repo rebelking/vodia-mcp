@@ -13,6 +13,7 @@ import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
 import { createSecurityWatch, SecurityProblem, startSecurityWatch } from "./security-watch-v1.js";
 import { startGeo } from "./geo-v1.js";
+import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
 import { troubleNow } from "./watch-v1.js";
@@ -105,11 +106,12 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
   };
   // Who is knocking on the PBX, who it blocked, and signed-in devices somewhere unexpected. The location files are
-  // downloaded to this server, so no address is sent to a lookup service.
+  // downloaded to this server. Only the threat check, when a person set it up, asks a service about a blocked address.
   const readPbx = async (operation, params) => (await callOperation(operation, params)).data;
-  const security = createSecurityWatch({ db, audit, onAlert: sendAlert });
+  const threats = createThreatCheck({ db, audit });
+  const security = createSecurityWatch({ db, audit, onAlert: sendAlert, threats });
   startGeo({ dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "geo"), audit });
-  startSecurityWatch({ watch: security, readPbx, audit });
+  startSecurityWatch({ watch: security, threats, readPbx, audit });
   // This server reads the PBX all day, so it is high on the list of connections. Its own address is named there.
   const findSelf = async () => { try { security.setSelf((await lookup(new URL(process.env.PUBLIC_BASE_URL).hostname, { all: true })).map((row) => row.address)); } catch {} };
   findSelf(); setInterval(findSelf, 6 * 3_600_000).unref();
@@ -557,6 +559,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Security: blocked addresses, web sign-ins and devices abroad. Saving can switch alerts off, so it needs proof too.
   route("get", "/security", "admin", (req) => security.report({ hours: Math.min(2160, Math.max(1, Math.round(Number(req.query?.hours)) || 24)) }));
   route("get", "/security/address", "admin", (req) => { try { return security.address(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
+  // The DB-IP key for the threat check. Typed here, checked at DB-IP, never shown again.
+  route("get", "/security/threat", "admin", () => threats.status());
+  route("post", "/security/threat", "admin", async (req, _res, who) => {
+    limit(req, "threat-key", 10); extra.prove(req, who, "threat-key-save");
+    try { const status = await threats.save(req.body?.key, who.user.email); threats.catchUp(security.suspects()).catch(() => {}); return status; } catch (error) { throw error instanceof ThreatProblem ? new Problem(422, error.message) : error; }
+  });
+  route("post", "/security/threat/remove", "admin", (req, _res, who) => { extra.prove(req, who, "threat-key-remove"); return threats.remove(who.user.email); });
   route("post", "/security/settings", "admin", (req, _res, who) => {
     extra.prove(req, who, "security-settings-save");
     try { return { ok: true, settings: security.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; }

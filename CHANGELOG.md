@@ -8,8 +8,9 @@
 - The PBX's number of failed tries is a running total for one browser, so only the tries since its last sign-in count.
 - This server's own address is named in the list, because it reads the PBX all day.
 - Many failed tries from an address you allowed by hand, or where your phones are, are shown but raise no alert.
+- Optional **Threat check** with your own DB-IP key (Extended plan): a blocked or flooding address shows a threat level and whether it is a known attack source, a VPN or a proxy, also in the alert. Only those addresses are sent to DB-IP, never your phones, trunks, people or this server. At most 500 a day, and an answer is kept for a week. The key is checked when you save it and never shown again.
 - New tools for the AI app: **get_security_report** and **check_ip_address**. Both only read. Nothing on the PBX is blocked or unblocked.
-- Countries and networks come from two DB-IP Lite files that the server downloads once a month (`download.db-ip.com`). Addresses are looked up on your server and sent nowhere. `VODIA_GEO=off` stops the download.
+- Countries and networks come from two DB-IP Lite files that the server downloads once a month (`download.db-ip.com`). Addresses are looked up on your server and sent nowhere, unless you turn on the threat check. `VODIA_GEO=off` stops the download.
 - Failed tries that never lead to a block or a sign-in are not in the report.
 - `get_rest_system_access` takes `type` (`blocklist` or `connections`), `page` and `size`.
 

@@ -10,6 +10,7 @@
 // an administrator, or nobody. A blocked customer is a different problem from a blocked attacker.
 //
 // Comments, device names and account names in these lists can be written by strangers. They are cut and cleaned, and only ever shown.
+import { threatText } from "./threat-v1.js";
 import { addressOf, inRange, isPrivate, locate, geoStatus } from "./geo-v1.js";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, KEEP_DAYS = 90, KEEP_ROWS = 50_000;
@@ -96,7 +97,7 @@ export function checkSettings(input) {
 }
 
 let current = null, news = []; // news: the alerts of the last hour, for the next answer in the AI app
-export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, now = () => Date.now() }) {
+export function createSecurityWatch({ db, audit = () => {}, threats = null, onAlert = () => {}, now = () => Date.now() }) {
   db.exec(`CREATE TABLE IF NOT EXISTS security_events (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ip TEXT NOT NULL, type TEXT NOT NULL, reason TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
       count INTEGER NOT NULL, longest INTEGER NOT NULL, country TEXT NOT NULL, network TEXT NOT NULL, known TEXT NOT NULL, detail TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS security_events_last ON security_events (last); CREATE INDEX IF NOT EXISTS security_events_ip ON security_events (ip, last);
@@ -159,7 +160,11 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
       if (fresh.length > NEW_PER_HOUR) {
         const counts = Object.entries(fresh.reduce((sum, item) => ({ ...sum, [item.country]: (sum[item.country] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} ${count}`);
         alert("serious", "many", HOUR, `${fresh.length} addresses blocked in an hour`, `Mostly from ${list(counts)}. Ask your AI app for a security report.`);
-      } else alert("new", `block:${row.ip}`, DAY, `PBX blocked ${row.ip}`, `${from}. ${what}.`);
+      } else {
+        const say = (threat) => alert("new", `block:${ip}`, DAY, `PBX blocked ${ip}`, [from, what, threatText(threat)].filter(Boolean).join(". ") + ".");
+        // With a threat check, the alert waits a few seconds for what is known about the attacker.
+        if (threats?.on()) threats.check(ip).then(say, () => say(null)); else say(null);
+      }
   }
   // The PBX's own record, read once a minute. Each of its rows is one block. A row that belongs to a block seen live is
   // paired with it, one to one, so nothing counts twice and quick blocks after each other all count. Only a fresh one is an alert.
@@ -188,6 +193,11 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
     status = { ...status, history: true };
     return added;
   }
+  // What the threat check may be asked about: strangers the PBX blocked in the last week, or that flood it. Nobody this PBX knows.
+  const suspects = () => {
+    const flood = connections.addresses.filter((row) => row.busiest >= 50 || row.connections >= 500).map((row) => row.ip);
+    return [...new Set([...db.prepare("SELECT DISTINCT ip FROM security_events WHERE kind='block' AND last>=? ORDER BY last DESC LIMIT 500").all(now() - 7 * DAY).map((row) => row.ip), ...flood])].filter((ip) => !isPrivate(ip) && !known(ip).yes);
+  };
   const sawConnections = (data) => { connections = readConnections(data); };
 
   function sawLogins(data) {
@@ -251,29 +261,29 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
       item.times += row.count; item.traffic.add(row.type); item.reasons.add(row.reason); item.longestSeconds = Math.max(item.longestSeconds, row.longest); if (row.first < item.first) item.first = row.first; if (row.last > item.last) item.last = row.last;
       byIp.set(row.ip, item);
     }
-    const addresses = [...byIp.values()].map((item) => ({ ...item, traffic: [...item.traffic], reasons: [...item.reasons], knownAs: known(item.ip).text || null })).sort((a, b) => b.times - a.times);
+    const addresses = [...byIp.values()].map((item) => ({ ...item, traffic: [...item.traffic], reasons: [...item.reasons], knownAs: known(item.ip).text || null, threat: threats?.known(item.ip) || null })).sort((a, b) => b.times - a.times);
     const blockedNow = access.blocked.filter((row) => !only || inRange(only, row.ip, row.mask)).map((row) => ({ ip: row.ip, port: row.port || null, traffic: trafficOf(row.type), reason: reasonOf(row.comment), secondsLeft: row.seconds, ...pick(locate(row.ip)), knownAs: known(row.ip).text || null }));
     const all = [...devices.values()].flat().filter((device) => !only || device.ip === only), abroad = all.filter(away).map((device) => ({ ...device, ...pick(locate(device.ip)) }));
     const signIns = rows.filter((row) => row.kind === "login").map((row) => ({ at: row.last, ip: row.ip, countryName: row.countryName, network: row.network, account: row.detail.account, domain: row.detail.domain || null, failedBefore: row.detail.failures, why: row.reason, own: ownPlace(row.ip) && !/^signed in from/.test(row.reason) }));
-    const toCheck = signIns.filter((row) => !row.own), covered = status.history ? started - DAY : started, busy = connections.addresses.filter((row) => !only || row.ip === only).slice(0, only ? 1 : 15).map((row) => ({ ...row, ...pick(locate(row.ip)), knownAs: known(row.ip).text || null }));
+    const toCheck = signIns.filter((row) => !row.own), covered = status.history ? started - DAY : started, busy = connections.addresses.filter((row) => !only || row.ip === only).slice(0, only ? 1 : 15).map((row) => ({ ...row, ...pick(locate(row.ip)), knownAs: known(row.ip).text || null, threat: threats?.known(row.ip) || null }));
     const times = blocks.reduce((total, row) => total + row.count, 0), range = hours === 24 ? "the last 24 hours" : hours % 24 ? `the last ${plural(hours, "hour")}` : `the last ${plural(hours / 24, "day")}`;
     const customers = addresses.filter((item) => item.knownAs);
     const summary = `${times ? `In ${range} the PBX blocked ${plural(addresses.length, "address", "addresses")}, ${plural(times, "time")} in all.` : `The PBX blocked nobody in ${range}.`}${customers.length ? ` ${plural(customers.length, "of them is", "of them are")} in use by a phone, trunk or person on this PBX.` : ""}${abroad.length ? ` ${plural(abroad.length, "signed-in device is", "signed-in devices are")} outside the expected countries.` : ""}${toCheck.length ? ` ${plural(toCheck.length, "web sign-in needs", "web sign-ins need")} a look.` : ""}${since < covered - HOUR ? ` The record starts on ${new Date(covered).toISOString().slice(0, 10)}.` : ""}`;
     return { hours, summary, totals: { addresses: addresses.length, blocks: times, blockedNow: blockedNow.length, customersBlocked: customers.length, devices: all.length, devicesAbroad: abroad.length, signIns: toCheck.length }, blockedNow, addresses: addresses.slice(0, 200), byCountry: sum(blocks, (row) => row.countryName || "Unknown country"), byTraffic: sum(blocks, (row) => `${row.type}: ${row.reason}`), devicesAbroad: abroad, signIns, setByHand: access.manual.filter((row) => !only || inRange(only, row.ip, row.mask)).map((row) => ({ ip: row.ip, mask: row.mask, allow: row.allow, comment: row.comment, ...pick(locate(row.ip)) })),
-      connections: { from: connections.from, to: connections.to, total: connections.addresses.length, addresses: busy }, settings: { ...settings, expected: homeOf("") }, location: geoStatus(), watch: { ...status, since: new Date(started).toISOString() } };
+      connections: { from: connections.from, to: connections.to, total: connections.addresses.length, addresses: busy }, settings: { ...settings, expected: homeOf("") }, location: geoStatus(), threatCheck: threats ? { on: threats.status().on, problem: threats.status().problem } : null, watch: { ...status, since: new Date(started).toISOString() } };
   }
   const pick = ({ country, countryName, network }) => ({ country, countryName, network });
   function address(ip, { hours = 24 * KEEP_DAYS } = {}) {
     const at = addressOf(ip); if (!at) throw new SecurityProblem("That is not an IP address.");
     const who = known(at), found = report({ hours, ip: at });
-    return { ...locate(at), private: isPrivate(at), knownAs: who.text || null, devices: who.phones.map(({ domain, user, ua, transport, kind, provisioned }) => ({ domain, user, ua, transport, kind, provisioned })), trunks: who.trunks, webSignIns: who.people, blockedNow: found.blockedNow, blocks: found.addresses[0] || null, connections: found.connections.addresses[0] || null, signIns: found.signIns, setByHand: found.setByHand, location: geoStatus() };
+    return { ...locate(at), private: isPrivate(at), threat: threats?.known(at) || null, knownAs: who.text || null, devices: who.phones.map(({ domain, user, ua, transport, kind, provisioned }) => ({ domain, user, ua, transport, kind, provisioned })), trunks: who.trunks, webSignIns: who.people, blockedNow: found.blockedNow, blocks: found.addresses[0] || null, connections: found.connections.addresses[0] || null, signIns: found.signIns, setByHand: found.setByHand, location: geoStatus() };
   }
   function save(input, by) { const next = checkSettings(input); audit("security_settings_saved", { actor: by, before: settings, after: next }); settings = next; put.run("settings", JSON.stringify(settings)); return view(); }
   const view = () => ({ ...settings, expected: homeOf("") });
   const tidy = () => { db.prepare("DELETE FROM security_events WHERE last<?").run(now() - KEEP_DAYS * DAY); db.prepare("DELETE FROM security_events WHERE id<=(SELECT MAX(id) FROM security_events)-?").run(KEEP_ROWS); };
 
   const setSelf = (ips) => { self = [...new Set(ips.map(addressOf).filter((ip) => ip && !isPrivate(ip)))]; };
-  const api = { setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
+  const api = { suspects, setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
   current = api;
   return api;
 }
@@ -293,7 +303,7 @@ export async function readPages(readPbx, type, { size = 100, pages = 50 } = {}) 
 
 // Reads the PBX on its own clock: the access list every 5 seconds, the login history, the block history and the tenants
 // once a minute, the connection record every 15 minutes.
-export function startSecurityWatch({ watch, readPbx, audit = () => {}, everyMs = Number(process.env.VODIA_SECURITY_EVERY_MS) || 5000 }) {
+export function startSecurityWatch({ watch, threats = null, readPbx, audit = () => {}, everyMs = Number(process.env.VODIA_SECURITY_EVERY_MS) || 5000 }) {
   if (process.env.VODIA_WATCH === "off") return { stop() {} };
   let stopped = false, timer = null, looks = 0, failing = ""; const quiet = new Set();
   const slow = Math.max(1, Math.round(60_000 / everyMs));
@@ -306,6 +316,7 @@ export function startSecurityWatch({ watch, readPbx, audit = () => {}, everyMs =
         const extra = async (name, work) => { try { await work(); quiet.delete(name); } catch (error) { if (!quiet.has(name)) audit("security_record_not_read", { record: name, reason: String(error?.message || error).slice(0, 160) }); quiet.add(name); } };
         await extra("blocklist", async () => watch.sawHistory(await readPages(readPbx, "blocklist")));
         if (looks % (slow * 15) === 0) await extra("connections", async () => watch.sawConnections(await readPages(readPbx, "connections")));
+        if (threats?.on()) threats.catchUp(watch.suspects()).catch(() => {}); // in the background: it must not hold up the next look
         if (looks % (slow * 60) === 0) watch.tidy();
       } else watch.sawAccess(await readPbx("get_rest_system_access", {}));
       failing = ""; watch.note({ watching: true, lastCheck: new Date().toISOString(), lastError: null });
