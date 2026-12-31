@@ -10,7 +10,7 @@ import { proof, signInWithCode } from "./second-factor-helper.js";
 import { buildAgentScript, readAgentScript, keyInScript, KEY_PLACEHOLDER, normalizeAgentConfig } from "../voice-agents-v1.js";
 import { checkOpenAiRoute } from "../voice-route-v1.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-agent-")), port = 38100 + (process.pid % 800), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-agent-")), port = 31000 + (process.pid % 800), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
 const OLD_KEY = "sk-proj-" + "OldKey1234567890abcdef".repeat(2), NEW_KEY = "sk-proj-" + "NewKey0987654321fedcba".repeat(2);
 const users = [

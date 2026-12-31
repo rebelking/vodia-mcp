@@ -13,12 +13,17 @@ package includes its own license text in `node_modules`.
 | qrcode | Drawing the QR code for the authenticator app | MIT |
 | yaml | Reading the Vodia API description | ISC |
 | @aws-sdk/* | AWS features | Apache-2.0 |
+| mmdb-lib | Reads the IP location files | MIT |
 
 These packages bring in others, under the MIT, ISC, BSD, 0BSD and Apache-2.0
 licenses.
 
 The installer also sets up Node.js (MIT) and Caddy (Apache-2.0) as separate
 programs, under their own licenses.
+
+The server downloads the DB-IP Lite country and network files, which are not in this
+repository: [IP Geolocation by DB-IP](https://db-ip.com), under the Creative Commons
+Attribution 4.0 International License.
 
 ## Names and trademarks
 

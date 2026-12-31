@@ -10,6 +10,8 @@ import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { startPbxWatch } from "./watch-v1.js";
 import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
+import { createSecurityWatch, SecurityProblem, startSecurityWatch } from "./security-watch-v1.js";
+import { startGeo } from "./geo-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
 import { troubleNow } from "./watch-v1.js";
@@ -94,22 +96,33 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const callQuality = createQualityLog(db);
   // Did each watch alert reach a phone (or the mailbox)? Kept on disk for the debug tool and the setup page.
   const alerts = createAlertLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "alert-log.json"), audit });
+  // An alert goes where the administrator wants it (Watch list page): the phone app by default.
+  // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
+  const sendAlert = (event) => {
+    const sendTo = watchList.get().sendTo || "phone";
+    if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
+    if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
+  };
+  // Who is knocking on the PBX, who it blocked, and signed-in devices somewhere unexpected. The location files are
+  // downloaded to this server, so no address is sent to a lookup service.
+  const readPbx = async (operation, params) => (await callOperation(operation, params)).data;
+  const security = createSecurityWatch({ db, audit, onAlert: sendAlert });
+  startGeo({ dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "geo"), audit });
+  startSecurityWatch({ watch: security, readPbx, audit });
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
     fast: () => watchList.fast(),
     quiet: () => watchList.quiet(),
-    readPbx: async (operation, params) => (await callOperation(operation, params)).data,
+    readPbx: async (operation, params) => {
+      const data = await readPbx(operation, params);
+      if (operation === "get_rest_domain_domain_registrations") { try { security.sawDevices(params.pathParams.domain, data); } catch (error) { audit("security_devices_not_read", { reason: String(error?.message || error).slice(0, 160) }); } }
+      return data;
+    },
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onRecord: (event) => outages.add(event),
     onCalls: (domain, calls) => callQuality.add(domain, calls),
-    // Where the alert goes is the administrator's choice on the Watch list page: the phone app by default.
-    // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
-    onEvent: (event) => {
-      const sendTo = watchList.get().sendTo || "phone";
-      if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
-      if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
-    },
+    onEvent: sendAlert,
     audit,
   });
   // For the AI app's alert debug tool: the chain from watch to phone, and a test alert on demand.
@@ -537,6 +550,13 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // phone, so it needs proof, like the email settings. AI apps can only read it.
   route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
   route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
+  // Security: blocked addresses, web sign-ins and devices abroad. Saving can switch alerts off, so it needs proof too.
+  route("get", "/security", "admin", (req) => security.report({ hours: Math.min(2160, Math.max(1, Math.round(Number(req.query?.hours)) || 24)) }));
+  route("get", "/security/address", "admin", (req) => { try { return security.address(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
+  route("post", "/security/settings", "admin", (req, _res, who) => {
+    extra.prove(req, who, "security-settings-save");
+    try { return { ok: true, settings: security.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; }
+  });
   route("post", "/watch-list", "admin", (req, _res, who) => {
     extra.prove(req, who, "watch-list-save");
     try { return { ok: true, watchList: watchList.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof WatchListProblem ? new Problem(422, error.message) : error; }

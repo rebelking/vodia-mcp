@@ -29,6 +29,37 @@ export function outagesReport(domain, history) {
   return { title: "Outage history", tenant: domain || null, headline: history.summary, rows: shown.length ? shown : [{ label: "Phones and trunks", status: "ok", note: "Nothing went down" }], outcome: history.counts.openNow ? "failed" : often ? "unchecked" : "done" };
 }
 
+const from = (row) => dots(row.countryName, row.network);
+const deviceRow = (row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "bad", note: dots(row.countryName, cut(row.ua, 80), `${row.ip} over ${row.transport}`, row.provisioned ? "provisioned by this PBX" : "NOT provisioned by this PBX") });
+export function securityWatchReport(report) {
+  const customers = report.addresses.filter((row) => row.knownAs), others = report.addresses.filter((row) => !row.knownAs), line = (row) => dots(from(row), `blocked ${plural(row.times, "time")}`, row.traffic.join(" and "), cut(row.reasons.join("; "), 90), `last ${when(row.last)}`);
+  const rows = [
+    ...customers.map((row) => ({ label: `${row.ip} is one of yours`, status: "bad", note: dots(cut(row.knownAs, 160), line(row)) })),
+    ...report.devicesAbroad.map(deviceRow),
+    ...report.signIns.map((row) => ({ label: `Sign-in: ${cut(row.account, 60)}`, status: "bad", note: dots(row.why, row.ip, from(row), when(row.at)) })),
+    ...others.map((row) => ({ label: row.ip, status: "unchecked", note: line(row) })),
+  ];
+  const notes = [
+    ...(report.byCountry.length ? [{ label: "Where from", status: "ok", note: report.byCountry.slice(0, 6).map((row) => `${row.name} ${row.count}`).join(", ") }] : []),
+    { label: "Blocked right now", status: "ok", note: report.blockedNow.length ? cut(report.blockedNow.map((row) => `${row.ip} (${row.secondsLeft} s left)`).join(", "), 300) : "Nobody" },
+    ...(report.watch.lastError ? [{ label: "The PBX could not be read", status: "bad", note: cut(report.watch.lastError) }] : []),
+    ...(!report.location.ready ? [{ label: "Location", status: "unchecked", note: cut(report.location.error || "The location files are still being downloaded.") }] : []),
+  ];
+  return { title: "PBX security", headline: report.summary, rows: [...notes, ...limit(rows, "Ask for fewer hours to see them.")], outcome: customers.length || report.devicesAbroad.length || report.signIns.length ? "failed" : report.totals.blocks ? "unchecked" : "done" };
+}
+export function securityAddressReport(at) {
+  const now = at.blockedNow[0], rows = [
+    { label: "Where", status: at.country || at.private ? "ok" : "unchecked", note: from(at) || "Unknown" },
+    { label: "Used on this PBX by", status: "ok", note: at.knownAs ? cut(at.knownAs, 300) : "Nobody that is signed in now" },
+    ...at.devices.map((row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "ok", note: dots(cut(row.ua, 80), row.transport, row.kind, row.provisioned ? "provisioned by this PBX" : "not provisioned by this PBX") })),
+    { label: "Blocked now", status: now ? "bad" : "ok", note: now ? `${now.traffic}: ${now.reason}, ${now.secondsLeft} seconds left` : "No" },
+    ...(at.blocks ? [{ label: "Blocked before", status: "unchecked", note: dots(plural(at.blocks.times, "time"), at.blocks.reasons.join("; "), `first ${when(at.blocks.first)}`, `last ${when(at.blocks.last)}`) }] : []),
+    ...at.setByHand.map((row) => ({ label: row.allow ? "Allowed by hand" : "Blocked by hand", status: "ok", note: dots(`${row.ip}/${Math.min(row.mask, 128)}`, cut(row.comment)) })),
+  ];
+  const headline = now && at.knownAs ? "The PBX is blocking an address that a customer uses." : now ? "The PBX is blocking it now." : at.blocks ? `Blocked ${plural(at.blocks.times, "time")} before, not now.` : at.knownAs ? "In use on this PBX, and not blocked." : "Not seen on this PBX.";
+  return { title: `Address ${at.ip}`, headline, rows, outcome: now && at.knownAs ? "failed" : now || at.blocks ? "unchecked" : "done" };
+}
+
 export function watchListReport(list) {
   const phone = (row) => `${row.extension}${row.domain === "*" ? " on every tenant" : ` on ${row.domain}`}${row.wait !== undefined ? ` after ${row.wait} min` : ""}`;
   const names = (rows) => cut(`${rows.slice(0, 12).map(phone).join(", ")}${rows.length > 12 ? ` and ${rows.length - 12} more` : ""}`, 500);

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-bulkdel-")), port = 35100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-bulkdel-")), port = 13000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", deletes = [];
 // Accounts on the stand-in PBX. 2046-2050 have a bulk-import name; 3000 is a phone that keeps re-registering.
 const accounts = new Map([

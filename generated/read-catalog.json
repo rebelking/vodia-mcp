@@ -3028,7 +3028,20 @@
       "tags": [
         "Authentication"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "type",
+          "in": "query",
+          "required": false,
+          "description": "blocklist for the PBX's record of blocked addresses, connections for the connection counts. Leave out for the access list as it is now.",
+          "type": "string",
+          "enum": [
+            "blocklist",
+            "connections"
+          ],
+          "example": "blocklist"
+        }
+      ],
       "callable": true,
       "blockedReason": null
     },

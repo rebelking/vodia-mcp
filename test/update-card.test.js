@@ -15,7 +15,7 @@ const pbx = createServer((req, res) => { res.setHeader("content-type", "applicat
 const running = [];
 
 async function start(label, buildText) {
-  const port = 39100 + (process.pid % 400) * 2 + running.length, base = `http://127.0.0.1:${port}`, sub = join(dir, label);
+  const port = 30000 + (process.pid % 400) * 2 + running.length, base = `http://127.0.0.1:${port}`, sub = join(dir, label);
   const buildFile = join(dir, `${label}-build.txt`);
   if (buildText) writeFileSync(buildFile, buildText);
   const env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, `${label}.db`), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",

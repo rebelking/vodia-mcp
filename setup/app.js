@@ -162,6 +162,7 @@ const HELP = {
   trends: ["Two graphs over time. One counts the changes made on your phone system. The other shows how calls sounded, from 1 (bad) to 5 (perfect)."],
   "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
   "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
+  security: ["The server reads the PBX every few seconds and keeps what it blocked for 90 days. The country is where the network is registered, so a VPN or a mobile network can show another place."],
   watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
   calls: ["Every call on your phone system. Open one to see what happened, how it sounded, and the technical log for support."],
   "Steps of the call": ["The call from start to end: who rang, for how long, who picked up and who hung up."],
@@ -496,10 +497,10 @@ function newBuild(state) {
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
 // Connections comes first: a reseller starts by connecting the PBX.
-const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
+const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch", "security"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", security: "Security", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
@@ -639,6 +640,7 @@ function setupPage(state, link) {
     trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
     find: () => [pageTitle(PAGES[id], "See where bad sound or dropped calls come from, and how to prove it.", id), findCards()],
     watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
+    security: () => [pageTitle(PAGES[id], "Who is trying to get into your PBX, and where your phones are.", id), securityCards()],
     permissions: () => permissionsPage(state, refresh),
     people: () => peoplePage(state, refresh, showLink, link),
     apps: () => onePage(id, section("", "", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))),
@@ -991,6 +993,7 @@ function updatesCard() {
 }
 // Line icons for the left menu. Fixed strings written here, never page data.
 const ICONS = {
+  security: '<path d="M12 3l7 3v5c0 5-3 8.500-7 10-4-1.500-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5M10 21v-6h4v6"/>',
   permissions: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
@@ -1375,6 +1378,48 @@ function outagesCard() {
   range.addEventListener("change", load); show.addEventListener("change", () => data && draw());
   load();
   return section("\u21ba", "", "What happened", "Phones that lost their registration, trunks that went down and call quality problems, newest first.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range), h("div", {}, show)), list));
+}
+// Security: blocked addresses, devices in unexpected countries, sign-ins after many failures, and the alert settings.
+function securityCards() {
+  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), options = h("div", { className: "stack" });
+  const range = h("select", { "aria-label": "How far back" }, ...[[24, "Last 24 hours"], [168, "7 days"], [720, "30 days"], [2160, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
+  const where = (row) => h("div", {}, row.countryName, row.network && h("div", { className: "muted small" }, row.network));
+  const table = (heads, rows) => h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell)))))));
+  const draw = (data) => {
+    const urgent = data.totals.customersBlocked || data.totals.devicesAbroad || data.totals.signIns;
+    list.replaceChildren(...[note(urgent ? "bad" : "good", data.summary),
+      data.watch.lastError && note("bad", `The PBX could not be read: ${data.watch.lastError}`),
+      !data.location.ready && note("note", data.location.error || "Countries show up once the location files are downloaded. This takes a few minutes the first time."),
+      data.addresses.length > 0 && h("h3", {}, "Blocked by the PBX"),
+      data.addresses.length > 0 && table(["Address", "From", "Traffic", "Times", "Last"], data.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "inuse small" }, `In use: ${row.knownAs}`)), where(row), h("div", {}, row.traffic.join(", "), h("div", { className: "muted small" }, row.reasons.join("; "))), String(row.times), whenText(row.last)])),
+      data.devicesAbroad.length > 0 && h("h3", {}, "Signed in from an unexpected country"),
+      data.devicesAbroad.length > 0 && table(["Extension", "From", "Device", "Provisioned here"], data.devicesAbroad.map((row) => [h("div", {}, h("b", {}, row.user), h("div", { className: "muted small" }, row.domain)), where(row), h("div", {}, row.ua || "Unknown", h("div", { className: "muted small" }, `${row.ip} over ${row.transport}`)), row.provisioned ? "Yes" : "No"])),
+      data.signIns.length > 0 && h("h3", {}, "Web sign-ins to look at"),
+      data.signIns.length > 0 && table(["Account", "From", "Why", "When"], data.signIns.map((row) => [row.account, h("div", {}, row.ip, where(row)), row.why, whenText(row.at)])),
+      h("p", { className: "muted small" }, h("a", { href: "https://db-ip.com", target: "_blank", rel: "noopener" }, "IP Geolocation by DB-IP"), data.location.date ? `, ${data.location.date}` : "")].filter(Boolean));
+    if (!options.childNodes.length) drawOptions(data.settings);
+  };
+  const load = async () => { try { draw(await api(`/security?hours=${range.value}`)); } catch (error) { list.replaceChildren(note("bad", error.message)); } };
+  range.addEventListener("change", load);
+  const ip = field("IP address", { required: true, placeholder: "203.0.113.7", autocomplete: "off" });
+  const check = form([ip.box], "Check address", "Checking\u2026", async () => {
+    const at = await api("/security/address?" + new URLSearchParams({ ip: ip.input.value.trim() })), now = at.blockedNow[0];
+    found.replaceChildren(note(now ? "bad" : "good", h("p", {}, h("b", {}, at.ip), " ", [at.countryName, at.network].filter(Boolean).join(", ")), h("p", {}, at.knownAs ? `Used by ${at.knownAs}.` : "Nobody signed in to this PBX uses it now."), h("p", {}, now ? `Blocked now: ${now.reason}, ${now.secondsLeft} seconds left.` : at.blocks ? `Not blocked now. Blocked ${at.blocks.times} time${at.blocks.times === 1 ? "" : "s"} before.` : "Never blocked.")));
+  });
+  function drawOptions(settings) {
+    const spot = h("div", { className: "stack" }), radio = (value, text) => { const input = h("input", { type: "radio", name: "sec-alerts", id: "r" + ++ids, checked: settings.alerts === value }); return { input, value, row: h("label", { className: "check", htmlFor: input.id }, input, text) }; };
+    const choices = [radio("all", "Every new address the PBX blocks, and everything below"), radio("serious", "Only serious ones: a customer is blocked, an attack keeps going, a phone or sign-in from another country"), radio("off", "None. The report is still kept")];
+    const countries = field("Expected countries", { value: settings.countries.join(", "), placeholder: settings.expected.slice(0, 6).join(", ") || "US, CA, DO", autocomplete: "off" }, "Two-letter codes. Leave empty to use each tenant's country code from the PBX.");
+    const failures = field("Failed sign-ins before an alert", { type: "number", min: 1, max: 1000, value: String(settings.failures) });
+    options.replaceChildren(form([h("fieldset", { className: "stack" }, h("legend", {}, "Alert me about"), choices.map((choice) => choice.row)), countries.box, failures.box, spot], "Save", "Saving\u2026", async () => {
+      await sure("/security/settings", { alerts: choices.find((choice) => choice.input.checked)?.value || "all", countries: countries.input.value, failures: Number(failures.input.value) });
+      spot.replaceChildren(note("good", "Saved.")); load();
+    }));
+  }
+  load();
+  return h("div", {}, section("\u26e8", "", "What happened", "Addresses the PBX blocked, devices in other countries and sign-ins to look at.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range)), list)),
+    section("?", "", "Check an address", "Country, network, and whether one of your phones or trunks uses it. The address is looked up on this server.", null, check, found),
+    section("\u2699", "", "Alerts", "They go where your other alerts go: see Outages and watch list.", null, options));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.
 function watchListCard() {

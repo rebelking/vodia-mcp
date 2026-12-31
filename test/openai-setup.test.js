@@ -11,7 +11,7 @@ import { pretendAcme } from "./acme-helper.js";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { openAiSetup, findWebhook, isPublicName, CALL_EVENT } from "../openai-setup-v1.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-openai-")), port = 39700 + (process.pid % 800), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-openai-")), port = 18000 + (process.pid % 800), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", D = "one.example.com", PROJECT = "proj_abcDEF1234567890";
 const SHARED = "sk-proj-" + "Shared1234567890abcdef".repeat(2), OWN = "sk-proj-" + "Tenant0987654321fedcba".repeat(2), SECRET = "whsec_never_show_this_1234567890";
 let trunks = [{ id: "3", name: "Carrier", disabled: "false", registrar: "sip.example.net" }];

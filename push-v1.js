@@ -95,8 +95,8 @@ export function createPush({ db, publicBase, audit = () => {}, sender = webpush 
     if (!rows.length) return Promise.resolve(tell({ devices: 0, sent: 0, failed: 0, removed: 0, attempts: 0, phones: [], why: "no phone has notifications turned on for an administrator" }));
     const where = event.domain ? ` on ${plain(event.domain, 80)}` : "";
     const title = event.type === "trouble" ? plain(event.title, 80) || "PBX trouble" : plain(event.title, 80) || "Back to normal";
-    const body = event.type === "trouble" ? `${plain(event.detail, 120) || "The watch noticed this."}${where}` : `Cleared${where}.`;
-    return deliver(rows, { title, body, url: `${publicBase}/setup#watch`, tag: `watch:${plain(event.id, 120)}` }).then(tell, (error) => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [], why: errorText(error) }));
+    const body = event.type === "trouble" ? `${plain(event.detail, event.kind === "security" ? 220 : 120) || "The watch noticed this."}${where}` : `Cleared${where}.`;
+    return deliver(rows, { title, body, url: `${publicBase}/setup#${event.kind === "security" ? "security" : "watch"}`, tag: `watch:${plain(event.id, 120)}` }).then(tell, (error) => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [], why: errorText(error) }));
   }
   // A test watch alert to every administrator's phone, so the whole chain can be checked without a phone going down.
   function testAlert(adminIds) {

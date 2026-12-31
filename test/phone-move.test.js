@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-phone-")), port = 38300 + (process.pid % 700), base = `http://127.0.0.1:${port}`, PASSWORD = "a long password";
+const dir = mkdtempSync(join(tmpdir(), "vodia-phone-")), port = 23000 + (process.pid % 700), base = `http://127.0.0.1:${port}`, PASSWORD = "a long password";
 const A = "one.example.com", B = "two.example.com", MAC = "249AD8000001", SERIAL = "201213F1000SECRET";
 const macs = { [A]: { [MAC]: { address: MAC, extensions: ["2346"], vendor: "Yealink", model: "T44W", pin: SERIAL, name: "Desk", siptrans: "", prov_t38: "" } }, [B]: {} }, seen = [];
 let refuseB = false, ignoreRemove = false;

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-oai-")), port = 39100 + (process.pid % 700), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-oai-")), port = 19000 + (process.pid % 700), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
 const trunks = [], posted = [];
 const pbx = createServer((req, res) => {

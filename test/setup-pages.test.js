@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { callRecord, callRow } from "./call-record-helper.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-pages-")), port = 38200 + (process.pid % 700), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-pages-")), port = 27000 + (process.pid % 700), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", AUDIT = join(dir, "audit.jsonl");
 const CALL = callRecord({ id: 7 });
 let down = false, reads = 0, server, env, cookie, csrf;

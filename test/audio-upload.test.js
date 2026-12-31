@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-audio-")), port = 37100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-audio-")), port = 12000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
 const slots = {}, uploads = [];
 let attendant = { wavfile: "", primary: "700" };

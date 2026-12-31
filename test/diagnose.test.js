@@ -108,7 +108,7 @@ test("with no evidence it says so and asks for a capture", () => {
   assert.equal(result.verdict, "unknown"); assert.match(result.needMore[0], /packet capture/);
 });
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-diag-")), port = 39900 + (process.pid % 600), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-diag-")), port = 14000 + (process.pid % 600), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
 const pbx = createServer((req, res) => {
   const parts = []; req.on("data", (part) => parts.push(part)); req.on("end", () => {

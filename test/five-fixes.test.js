@@ -13,7 +13,7 @@ import { systemSettingsChange, tenantNamesOf } from "../admin.js";
 import { takeSnapshot } from "../snapshots-v1.js";
 
 const certs = makeCerts();
-const dir = mkdtempSync(join(tmpdir(), "vodia-five-")), port = 41100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-five-")), port = 15000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", saves = [];
 // The shape a real PBX 70.10 answers with: numbered, not a list.
 let domains = { 1: { name: "one.example.com", alias: ["one.example.com"] }, 2: { name: "two.example.com", alias: ["two.example.com"] } };
