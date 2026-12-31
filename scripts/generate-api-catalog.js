@@ -141,6 +141,8 @@ const document = YAML.parse(await loadSpec());
 const PORTAL_PARAMETERS = { get_rest_system_access: [
   // Not in the specification, but on doc.vodia.com under Vodia Monitor, Blocked IPs.
   { name: "type", in: "query", required: false, description: "blocklist for the PBX's record of blocked addresses, connections for the connection counts. Leave out for the access list as it is now.", type: "string", enum: ["blocklist", "connections"], example: "blocklist" },
+  { name: "page", in: "query", required: false, description: "Page number, from 1. Only with type.", type: "string", enum: null, example: "1" },
+  { name: "size", in: "query", required: false, description: "Rows per page. Only with type; the PBX gives 1 without it.", type: "string", enum: null, example: "100" },
 ], get_rest_domain_domain_generated: [
   { name: "id", in: "query", required: false, description: "Number of one file in the history. Gives the text of that file as it was sent to the phone, with passwords hidden.", type: "string", enum: null, example: null },
 ], get_rest_user_account_buttons: [

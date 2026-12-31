@@ -36,16 +36,17 @@ export function securityWatchReport(report) {
   const rows = [
     ...customers.map((row) => ({ label: `${row.ip} is one of yours`, status: "bad", note: dots(cut(row.knownAs, 160), line(row)) })),
     ...report.devicesAbroad.map(deviceRow),
-    ...report.signIns.map((row) => ({ label: `Sign-in: ${cut(row.account, 60)}`, status: "bad", note: dots(row.why, row.ip, from(row), when(row.at)) })),
+    ...report.signIns.map((row) => ({ label: `Sign-in: ${cut(row.account, 60)}`, status: row.own ? "unchecked" : "bad", note: dots(row.why, row.own && "from a place your phones or access list know", row.ip, from(row), when(row.at)) })),
     ...others.map((row) => ({ label: row.ip, status: "unchecked", note: line(row) })),
   ];
   const notes = [
     ...(report.byCountry.length ? [{ label: "Where from", status: "ok", note: report.byCountry.slice(0, 6).map((row) => `${row.name} ${row.count}`).join(", ") }] : []),
+    ...(report.connections.addresses.length ? [{ label: "Most connections", status: "ok", note: cut(report.connections.addresses.slice(0, 5).map((row) => `${row.ip} ${row.connections} (${row.countryName}${row.knownAs ? ", yours" : ""})`).join(", "), 400) }] : []),
     { label: "Blocked right now", status: "ok", note: report.blockedNow.length ? cut(report.blockedNow.map((row) => `${row.ip} (${row.secondsLeft} s left)`).join(", "), 300) : "Nobody" },
     ...(report.watch.lastError ? [{ label: "The PBX could not be read", status: "bad", note: cut(report.watch.lastError) }] : []),
     ...(!report.location.ready ? [{ label: "Location", status: "unchecked", note: cut(report.location.error || "The location files are still being downloaded.") }] : []),
   ];
-  return { title: "PBX security", headline: report.summary, rows: [...notes, ...limit(rows, "Ask for fewer hours to see them.")], outcome: customers.length || report.devicesAbroad.length || report.signIns.length ? "failed" : report.totals.blocks ? "unchecked" : "done" };
+  return { title: "PBX security", headline: report.summary, rows: [...notes, ...limit(rows, "Ask for fewer hours to see them.")], outcome: customers.length || report.devicesAbroad.length || report.totals.signIns ? "failed" : report.totals.blocks ? "unchecked" : "done" };
 }
 export function securityAddressReport(at) {
   const now = at.blockedNow[0], rows = [
@@ -53,6 +54,7 @@ export function securityAddressReport(at) {
     { label: "Used on this PBX by", status: "ok", note: at.knownAs ? cut(at.knownAs, 300) : "Nobody that is signed in now" },
     ...at.devices.map((row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "ok", note: dots(cut(row.ua, 80), row.transport, row.kind, row.provisioned ? "provisioned by this PBX" : "not provisioned by this PBX") })),
     { label: "Blocked now", status: now ? "bad" : "ok", note: now ? `${now.traffic}: ${now.reason}, ${now.secondsLeft} seconds left` : "No" },
+    ...(at.connections ? [{ label: "Connections", status: "ok", note: dots(`${at.connections.connections} in the PBX's record`, `at most ${at.connections.busiest} at a time`, at.connections.last && `last ${at.connections.last} PBX time`) }] : []),
     ...(at.blocks ? [{ label: "Blocked before", status: "unchecked", note: dots(plural(at.blocks.times, "time"), at.blocks.reasons.join("; "), `first ${when(at.blocks.first)}`, `last ${when(at.blocks.last)}`) }] : []),
     ...at.setByHand.map((row) => ({ label: row.allow ? "Allowed by hand" : "Blocked by hand", status: "ok", note: dots(`${row.ip}/${Math.min(row.mask, 128)}`, cut(row.comment)) })),
   ];

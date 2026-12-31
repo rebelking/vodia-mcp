@@ -1395,7 +1395,10 @@ function securityCards() {
       data.devicesAbroad.length > 0 && h("h3", {}, "Signed in from an unexpected country"),
       data.devicesAbroad.length > 0 && table(["Extension", "From", "Device", "Provisioned here"], data.devicesAbroad.map((row) => [h("div", {}, h("b", {}, row.user), h("div", { className: "muted small" }, row.domain)), where(row), h("div", {}, row.ua || "Unknown", h("div", { className: "muted small" }, `${row.ip} over ${row.transport}`)), row.provisioned ? "Yes" : "No"])),
       data.signIns.length > 0 && h("h3", {}, "Web sign-ins to look at"),
-      data.signIns.length > 0 && table(["Account", "From", "Why", "When"], data.signIns.map((row) => [row.account, h("div", {}, row.ip, where(row)), row.why, whenText(row.at)])),
+      data.signIns.length > 0 && table(["Account", "From", "Why", "When"], data.signIns.map((row) => [row.account, h("div", {}, row.ip, where(row)), h("div", {}, row.why, row.own && h("div", { className: "muted small" }, "From a place your phones or access list know")), whenText(row.at)])),
+      data.connections.addresses.length > 0 && h("h3", {}, "Most connections"),
+      data.connections.addresses.length > 0 && h("p", { className: "muted small" }, `Every address that connected, blocked or not. The PBX's own record, ${data.connections.from} to ${data.connections.to}, PBX time.`),
+      data.connections.addresses.length > 0 && table(["Address", "From", "Connections", "Last"], data.connections.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "muted small" }, `In use: ${row.knownAs}`)), where(row), h("div", {}, String(row.connections), h("div", { className: "muted small" }, `at most ${row.busiest} at a time`)), row.last])),
       h("p", { className: "muted small" }, h("a", { href: "https://db-ip.com", target: "_blank", rel: "noopener" }, "IP Geolocation by DB-IP"), data.location.date ? `, ${data.location.date}` : "")].filter(Boolean));
     if (!options.childNodes.length) drawOptions(data.settings);
   };

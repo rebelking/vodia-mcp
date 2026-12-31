@@ -3,10 +3,13 @@
 - New page **Security**, under Activity. Every 5 seconds it reads which addresses the PBX is blocking and keeps them for 90 days: country, network, web or SIP, the PBX's reason, how many times, first and last.
 - It alerts on a new blocked address, an address that keeps coming back, a **customer or trunk that is blocked**, a phone signed in from an unexpected country, and a web sign-in after many failed tries. A device alert says whether this PBX provisioned it. Alerts go where your other alerts go. During a flood you get one alert, not hundreds.
 - Expected countries come from each tenant's country code. You can set your own list, choose serious alerts only, or turn them off.
+- It also reads the PBX's own block history, so blocks from before the watch started and very short ones are in the report too.
+- **Most connections** shows which addresses connect to the PBX most, blocked or not.
+- Many failed tries from an address you allowed by hand, or where your phones are, are shown but raise no alert.
 - New tools for the AI app: **get_security_report** and **check_ip_address**. Both only read. Nothing on the PBX is blocked or unblocked.
 - Countries and networks come from two DB-IP Lite files that the server downloads once a month (`download.db-ip.com`). Addresses are looked up on your server and sent nowhere. `VODIA_GEO=off` stops the download.
-- The PBX only lists an address while it is blocked, so a block that ends between two looks can be missed. Tries that never lead to a block are not in the report.
-- `get_rest_system_access` takes `type`: `blocklist` or `connections`.
+- Failed tries that never lead to a block or a sign-in are not in the report.
+- `get_rest_system_access` takes `type` (`blocklist` or `connections`), `page` and `size`.
 
 ## December 30, 2026 — Certificates page: every check on its own line
 
