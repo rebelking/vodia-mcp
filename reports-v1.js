@@ -68,8 +68,8 @@ export function securityAddressReport(at) {
     ...(at.blocks ? [{ label: "Blocked before", status: "unchecked", note: dots(plural(at.blocks.times, "time"), at.blocks.reasons.join("; "), `first ${when(at.blocks.first)}`, `last ${when(at.blocks.last)}`) }] : []),
     ...at.setByHand.map((row) => ({ label: row.allow ? "Allowed by hand" : "Blocked by hand", status: "ok", note: dots(`${row.ip}/${Math.min(row.mask, 128)}`, cut(row.comment)) })),
   ];
-  const headline = now && at.knownAs ? "The PBX is blocking an address that a customer uses." : now ? "The PBX is blocking it now." : at.blocks ? `Blocked ${plural(at.blocks.times, "time")} before, not now.` : at.knownAs ? "In use on this PBX, and not blocked." : "Not seen on this PBX.";
-  return { title: `Address ${at.ip}`, headline, rows, outcome: now && at.knownAs ? "failed" : now || at.blocks ? "unchecked" : "done" };
+  const headline = now && at.knownAs ? "The PBX is blocking an address that a customer uses." : now ? "The PBX is blocking it now." : at.blocks ? `Blocked ${plural(at.blocks.times, "time")} before, not now.` : at.knownAs ? "In use on this PBX, and not blocked." : at.connections ? `Connected ${plural(at.connections.connections, "time")} in the last day and was never blocked. Nobody signed in to this PBX uses it.` : "Not seen on this PBX.";
+  return { title: `Address ${at.ip}`, headline, rows, outcome: (now && at.knownAs) || (!at.knownAs && at.threat?.level === "high") ? "failed" : now || at.blocks || (at.connections && !at.knownAs) ? "unchecked" : "done" };
 }
 
 export function watchListReport(list) {

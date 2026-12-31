@@ -12,6 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { addressOf, inRange, locate, updateGeoFiles, useGeoFiles } from "../geo-v1.js";
 import { checkSettings, countriesOfCode, createSecurityWatch, readAccess, readConnections, readDevices, readHistory, readPages, securityNews } from "../security-watch-v1.js";
 import { createThreatCheck, readAbuse, readDbip, readDrop, readRegistry, threatText } from "../threat-v1.js";
+import { securityAddressReport } from "../reports-v1.js";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 
 const GEO = new URL("./geo/", import.meta.url).pathname, MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
@@ -243,6 +244,12 @@ test("only strangers are looked up, and the alert and the report say who they ar
   assert.equal((await watch.investigate("203.0.113.77")).threat, null); assert.equal((await watch.investigate("192.0.2.61")).threat.level, "high", "asked for by hand");
   assert.ok(!calls.some((url) => /203\.0\.113\.77|192\.0\.2\.50/.test(url)), "a customer and this server are never sent anywhere");
   const report = watch.report(); assert.equal(report.addresses.find((item) => item.ip === "198.51.100.7").threat.level, "high"); assert.equal(report.connections.addresses.find((item) => item.ip === "192.0.2.60").threat.level, "high");
+});
+
+test("an address that connects a lot and was never blocked is not called unseen", () => {
+  const { watch } = make(), { headline } = securityAddressReport(watch.address("192.0.2.77")); assert.equal(headline, "Not seen on this PBX.");
+  watch.sawConnections([{ local: "192.0.2.250:80", remote: "192.0.2.77", count: 730, time: "301220262154" }]);
+  const report = securityAddressReport(watch.address("192.0.2.77")); assert.match(report.headline, /Connected 730 times in the last day and was never blocked/); assert.equal(report.outcome, "unchecked");
 });
 
 // The whole way: a pretend PBX, the server, the AI tools and the setup page.
