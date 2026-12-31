@@ -36,7 +36,7 @@ export function securityWatchReport(report) {
   const rows = [
     ...customers.map((row) => ({ label: `${row.ip} is one of yours`, status: "bad", note: dots(cut(row.knownAs, 160), line(row)) })),
     ...report.devicesAbroad.map(deviceRow),
-    ...report.signIns.map((row) => ({ label: `Sign-in: ${cut(row.account, 60)}`, status: row.own ? "unchecked" : "bad", note: dots(row.why, row.own && "from a place your phones or access list know", row.ip, from(row), when(row.at)) })),
+    ...report.signIns.map((row) => ({ label: `Sign-in: ${cut(row.account, 60)}`, status: row.own ? "unchecked" : "bad", note: dots(row.why, row.own && "from an address your phones or access list use", row.ip, from(row), when(row.at)) })),
     ...others.map((row) => ({ label: row.ip, status: "unchecked", note: line(row) })),
   ];
   const notes = [

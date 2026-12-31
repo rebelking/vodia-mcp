@@ -1,4 +1,5 @@
 // Vodia MCP setup page: one login for the PBX connection, the AI apps and people.
+import { lookup } from "node:dns/promises";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -109,6 +110,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const security = createSecurityWatch({ db, audit, onAlert: sendAlert });
   startGeo({ dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "geo"), audit });
   startSecurityWatch({ watch: security, readPbx, audit });
+  // This server reads the PBX all day, so it is high on the list of connections. Its own address is named there.
+  const findSelf = async () => { try { security.setSelf((await lookup(new URL(process.env.PUBLIC_BASE_URL).hostname, { all: true })).map((row) => row.address)); } catch {} };
+  findSelf(); setInterval(findSelf, 6 * 3_600_000).unref();
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),

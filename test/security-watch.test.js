@@ -89,24 +89,38 @@ test("browsers and apps are named, and a phone without a MAC sign-in is not call
 
 test("a sign-in after many failures or from abroad is an alert, but not the ones from before the watch started", () => {
   const { watch, alerts, clock, open } = make(), now = clock.at / 1000;
-  watch.sawLogins([login("admin", "203.0.113.4:57234", now - 900, 29)]); assert.equal(alerts.length, 0);
-  const next = [login("eric", "203.0.113.4:1", now + 10, 2), login("admin", "203.0.113.4:2", now + 20, 29), login("admin", "198.51.100.7:3", now + 30, 0)];
+  watch.sawLogins([login("admin", "203.0.113.4:57234", now - 900, 40), login("bob", "198.51.100.7:1", now - 900, 40)]); assert.equal(alerts.length, 0);
+  const next = [login("eric", "203.0.113.4:1", now + 10, 2), login("admin", "203.0.113.4:2", now + 20, 69), login("admin", "198.51.100.7:3", now + 30, 0)];
   watch.sawLogins(next); assert.deepEqual(alerts.map((event) => event.title), ["29 failed tries, then signed in", "Sign-in from Russia"]); assert.match(alerts[0].detail, /admin \(PBX administrator\) from 203\.0\.113\.4/);
   watch.sawLogins(next); open().sawLogins(next); assert.equal(alerts.length, 2);
   assert.deepEqual(watch.report().signIns.map((row) => row.failedBefore).sort(), [0, 29]);
 });
 
 const past = (remote, seconds, extra = {}) => ({ id: Math.round(seconds), type: "conn", local: "192.0.2.250:443", remote, duration: 20, attempts: 100, time: String(seconds), ...extra });
-test("the PBX's own block history fills the gaps, counts nothing twice and stays quiet about old blocks", () => {
-  const { watch, alerts, clock } = make(), now = clock.at / 1000;
-  assert.match(watch.report().summary, /only been running since/);
-  const rows = [past("198.51.100.7", now - 5000), past("198.51.100.7", now - 4000), past("192.0.2.9", now - 80000, { local: "192.0.2.250:5060", type: "sip" })];
-  assert.equal(watch.sawHistory(rows), 3); assert.equal(watch.sawHistory(rows), 0, "the same record is read every minute"); assert.equal(alerts.length, 0);
-  let report = watch.report(); assert.equal(report.totals.blocks, 3); assert.equal(report.addresses.length, 2); assert.doesNotMatch(report.summary, /only been running/);
-  assert.deepEqual(report.byTraffic, [{ name: "Web: too many connections without signing in", count: 2 }, { name: "SIP: sip", count: 1 }]);
-  watch.sawAccess([block("203.0.113.8")]); assert.equal(watch.sawHistory([past("203.0.113.8", now - 2)]), 0, "seen live already"); assert.equal(alerts.length, 1);
-  assert.equal(watch.sawHistory([past("203.0.113.9", now - 30)]), 1); assert.equal(alerts[1].title, "PBX blocked 203.0.113.9", "a block between two looks still raises an alert");
+test("the PBX's own block history: every block counts once, and old ones raise no alert", () => {
+  const { watch, alerts, clock, open } = make(), now = clock.at / 1000;
+  // Like the real record of December 31, 2026: four blocks in a minute, each longer than the last.
+  const rows = [past("198.51.100.7", now - 4061), past("198.51.100.7", now - 4051, { local: "192.0.2.250:80" }), past("198.51.100.7", now - 4031), past("198.51.100.7", now - 4000), past("192.0.2.9", now - 80000, { local: "192.0.2.250:5060", type: "sip" })];
+  assert.equal(watch.sawHistory(rows), 5); assert.equal(watch.sawHistory(rows), 0, "the same record is read every minute"); assert.equal(open().sawHistory(rows), 0, "also after a restart"); assert.equal(alerts.length, 0);
+  const report = watch.report(); assert.equal(report.totals.blocks, 5); assert.equal(report.addresses[0].times, 4);
+  assert.deepEqual(report.byTraffic, [{ name: "Web: too many connections without signing in", count: 4 }, { name: "SIP: sip", count: 1 }]);
+  assert.doesNotMatch(report.summary, /record starts/); assert.match(watch.report({ hours: 2160 }).summary, /The record starts on \d{4}-/);
+});
+test("a block seen live and in the history counts once, whichever came first", () => {
+  const { watch, alerts, clock } = make(), at = () => clock.at / 1000, rows = [past("192.0.2.9", at() - 90000)]; watch.sawHistory(rows);
+  watch.sawAccess([block("203.0.113.8", 10)]); rows.push(past("203.0.113.8", at() - 2)); clock.at += 10_000;
+  watch.sawAccess([block("203.0.113.8", 20)]); rows.push(past("203.0.113.8", at() - 1)); clock.at += 9000; // again, for longer
+  rows.push(past("203.0.113.8", at() - 0.5)); // a third one, not seen live yet
+  assert.equal(watch.sawHistory(rows), 1); assert.equal(watch.report({ ip: "203.0.113.8" }).totals.blocks, 3);
+  clock.at += 2000; watch.sawAccess([block("203.0.113.8", 28)]); assert.equal(watch.report({ ip: "203.0.113.8" }).totals.blocks, 3, "the third one is not counted again");
+  assert.equal(alerts.length, 1); rows.push(past("203.0.113.9", at() - 1)); assert.equal(watch.sawHistory(rows), 1); assert.equal(alerts[1].title, "PBX blocked 203.0.113.9", "a block between two looks still raises an alert");
   assert.deepEqual(readHistory([{ remote: "x", time: "1" }, { remote: "1.2.3.4", time: "no" }, null]), []);
+});
+test("the failed tries are a running total: only the new ones count", () => {
+  const { watch, alerts, clock, open } = make(), now = clock.at / 1000; watch.sawLogins([login("admin", "203.0.113.4:1", now - 9, 31)]);
+  watch.sawLogins([login("admin", "203.0.113.4:2", now + 5, 33)]); assert.equal(alerts.length, 0, "two new tries");
+  open().sawLogins([login("admin", "203.0.113.4:3", now + 9, 50)]); assert.equal(alerts[0].title, "17 failed tries, then signed in");
+  watch.setSelf(["203.0.113.40", "127.0.0.1", "10.0.0.1"]); assert.equal(watch.address("203.0.113.40").knownAs, "this Vodia MCP server"); assert.equal(watch.address("127.0.0.1").knownAs, null);
 });
 test("the connection record is added up for each address", () => {
   const { watch } = make(); watch.sawDevices("a.com", [reg("2004", "tls:203.0.113.77:1", "249AD89146FF")]);

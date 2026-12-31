@@ -108,14 +108,14 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
   const again = db.prepare("UPDATE security_events SET last=?, count=count+1, longest=MAX(longest,?), known=? WHERE id=?");
   let settings = { ...DEFAULTS, ...load("settings", {}) }, told = load("told", {}), lastLogin = load("lastLogin", null);
   let access = { blocked: [], manual: [], trunks: [] }, active = new Map(), devices = new Map(), logins = [], tenants = new Map(), fresh = [];
-  let status = { watching: false, lastCheck: null, lastError: null, history: false }, started = load("started", null), connections = { from: "", to: "", addresses: [] };
+  let status = { watching: false, lastCheck: null, lastError: null, history: false }, started = load("started", null), hits = load("hits", []), early = [], lastHistory = load("lastHistory", null), tries = load("tries", {}), self = [], connections = { from: "", to: "", addresses: [] };
   if (!started) { started = now(); put.run("started", JSON.stringify(started)); }
 
   // Everything this PBX knows about an address.
   function known(ip) {
     const phones = [...devices.values()].flat().filter((device) => device.ip === ip), trunks = access.trunks.filter((row) => inRange(ip, row.ip, row.mask));
     const people = [...new Set(logins.filter((row) => row.ip === ip).map((row) => row.account))], rules = access.manual.filter((row) => inRange(ip, row.ip, row.mask));
-    const parts = [phones.length && list([...new Set(phones.map(deviceText))]), trunks.length && `trunk ${list([...new Set(trunks.map((row) => row.name))])}`, people.length && `web sign-in ${list(people)}`, rules.some((row) => row.allow) && "allowed by hand on the access list"].filter(Boolean);
+    const parts = [phones.length && list([...new Set(phones.map(deviceText))]), trunks.length && `trunk ${list([...new Set(trunks.map((row) => row.name))])}`, people.length && `web sign-in ${list(people)}`, self.includes(ip) && "this Vodia MCP server", rules.some((row) => row.allow) && "allowed by hand on the access list"].filter(Boolean);
     return { yes: parts.length > 0, text: parts.join("; "), phones, trunks: [...new Set(trunks.map((row) => row.name))], people, rules };
   }
   // One alert for one thing, again only after a while. Alerts are stored before they are sent, so a restart doesn't repeat them.
@@ -143,6 +143,9 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
       active.set(key, row.seconds);
       // The time left counts down. When it went up, the PBX blocked the address again.
       if (was !== undefined && row.seconds <= was) continue;
+      early = early.filter((item) => now() - item.at <= PAIR_MS);
+      if (take(early, row.ip, now())) continue; // the PBX's record was read just before this look
+      seenLive(row.ip);
       const traffic = trafficOf(row.type), reason = reasonOf(row.comment), hit = record("block", row.ip, traffic, reason, row.seconds, { port: row.port, mask: row.mask });
       tellBlock(row.ip, traffic, reason, hit);
     }
@@ -158,26 +161,45 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
         alert("serious", "many", HOUR, `${fresh.length} addresses blocked in an hour`, `Mostly from ${list(counts)}. Ask your AI app for a security report.`);
       } else alert("new", `block:${row.ip}`, DAY, `PBX blocked ${row.ip}`, `${from}. ${what}.`);
   }
-  // The PBX's own record. A block that was already seen live is not counted twice. Only a fresh one is an alert.
-  const near = db.prepare("SELECT * FROM security_events WHERE kind='block' AND ip=? AND first<=? AND last>=? ORDER BY last DESC LIMIT 1");
+  // The PBX's own record, read once a minute. Each of its rows is one block. A row that belongs to a block seen live is
+  // paired with it, one to one, so nothing counts twice and quick blocks after each other all count. Only a fresh one is an alert.
+  const around = db.prepare("SELECT * FROM security_events WHERE kind='block' AND ip=? AND first<=? AND last>=? ORDER BY last DESC LIMIT 1");
   const widen = db.prepare("UPDATE security_events SET first=MIN(first,?), last=MAX(last,?), count=count+1, longest=MAX(longest,?) WHERE id=?");
+  const PAIR_MS = 30_000;
+  const take = (items, ip, at) => { const index = items.findIndex((item) => item.ip === ip && Math.abs(item.at - at) <= PAIR_MS); if (index < 0) return false; items.splice(index, 1); return true; };
+  const seenLive = (ip) => { hits = [...hits.filter((item) => now() - item.at < 10 * 60_000), { ip, at: now() }].slice(-2000); put.run("hits", JSON.stringify(hits)); };
   function sawHistory(data) {
-    let added = 0;
-    for (const row of readHistory(data)) {
-      if (row.at > now() + HOUR || now() - row.at > KEEP_DAYS * DAY || near.get(row.ip, row.at + 60_000, row.at - 60_000)) continue;
-      const where = locate(row.ip), who = known(row.ip), same = near.get(row.ip, row.at + SAME_ATTACK_MS, row.at - SAME_ATTACK_MS);
+    const rows = readHistory(data).filter((row) => row.at <= now() + HOUR && now() - row.at < KEEP_DAYS * DAY && (lastHistory === null || row.at > lastHistory)); let added = 0, old = null;
+    if (lastHistory === null) { // the first time: build it from the record, next to what was seen live before
+      db.prepare(`DELETE FROM security_events WHERE kind='block' AND detail LIKE '%"attempts"%'`).run();
+      // Written by the first test build, which took the PBX's running total for tries just before the sign-in.
+      db.prepare("DELETE FROM security_events WHERE kind='login' AND reason LIKE 'signed in after%' AND detail NOT LIKE '%\"total\"%'").run();
+      old = db.prepare("SELECT ip, first, last FROM security_events WHERE kind='block'").all();
+    }
+    for (const row of rows) {
+      if (take(hits, row.ip, row.at) || old?.some((item) => item.ip === row.ip && row.at >= item.first - PAIR_MS && row.at <= item.last + PAIR_MS)) continue;
+      const where = locate(row.ip), who = known(row.ip), same = around.get(row.ip, row.at + SAME_ATTACK_MS, row.at - SAME_ATTACK_MS);
       if (same) widen.run(row.at, row.at, row.seconds, same.id);
       else insert.run("block", row.ip, row.traffic, row.reason, row.at, row.at, 1, row.seconds, where.country, where.network, who.text, JSON.stringify({ port: row.port, attempts: row.attempts }));
-      added += 1;
+      added += 1; if (now() - row.at < PAIR_MS) early.push({ ip: row.ip, at: row.at });
       if (now() - row.at < 10 * 60_000) tellBlock(row.ip, row.traffic, row.reason, { count: same ? same.count + 1 : 1, isNew: !same, where, who });
     }
+    if (rows.length || lastHistory === null) { lastHistory = Math.max(lastHistory || 0, ...rows.map((row) => row.at)); put.run("lastHistory", JSON.stringify(lastHistory)); put.run("hits", JSON.stringify(hits)); }
     status = { ...status, history: true };
     return added;
   }
   const sawConnections = (data) => { connections = readConnections(data); };
 
   function sawLogins(data) {
-    logins = rowsOf(data).filter((row) => row && row.address && row.stamp).map((row) => ({ ip: addressOf(row.address), account: clean(row.account, 60) || "unknown", domain: clean(row.domain, 120), at: Number(row.stamp) * 1000, failures: Number(row.failures) || 0, ok: yes(row.success), ua: clean(row.ua, 160) })).filter((row) => row.ip);
+    logins = rowsOf(data).filter((row) => row && row.address && row.stamp).map((row) => ({ ip: addressOf(row.address), account: clean(row.account, 60) || "unknown", domain: clean(row.domain, 120), at: Number(row.stamp) * 1000, total: Number(row.failures) || 0, ok: yes(row.success), ua: clean(row.ua, 160) })).filter((row) => row.ip);
+    // The PBX's number is a running total for that browser, so only what was added since its last sign-in counts.
+    const keyOf = (row) => [row.account, row.domain, row.ip, row.ua].join("|").slice(0, 300), next = { ...tries };
+    for (const row of [...logins].sort((a, b) => a.at - b.at)) {
+      const key = keyOf(row), was = next[key];
+      row.failures = was && was.total <= row.total && was.at < row.at ? row.total - was.total : row.total;
+      if (!was || row.at > was.at) next[key] = { at: row.at, total: row.total };
+    }
+    tries = Object.fromEntries(Object.entries(next).sort((a, b) => b[1].at - a[1].at).slice(0, 500)); put.run("tries", JSON.stringify(tries));
     const newest = logins.reduce((max, row) => Math.max(max, row.at), 0);
     // The first look only notes where to start: old sign-ins are in the report, not in an alert.
     if (lastLogin !== null) for (const row of logins.filter((item) => item.at > lastLogin)) {
@@ -185,7 +207,7 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
       if (!(row.failures >= settings.failures) && !away) continue;
       const own = !away && ownPlace(row.ip); // someone at the office: worth a line in the report, not an alarm
       const reason = away ? `signed in from ${where.countryName}` : `signed in after ${plural(row.failures, "failed try", "failed tries")}`;
-      record("login", row.ip, "Web", reason, 0, { account: row.account, domain: row.domain, failures: row.failures, ok: row.ok, own });
+      record("login", row.ip, "Web", reason, 0, { account: row.account, domain: row.domain, failures: row.failures, total: row.total, ok: row.ok, own });
       if (own) continue;
       alert("serious", `login:${row.account}@${row.domain}:${row.ip}:${row.at}`, DAY, away ? `Sign-in from ${where.countryName}` : `${row.failures} failed tries, then signed in`, `${row.account}${row.domain ? `@${row.domain}` : " (PBX administrator)"} from ${row.ip}. ${place(where)}${away && row.failures ? `. ${plural(row.failures, "failed try", "failed tries")} before it` : ""}.`, row.domain);
     }
@@ -233,10 +255,10 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
     const blockedNow = access.blocked.filter((row) => !only || inRange(only, row.ip, row.mask)).map((row) => ({ ip: row.ip, port: row.port || null, traffic: trafficOf(row.type), reason: reasonOf(row.comment), secondsLeft: row.seconds, ...pick(locate(row.ip)), knownAs: known(row.ip).text || null }));
     const all = [...devices.values()].flat().filter((device) => !only || device.ip === only), abroad = all.filter(away).map((device) => ({ ...device, ...pick(locate(device.ip)) }));
     const signIns = rows.filter((row) => row.kind === "login").map((row) => ({ at: row.last, ip: row.ip, countryName: row.countryName, network: row.network, account: row.detail.account, domain: row.detail.domain || null, failedBefore: row.detail.failures, why: row.reason, own: ownPlace(row.ip) && !/^signed in from/.test(row.reason) }));
-    const toCheck = signIns.filter((row) => !row.own), late = !status.history && now() - started < hours * HOUR, busy = connections.addresses.filter((row) => !only || row.ip === only).slice(0, only ? 1 : 15).map((row) => ({ ...row, ...pick(locate(row.ip)), knownAs: known(row.ip).text || null }));
+    const toCheck = signIns.filter((row) => !row.own), covered = status.history ? started - DAY : started, busy = connections.addresses.filter((row) => !only || row.ip === only).slice(0, only ? 1 : 15).map((row) => ({ ...row, ...pick(locate(row.ip)), knownAs: known(row.ip).text || null }));
     const times = blocks.reduce((total, row) => total + row.count, 0), range = hours === 24 ? "the last 24 hours" : hours % 24 ? `the last ${plural(hours, "hour")}` : `the last ${plural(hours / 24, "day")}`;
     const customers = addresses.filter((item) => item.knownAs);
-    const summary = `${times ? `In ${range} the PBX blocked ${plural(addresses.length, "address", "addresses")}, ${plural(times, "time")} in all.` : `The PBX blocked nobody in ${range}.`}${customers.length ? ` ${plural(customers.length, "of them is", "of them are")} in use by a phone, trunk or person on this PBX.` : ""}${abroad.length ? ` ${plural(abroad.length, "signed-in device is", "signed-in devices are")} outside the expected countries.` : ""}${toCheck.length ? ` ${plural(toCheck.length, "web sign-in needs", "web sign-ins need")} a look.` : ""}${late ? ` The watch has only been running since ${new Date(started).toISOString().slice(0, 16).replace("T", " ")} UTC, so earlier blocks are missing.` : ""}`;
+    const summary = `${times ? `In ${range} the PBX blocked ${plural(addresses.length, "address", "addresses")}, ${plural(times, "time")} in all.` : `The PBX blocked nobody in ${range}.`}${customers.length ? ` ${plural(customers.length, "of them is", "of them are")} in use by a phone, trunk or person on this PBX.` : ""}${abroad.length ? ` ${plural(abroad.length, "signed-in device is", "signed-in devices are")} outside the expected countries.` : ""}${toCheck.length ? ` ${plural(toCheck.length, "web sign-in needs", "web sign-ins need")} a look.` : ""}${since < covered - HOUR ? ` The record starts on ${new Date(covered).toISOString().slice(0, 10)}.` : ""}`;
     return { hours, summary, totals: { addresses: addresses.length, blocks: times, blockedNow: blockedNow.length, customersBlocked: customers.length, devices: all.length, devicesAbroad: abroad.length, signIns: toCheck.length }, blockedNow, addresses: addresses.slice(0, 200), byCountry: sum(blocks, (row) => row.countryName || "Unknown country"), byTraffic: sum(blocks, (row) => `${row.type}: ${row.reason}`), devicesAbroad: abroad, signIns, setByHand: access.manual.filter((row) => !only || inRange(only, row.ip, row.mask)).map((row) => ({ ip: row.ip, mask: row.mask, allow: row.allow, comment: row.comment, ...pick(locate(row.ip)) })),
       connections: { from: connections.from, to: connections.to, total: connections.addresses.length, addresses: busy }, settings: { ...settings, expected: homeOf("") }, location: geoStatus(), watch: { ...status, since: new Date(started).toISOString() } };
   }
@@ -250,7 +272,8 @@ export function createSecurityWatch({ db, audit = () => {}, onAlert = () => {}, 
   const view = () => ({ ...settings, expected: homeOf("") });
   const tidy = () => { db.prepare("DELETE FROM security_events WHERE last<?").run(now() - KEEP_DAYS * DAY); db.prepare("DELETE FROM security_events WHERE id<=(SELECT MAX(id) FROM security_events)-?").run(KEEP_ROWS); };
 
-  const api = { sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
+  const setSelf = (ips) => { self = [...new Set(ips.map(addressOf).filter((ip) => ip && !isPrivate(ip)))]; };
+  const api = { setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
   current = api;
   return api;
 }
