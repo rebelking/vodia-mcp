@@ -42,7 +42,7 @@ export function securityWatchReport(report) {
   ];
   const notes = [
     ...(report.byCountry.length ? [{ label: "Where from", status: "ok", note: report.byCountry.slice(0, 6).map((row) => `${row.name} ${row.count}`).join(", ") }] : []),
-    ...(report.connections.addresses.length ? [{ label: "Most connections", status: "ok", note: cut(report.connections.addresses.slice(0, 5).map((row) => `${row.ip} ${row.connections} (${row.countryName}${row.knownAs ? ", yours" : row.threat ? `, threat ${row.threat.level}` : ""})`).join(", "), 400) }] : []),
+    ...(report.connections.addresses.length ? [{ label: "Most connections", status: "ok", note: cut(report.connections.addresses.slice(0, 5).map((row) => `${row.ip} ${row.connections} (${row.countryName}${row.knownAs ? ", yours" : row.threat?.level ? `, threat ${row.threat.level}` : ""})`).join(", "), 400) }] : []),
     { label: "Blocked right now", status: "ok", note: report.blockedNow.length ? cut(report.blockedNow.map((row) => `${row.ip} (${row.secondsLeft} s left)`).join(", "), 300) : "Nobody" },
     ...(report.watch.lastError ? [{ label: "The PBX could not be read", status: "bad", note: cut(report.watch.lastError) }] : []),
     ...(report.threatCheck?.problem ? [{ label: "Threat check", status: "unchecked", note: cut(report.threatCheck.problem) }] : []),
@@ -53,7 +53,14 @@ export function securityWatchReport(report) {
 export function securityAddressReport(at) {
   const now = at.blockedNow[0], rows = [
     { label: "Where", status: at.country || at.private ? "ok" : "unchecked", note: from(at) || "Unknown" },
-    ...(at.threat ? [{ label: "Threat check", status: at.threat.level === "low" ? "ok" : "bad", note: `${threatText(at.threat)} \u00b7 DB-IP, ${when(at.threat.checkedAt)}` }] : []),
+    ...(at.threat ? [
+      { label: "Threat check", status: { low: "ok", medium: "unchecked", high: "bad" }[at.threat.level] || "unchecked", note: at.threat.level ? cut(threatText({ ...at.threat, owner: "" }), 400) : "Not on the free lists. A free AbuseIPDB key on the Security page adds other people's reports" },
+      ...(at.threat.lastReported ? [{ label: "Last reported", status: "ok", note: dots(when(at.threat.lastReported), at.threat.score !== null && `AbuseIPDB score ${at.threat.score} of 100`) }] : []),
+      ...(at.threat.owner || at.threat.abuseContact ? [{ label: "Registered to", status: "ok", note: dots(at.threat.owner, at.threat.range, at.threat.abuseContact && `complaints to ${at.threat.abuseContact}`) }] : []),
+      ...(at.threat.hostname || at.threat.usage ? [{ label: "What it is", status: "ok", note: dots(at.threat.usage, at.threat.hostname) }] : []),
+      ...(at.threat.country && at.threat.country !== at.countryName ? [{ label: "Country on AbuseIPDB", status: "ok", note: at.threat.country }] : []),
+      { label: "Asked", status: "ok", note: dots(at.threat.sources.join(", "), when(at.threat.checkedAt)) },
+    ] : []),
     { label: "Used on this PBX by", status: "ok", note: at.knownAs ? cut(at.knownAs, 300) : "Nobody that is signed in now" },
     ...at.devices.map((row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "ok", note: dots(cut(row.ua, 80), row.transport, row.kind, row.provisioned ? "provisioned by this PBX" : "not provisioned by this PBX") })),
     { label: "Blocked now", status: now ? "bad" : "ok", note: now ? `${now.traffic}: ${now.reason}, ${now.secondsLeft} seconds left` : "No" },

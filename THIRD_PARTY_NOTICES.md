@@ -25,6 +25,10 @@ The server downloads the DB-IP Lite country and network files, which are not in 
 repository: [IP Geolocation by DB-IP](https://db-ip.com), under the Creative Commons
 Attribution 4.0 International License.
 
+The threat check uses the DROP lists of [The Spamhaus Project](https://www.spamhaus.org/drop/), which the server
+downloads itself under Spamhaus' terms, and, with your own key, [AbuseIPDB](https://www.abuseipdb.com) and
+[DB-IP](https://db-ip.com). Your use of a key is under that service's terms.
+
 ## Names and trademarks
 
 The MIT License covers the code in this repository. It does not give permission to

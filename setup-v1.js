@@ -106,9 +106,10 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
   };
   // Who is knocking on the PBX, who it blocked, and signed-in devices somewhere unexpected. The location files are
-  // downloaded to this server. Only the threat check, when a person set it up, asks a service about a blocked address.
+  // downloaded to this server. The threat check goes out and asks who a blocked or flooding stranger is.
   const readPbx = async (operation, params) => (await callOperation(operation, params)).data;
-  const threats = createThreatCheck({ db, audit });
+  const threats = createThreatCheck({ db, audit, dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "threat-lists") });
+  threats.start();
   const security = createSecurityWatch({ db, audit, onAlert: sendAlert, threats });
   startGeo({ dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "geo"), audit });
   startSecurityWatch({ watch: security, threats, readPbx, audit });
@@ -558,14 +559,14 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
   // Security: blocked addresses, web sign-ins and devices abroad. Saving can switch alerts off, so it needs proof too.
   route("get", "/security", "admin", (req) => security.report({ hours: Math.min(2160, Math.max(1, Math.round(Number(req.query?.hours)) || 24)) }));
-  route("get", "/security/address", "admin", (req) => { try { return security.address(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
-  // The DB-IP key for the threat check. Typed here, checked at DB-IP, never shown again.
+  route("get", "/security/address", "admin", async (req) => { try { return await security.investigate(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
+  // The AbuseIPDB and DB-IP keys for the threat check. Typed here, checked at the service, never shown again.
   route("get", "/security/threat", "admin", () => threats.status());
   route("post", "/security/threat", "admin", async (req, _res, who) => {
     limit(req, "threat-key", 10); extra.prove(req, who, "threat-key-save");
-    try { const status = await threats.save(req.body?.key, who.user.email); threats.catchUp(security.suspects()).catch(() => {}); return status; } catch (error) { throw error instanceof ThreatProblem ? new Problem(422, error.message) : error; }
+    try { const status = await threats.save(String(req.body?.source || ""), req.body?.key, who.user.email); threats.catchUp(security.suspects()).catch(() => {}); return status; } catch (error) { throw error instanceof ThreatProblem ? new Problem(422, error.message) : error; }
   });
-  route("post", "/security/threat/remove", "admin", (req, _res, who) => { extra.prove(req, who, "threat-key-remove"); return threats.remove(who.user.email); });
+  route("post", "/security/threat/remove", "admin", (req, _res, who) => { extra.prove(req, who, "threat-key-remove"); try { return threats.remove(String(req.body?.source || ""), who.user.email); } catch (error) { throw error instanceof ThreatProblem ? new Problem(422, error.message) : error; } });
   route("post", "/security/settings", "admin", (req, _res, who) => {
     extra.prove(req, who, "security-settings-save");
     try { return { ok: true, settings: security.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; }

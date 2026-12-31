@@ -161,8 +161,8 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
         const counts = Object.entries(fresh.reduce((sum, item) => ({ ...sum, [item.country]: (sum[item.country] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([name, count]) => `${name} ${count}`);
         alert("serious", "many", HOUR, `${fresh.length} addresses blocked in an hour`, `Mostly from ${list(counts)}. Ask your AI app for a security report.`);
       } else {
-        const say = (threat) => alert("new", `block:${ip}`, DAY, `PBX blocked ${ip}`, [from, what, threatText(threat)].filter(Boolean).join(". ") + ".");
-        // With a threat check, the alert waits a few seconds for what is known about the attacker.
+        const say = (threat) => alert("new", `block:${ip}`, DAY, `PBX blocked ${ip}`, [from, threatText(threat && { ...threat, why: threat.why.slice(0, 4), owner: "" }), what].filter(Boolean).join(". ") + ".");
+        // The alert waits a few seconds, so that it can say who this is.
         if (threats?.on()) threats.check(ip).then(say, () => say(null)); else say(null);
       }
   }
@@ -193,6 +193,8 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
     status = { ...status, history: true };
     return added;
   }
+  // One address on request: a stranger is looked up now. Someone this PBX knows is not sent anywhere.
+  async function investigate(value) { const ip = addressOf(value); if (ip && threats?.on() && !isPrivate(ip) && !known(ip).yes) await threats.check(ip); return address(value); }
   // What the threat check may be asked about: strangers the PBX blocked in the last week, or that flood it. Nobody this PBX knows.
   const suspects = () => {
     const flood = connections.addresses.filter((row) => row.busiest >= 50 || row.connections >= 500).map((row) => row.ip);
@@ -283,7 +285,7 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
   const tidy = () => { db.prepare("DELETE FROM security_events WHERE last<?").run(now() - KEEP_DAYS * DAY); db.prepare("DELETE FROM security_events WHERE id<=(SELECT MAX(id) FROM security_events)-?").run(KEEP_ROWS); };
 
   const setSelf = (ips) => { self = [...new Set(ips.map(addressOf).filter((ip) => ip && !isPrivate(ip)))]; };
-  const api = { suspects, setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
+  const api = { suspects, investigate, setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
   current = api;
   return api;
 }
@@ -335,6 +337,6 @@ export function startSecurityWatch({ watch, threats = null, readPbx, audit = () 
 
 // For the AI tools: read only.
 export const securityReport = (options) => { if (!current) throw new Error("The security watch is not running on this server."); return current.report(options); };
-export const securityAddress = (ip) => { if (!current) throw new Error("The security watch is not running on this server."); return current.address(ip); };
+export const securityAddress = async (ip) => { if (!current) throw new Error("The security watch is not running on this server."); return current.investigate(ip); };
 export const securityNews = () => news.filter((item) => item.level === "serious" && Date.now() - item.at < HOUR);
 export function resetSecurityWatch() { current = null; news = []; }

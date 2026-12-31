@@ -1385,7 +1385,8 @@ function securityCards() {
   const range = h("select", { "aria-label": "How far back" }, ...[[24, "Last 24 hours"], [168, "7 days"], [720, "30 days"], [2160, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
   const where = (row) => h("div", {}, row.countryName, row.network && h("div", { className: "muted small" }, row.network));
   const table = (heads, rows) => h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell)))))));
-  const threat = (row) => row.threat && h("div", { className: "small" }, h("span", { className: `threat ${row.threat.level}` }, `Threat: ${row.threat.level}`), row.threat.why.length > 0 && ` ${row.threat.why.join(", ")}`);
+  const threat = (row) => row.threat?.level && h("div", { className: "small" }, h("span", { className: `threat ${row.threat.level}` }, `Threat: ${row.threat.level}`), row.threat.why.length > 0 && ` ${row.threat.why.join(", ")}`);
+  const profile = (at) => at.threat && h("div", { className: "stack" }, threat(at), ...[["Registered to", at.threat.owner], ["Range", at.threat.range], ["Complaints to", at.threat.abuseContact], ["Name", at.threat.hostname], ["Kind of network", at.threat.usage], ["Country on AbuseIPDB", at.threat.country !== at.countryName && at.threat.country], ["Last reported", at.threat.lastReported && new Date(at.threat.lastReported).toLocaleString()], ["Asked", at.threat.sources.join(", ")]].filter(([, text]) => text).map(([name, text]) => h("p", {}, h("b", {}, `${name}: `), text)));
   const draw = (data) => {
     const urgent = data.totals.customersBlocked || data.totals.devicesAbroad || data.totals.signIns;
     list.replaceChildren(...[note(urgent ? "bad" : "good", data.summary),
@@ -1408,7 +1409,7 @@ function securityCards() {
   const ip = field("IP address", { required: true, placeholder: "203.0.113.7", autocomplete: "off" });
   const check = form([ip.box], "Check address", "Checking\u2026", async () => {
     const at = await api("/security/address?" + new URLSearchParams({ ip: ip.input.value.trim() })), now = at.blockedNow[0];
-    found.replaceChildren(note(now ? "bad" : "good", h("p", {}, h("b", {}, at.ip), " ", [at.countryName, at.network].filter(Boolean).join(", ")), h("p", {}, at.knownAs ? `Used by ${at.knownAs}.` : "Nobody signed in to this PBX uses it now."), h("p", {}, now ? `Blocked now: ${now.reason}, ${now.secondsLeft} seconds left.` : at.blocks ? `Not blocked now. Blocked ${at.blocks.times} time${at.blocks.times === 1 ? "" : "s"} before.` : "Never blocked.")));
+    found.replaceChildren(note(now ? "bad" : "good", h("p", {}, h("b", {}, at.ip), " ", [at.countryName, at.network].filter(Boolean).join(", ")), h("p", {}, at.knownAs ? `Used by ${at.knownAs}.` : "Nobody signed in to this PBX uses it now."), h("p", {}, now ? `Blocked now: ${now.reason}, ${now.secondsLeft} seconds left.` : at.blocks ? `Not blocked now. Blocked ${at.blocks.times} time${at.blocks.times === 1 ? "" : "s"} before.` : "Never blocked."), profile(at)));
   });
   function drawOptions(settings) {
     const spot = h("div", { className: "stack" }), radio = (value, text) => { const input = h("input", { type: "radio", name: "sec-alerts", id: "r" + ++ids, checked: settings.alerts === value }); return { input, value, row: h("label", { className: "check", htmlFor: input.id }, input, text) }; };
@@ -1421,16 +1422,22 @@ function securityCards() {
     }));
   }
   load();
-  const paintKey = (at) => {
-    const box = h("div", { className: "stack" }), key = field("DB-IP key", { type: "password", autocomplete: "off", spellcheck: false, placeholder: at.on ? `Saved, ends in ${at.endsWith}. Type a new one to replace it.` : "Paste the key from your DB-IP account" }, at.on ? `Saved by ${at.savedBy} on ${new Date(at.savedAt).toLocaleString()}. ${at.today} of at most ${at.perDay} lookups used today.` : "Needs the Extended plan. The key is checked when you save it.");
-    const remove = at.on ? h("button", { type: "button" }, "Remove") : null;
-    remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paintKey(await sure("/security/threat/remove", {}))));
-    keySpot.replaceChildren(...[at.problem && note("bad", at.problem), form([key.box], at.on ? "Replace key" : "Save key", "Checking\u2026", async () => { const next = await sure("/security/threat", { key: key.input.value }); key.input.value = ""; paintKey(next); setTimeout(load, 4000); }, remove), box].filter(Boolean));
+  const paintKey = (all) => {
+    const card = (source, help) => {
+      const at = all.keys[source], box = h("div", { className: "stack" }), key = field(`${at.label} key`, { type: "password", autocomplete: "off", spellcheck: false, placeholder: at.on ? `Saved, ends in ${at.endsWith}. Type a new one to replace it.` : `Paste the key from your ${at.label} account` }, at.on ? `Saved by ${at.savedBy} on ${new Date(at.savedAt).toLocaleString()}. ${at.today} of at most ${at.perDay} lookups used today.` : "Not saved yet. The key is checked when you save it.");
+      const remove = at.on ? h("button", { type: "button" }, "Remove") : null;
+      remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paintKey(await sure("/security/threat/remove", { source }))));
+      return h("div", { className: "card stack" }, help, at.problem && note("bad", at.problem), form([key.box], at.on ? "Replace key" : "Save key", "Checking\u2026", async () => { const next = await sure("/security/threat", { source, key: key.input.value }); key.input.value = ""; paintKey(next); setTimeout(load, 6000); }, remove), box);
+    };
+    const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
+    keySpot.replaceChildren(h("p", { className: "muted" }, all.on ? `Always asked, no key needed: the IP registry (owner and where to complain), the address's own name, and Spamhaus DROP (criminal networks${all.spamhaus ? `, list of ${all.spamhaus}` : ", list not downloaded yet"}).` : "Lookups are turned off on this server."),
+      card("abuseipdb", h("p", {}, h("b", {}, "Recommended, free. "), "How many people reported an address, for what, and when last. Make a free account at ", link("https://www.abuseipdb.com/api", "AbuseIPDB"), " and create an API key there.")),
+      card("dbip", h("p", {}, h("b", {}, "Optional, paid. "), "Better at finding VPNs and proxies. Needs the Extended plan of ", link("https://db-ip.com/api/extended", "DB-IP"), ".")));
   };
   api("/security/threat").then(paintKey).catch((error) => keySpot.replaceChildren(note("bad", error.message)));
   return h("div", {}, section("\u26e8", "", "What happened", "Addresses the PBX blocked, devices in other countries and sign-ins to look at.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range)), list)),
-    section("?", "", "Check an address", "Country, network, and whether one of your phones or trunks uses it. The address is looked up on this server.", null, check, found),
-    section("!", "", "Threat check", h("span", {}, "Optional. Shows if a blocked or flooding address is a known attacker, a VPN or a proxy. Those addresses are sent to ", h("a", { href: "https://db-ip.com/api/extended", target: "_blank", rel: "noopener" }, "DB-IP"), ". Your phones, trunks and people never are."), null, keySpot),
+    section("?", "", "Check an address", "Who it is, what others reported it for, and whether one of your phones or trunks uses it. A stranger is looked up now.", null, check, found),
+    section("!", "", "Threat check", "This server looks up who a blocked or flooding address is, and puts it in the report and the alert. Only strangers are looked up, never your phones, trunks or people.", null, keySpot),
     section("\u2699", "", "Alerts", "They go where your other alerts go: see Outages and watch list.", null, options));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.
