@@ -17,6 +17,7 @@ import { liveCheck, tenantsOf } from "./certs-v1.js";
 import { createLookInto } from "./look-into-v1.js";
 import { createHealthWatch, healthIssues } from "./health-v1.js";
 import { createReminders, ReminderProblem } from "./reminders-v1.js";
+import { BriefingProblem, createBriefing } from "./briefing-v1.js";
 import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
@@ -106,6 +107,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
   const sendAlert = (event) => {
     if (event.type === "reminder") return sendReminder(event);
+    if (event.type === "briefing") return sendBriefing(event);
     const sendTo = watchList.get().sendTo || "phone";
     if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
     if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
@@ -115,6 +117,12 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const sendTo = watchList.get().sendTo || "phone", admins = adminIds(), mine = admins.filter((id) => id === event.userId && push.count(id) > 0), { userId, ...shown } = event;
     if (sendTo !== "email") push.alert(shown, mine.length ? mine : admins, (result) => alerts.add({ event: shown, channel: "phone", result }));
     if (sendTo !== "phone") mail.notify("pbx_reminder", shown, (result) => alerts.add({ event: shown, channel: "email", result }));
+  }
+  // Once a day, to every administrator. The log keeps that it went out, not the whole text.
+  async function sendBriefing(event) {
+    const sendTo = watchList.get().sendTo || "phone", { briefing: _whole, ...shown } = event;
+    if (sendTo !== "email") await push.alert(shown, adminIds(), (result) => alerts.add({ event: shown, channel: "phone", result }));
+    if (sendTo !== "phone") mail.notify("pbx_briefing", event, (result) => alerts.add({ event: shown, channel: "email", result }));
   }
   // Who is knocking on the PBX, who it blocked, and signed-in devices somewhere unexpected. The location files are
   // downloaded to this server. The threat check goes out and asks who a blocked or flooding stranger is.
@@ -189,6 +197,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
+  const briefing = createBriefing({ db, audit, send: sendAlert, sources: { trouble: troubleNow, outages: (days) => outages.view({ days }), security: (hours) => security.report({ hours }), reminders: () => reminders.open(), waiting: () => desk.waiting().map((item) => ({ title: item.view?.title })) } });
+  briefing.start();
 
   const attempts = new Map();
   function limit(req, name, max) {
@@ -589,6 +599,11 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // phone, so it needs proof, like the email settings. AI apps can only read it.
   route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
   route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
+  // The morning briefing: when it goes out, what it says now, and one to try.
+  const briefed = async (work) => { try { return await work(); } catch (error) { throw error instanceof BriefingProblem ? new Problem(422, error.message) : error; } };
+  route("get", "/briefing", "admin", () => ({ settings: briefing.view(), now: briefing.build() }));
+  route("post", "/briefing", "admin", (req, _res, who) => { limit(req, "briefing", 60); return briefed(() => briefing.save(req.body || {}, who.user.email)); });
+  route("post", "/briefing/send", "admin", (req, _res, who) => { limit(req, "briefing-send", 10); return briefed(() => briefing.sendNow(who.user.email)); });
   // Reminders. They change nothing on the PBX, so they need no extra proof.
   const reminded = (work) => { try { return work(); } catch (error) { throw error instanceof ReminderProblem ? new Problem(422, error.message) : error; } };
   route("get", "/reminders", "admin", () => reminders.view());

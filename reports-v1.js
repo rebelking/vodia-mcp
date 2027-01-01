@@ -79,6 +79,10 @@ export function remindersReport(view) {
   const headline = !view.open.length ? "No open reminders." : `${plural(view.open.length, "open reminder")}.${view.due ? ` ${view.due} waiting for you.` : ""}`;
   return { title: "Reminders", rows: rows.length ? rows : [{ label: "Nothing to follow", status: "ok", note: "Ask to be reminded of anything you are working on" }], headline, outcome: view.due ? "failed" : "done" };
 }
+export function briefingReport(b) {
+  const rows = [...b.needs.map((item) => ({ label: cut(item.title, 110), status: "bad", note: dots(item.text, item.domain) })), ...b.happened.map((item) => ({ label: cut(item.title, 110), status: item.routine ? "ok" : "unchecked", note: dots(item.text, item.domain) })), ...b.ahead.map((item) => ({ label: `Coming up: ${cut(item.title, 90)}`, status: "ok", note: when(item.at) })), ...b.missing.map((name) => ({ label: "Not checked", status: "unchecked", note: `Could not read ${name}` }))];
+  return { title: "Briefing", headline: b.headline, outcome: b.needs.length ? "failed" : "done", rows: rows.length ? rows : [{ label: `Last ${b.hours} hours`, status: "ok", note: "Nothing went down" }] };
+}
 export function watchListReport(list) {
   const phone = (row) => `${row.extension}${row.domain === "*" ? " on every tenant" : ` on ${row.domain}`}${row.wait !== undefined ? ` after ${row.wait} min` : ""}`;
   const names = (rows) => cut(`${rows.slice(0, 12).map(phone).join(", ")}${rows.length > 12 ? ` and ${rows.length - 12} more` : ""}`, 500);

@@ -1,3 +1,11 @@
+## January 1, 2027 — A morning briefing
+
+- **One message a day**: what needs you (open problems with the likely cause, due reminders, changes waiting for approval, blocked customers), what happened, and what is coming up. Turn it on on the setup page, under **Morning briefing**, and choose the time and days. It uses your own time zone. It is off until you do.
+- A phone that drops briefly most nights is counted as routine, so a new problem stands out.
+- It never says "all good" when the watch could not see the PBX or a part could not be read.
+- New tool `get_briefing`: ask your AI app "Brief me" or "What did I miss?" at any time.
+- Fixed: the phone app cut notifications off at 200 characters, so the end of a longer alert, what to do first, was missing.
+
 ## January 1, 2027 — It looks into a problem before it tells you, and watches the PBX itself
 
 - An alert now says what is likely wrong and what to do first. For a phone: is the internet there fine, is the PBX blocking its address, is it still signed in on another device. For many phones: one place or several, or only those with TLS. For a trunk: does the provider refuse the login, not answer, or have a problem of its own. For bad sound: the check of "Find a problem".
