@@ -1,3 +1,11 @@
+## January 1, 2027 — Block an address
+
+- **Block a stranger for good**, on the setup page under **Security** (with your passkey or password) or by asking your AI app (you approve it first). Take the block off again the same way.
+- **Never somebody who uses the PBX.** A phone, app, trunk, web user, allowed address, this server or a private network is refused. That is read from the PBX when you ask and again right before the block. Phones seen in the last 30 days count too, also when they are off. If part of the PBX can't be read, nothing is blocked.
+- Afterwards the PBX's list is read back. An entry that did not become a block is taken off again.
+- Only single IPv4 addresses, at most 20 at a time from an AI app. New tools: `plan_block_address` and `plan_unblock_address`. They follow the "System-wide changes" switch, and unblocking also needs "Deletes".
+- Fixed: an address that only had failed web sign-ins counted as in use, as if a customer was there.
+
 ## January 1, 2027 — A morning briefing
 
 - **One message a day**: what needs you (open problems with the likely cause, due reminders, changes waiting for approval, blocked customers), what happened, and what is coming up. Turn it on on the setup page, under **Morning briefing**, and choose the time and days. It uses your own time zone. It is off until you do.

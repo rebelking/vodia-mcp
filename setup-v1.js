@@ -18,6 +18,7 @@ import { createLookInto } from "./look-into-v1.js";
 import { createHealthWatch, healthIssues } from "./health-v1.js";
 import { createReminders, ReminderProblem } from "./reminders-v1.js";
 import { BriefingProblem, createBriefing } from "./briefing-v1.js";
+import { BlockProblem, readTarget, STATE_TEXT } from "./block-address-v1.js";
 import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
@@ -81,7 +82,7 @@ export function serverSetupLink(auth, address) {
   return `${auth.config.publicBase}/join#${token}`;
 }
 
-export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, putCertificateOnPbx, waitForCertificate, tenantNames }) {
+export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, putCertificateOnPbx, waitForCertificate, blocker, tenantNames }) {
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
@@ -613,6 +614,26 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   route("get", "/security", "admin", (req) => security.report({ hours: Math.min(2160, Math.max(1, Math.round(Number(req.query?.hours)) || 24)) }));
   route("get", "/security/address", "admin", async (req) => { try { return await security.investigate(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
   // The AbuseIPDB and DB-IP keys for the threat check. Typed here, checked at the service, never shown again.
+  // Blocking a stranger by hand, and taking it off. Who uses the address is checked on the PBX first (block-address-v1.js).
+  const onAccessList = async (who, name, work) => {
+    try { return await byPerson(who.user.email, name, work); }
+    catch (error) { throw error instanceof BlockProblem ? new Problem(422, error.message) : error instanceof NotApproved ? new Problem(409, "Changes are turned off on this server. Turn them on under AI permissions first.") : new Problem(502, String(error?.message || "The PBX did not take it.").slice(0, 200)); }
+  };
+  const target = (value) => { try { return readTarget(value); } catch (error) { throw new Problem(422, error.message); } };
+  route("post", "/security/block", "admin", async (req, _res, who) => {
+    limit(req, "address-block", 60); const ip = target(req.body?.ip), reason = String(req.body?.reason || "").slice(0, 80);
+    if (ip === String(req.ip || "").replace(/^::ffff:/, "")) throw new Problem(422, `${ip} is your own address. Blocking it would lock you out.`);
+    const [state] = await onAccessList(who, "setup_address_check", () => blocker.check([ip]));
+    if (state.state !== "free") throw new Problem(422, state.state === "used" ? `${ip} is in use by ${state.why}, so it was not blocked.` : `${ip} is blocked already.`);
+    extra.prove(req, who, `address-block:${ip}`);
+    const [done] = await onAccessList(who, "setup_address_block", () => blocker.block([ip], reason)); log("setup_address_block", who, { ip, state: done.state, why: done.why || "", reason });
+    if (done.state !== "blocked") throw new Problem(502, `${STATE_TEXT[done.state]}: ${done.why}.`);
+    return done;
+  });
+  route("post", "/security/unblock", "admin", async (req, _res, who) => {
+    limit(req, "address-block", 60); const ip = target(req.body?.ip); extra.prove(req, who, `address-unblock:${ip}`);
+    const done = await onAccessList(who, "setup_address_unblock", () => blocker.unblock(ip)); log("setup_address_unblock", who, { ip }); return done;
+  });
   route("get", "/security/threat", "admin", () => threats.status());
   route("post", "/security/threat", "admin", async (req, _res, who) => {
     limit(req, "threat-key", 10); extra.prove(req, who, "threat-key-save");

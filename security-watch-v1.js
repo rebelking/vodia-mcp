@@ -101,6 +101,7 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
   db.exec(`CREATE TABLE IF NOT EXISTS security_events (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ip TEXT NOT NULL, type TEXT NOT NULL, reason TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
       count INTEGER NOT NULL, longest INTEGER NOT NULL, country TEXT NOT NULL, network TEXT NOT NULL, known TEXT NOT NULL, detail TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS security_events_last ON security_events (last); CREATE INDEX IF NOT EXISTS security_events_ip ON security_events (ip, last);
+    CREATE TABLE IF NOT EXISTS security_places (ip TEXT PRIMARY KEY, who TEXT NOT NULL, last INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS security_state (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`);
   const get = db.prepare("SELECT value FROM security_state WHERE name=?"), put = db.prepare("INSERT INTO security_state (name,value) VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value");
   const load = (name, other) => { try { return JSON.parse(get.get(name)?.value ?? "null") ?? other; } catch { return other; } };
@@ -112,10 +113,17 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
   let status = { watching: false, lastCheck: null, lastError: null, history: false }, started = load("started", null), hits = load("hits", []), early = [], lastHistory = load("lastHistory", null), tries = load("tries", {}), self = [], connections = { from: "", to: "", addresses: [] };
   if (!started) { started = now(); put.run("started", JSON.stringify(started)); }
 
+  // Where its phones were in the last 30 days. A customer whose phones are off tonight is no stranger.
+  const placed = new Map(), place30 = db.prepare("INSERT INTO security_places (ip,who,last) VALUES (?,?,?) ON CONFLICT(ip) DO UPDATE SET who=excluded.who,last=excluded.last");
+  function usedBy(ip) {
+    const who = known(ip); if (who.yes) return who.text;
+    const was = db.prepare("SELECT who, last FROM security_places WHERE ip=? AND last>=?").get(ip, now() - 30 * DAY);
+    return was ? `${was.who}, last seen there ${new Date(was.last).toISOString().slice(0, 10)}` : "";
+  }
   // Everything this PBX knows about an address.
   function known(ip) {
     const phones = [...devices.values()].flat().filter((device) => device.ip === ip), trunks = access.trunks.filter((row) => inRange(ip, row.ip, row.mask));
-    const people = [...new Set(logins.filter((row) => row.ip === ip).map((row) => row.account))], rules = access.manual.filter((row) => inRange(ip, row.ip, row.mask));
+    const people = [...new Set(logins.filter((row) => row.ip === ip && row.ok).map((row) => row.account))], rules = access.manual.filter((row) => inRange(ip, row.ip, row.mask));
     const parts = [phones.length && list([...new Set(phones.map(deviceText))]), trunks.length && `trunk ${list([...new Set(trunks.map((row) => row.name))])}`, people.length && `web sign-in ${list(people)}`, self.includes(ip) && "this Vodia MCP server", rules.some((row) => row.allow) && "allowed by hand on the access list"].filter(Boolean);
     return { yes: parts.length > 0, text: parts.join("; "), phones, trunks: [...new Set(trunks.map((row) => row.name))], people, rules };
   }
@@ -203,7 +211,7 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
   const sawConnections = (data) => { connections = readConnections(data); };
 
   function sawLogins(data) {
-    logins = rowsOf(data).filter((row) => row && row.address && row.stamp).map((row) => ({ ip: addressOf(row.address), account: clean(row.account, 60) || "unknown", domain: clean(row.domain, 120), at: Number(row.stamp) * 1000, total: Number(row.failures) || 0, ok: yes(row.success), ua: clean(row.ua, 160) })).filter((row) => row.ip);
+    logins = rowsOf(data).filter((row) => row && row.address && row.stamp).map((row) => ({ ip: addressOf(row.address), account: clean(row.account, 60) || "unknown", domain: clean(row.domain, 120), at: Number(row.stamp) * 1000, total: Number(row.failures) || 0, ok: row.success === undefined || yes(row.success), ua: clean(row.ua, 160) })).filter((row) => row.ip);
     // The PBX's number is a running total for that browser, so only what was added since its last sign-in counts.
     const keyOf = (row) => [row.account, row.domain, row.ip, row.ua].join("|").slice(0, 300), next = { ...tries };
     for (const row of [...logins].sort((a, b) => a.at - b.at)) {
@@ -241,6 +249,7 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
   const away = (device) => { const where = locate(device.ip), home = homeOf(device.domain); return where.country && home.length && !home.includes(where.country) ? where : null; };
   function sawDevices(domain, data) {
     const rows = readDevices(domain, data); devices.set(domain, rows);
+    for (const device of rows) if (!(now() - placed.get(device.ip) < HOUR)) { placed.set(device.ip, now()); place30.run(device.ip, deviceText(device), now()); }
     for (const device of rows) {
       const where = away(device); if (!where) continue;
       const how = device.provisioned ? "It was provisioned by this PBX" : "It was NOT provisioned by this PBX", key = `device:${domain}:${device.user}:${where.country}`;
@@ -282,10 +291,10 @@ export function createSecurityWatch({ db, audit = () => {}, threats = null, onAl
   }
   function save(input, by) { const next = checkSettings(input); audit("security_settings_saved", { actor: by, before: settings, after: next }); settings = next; put.run("settings", JSON.stringify(settings)); return view(); }
   const view = () => ({ ...settings, expected: homeOf("") });
-  const tidy = () => { db.prepare("DELETE FROM security_events WHERE last<?").run(now() - KEEP_DAYS * DAY); db.prepare("DELETE FROM security_events WHERE id<=(SELECT MAX(id) FROM security_events)-?").run(KEEP_ROWS); };
+  const tidy = () => { db.prepare("DELETE FROM security_events WHERE last<?").run(now() - KEEP_DAYS * DAY); db.prepare("DELETE FROM security_places WHERE last<?").run(now() - 30 * DAY); db.prepare("DELETE FROM security_events WHERE id<=(SELECT MAX(id) FROM security_events)-?").run(KEEP_ROWS); };
 
   const setSelf = (ips) => { self = [...new Set(ips.map(addressOf).filter((ip) => ip && !isPrivate(ip)))]; };
-  const api = { suspects, investigate, setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
+  const api = { usedBy, suspects, investigate, setSelf, sawAccess, sawHistory, sawConnections, sawLogins, sawTenants, sawDevices, report, address, save, view, tidy, note: (change) => { status = { ...status, ...change }; } };
   current = api;
   return api;
 }
@@ -338,5 +347,6 @@ export function startSecurityWatch({ watch, threats = null, readPbx, audit = () 
 // For the AI tools: read only.
 export const securityReport = (options) => { if (!current) throw new Error("The security watch is not running on this server."); return current.report(options); };
 export const securityAddress = async (ip) => { if (!current) throw new Error("The security watch is not running on this server."); return current.investigate(ip); };
+export const securityUse = (ip) => current?.usedBy(ip) || "";
 export const securityNews = () => news.filter((item) => item.level === "serious" && Date.now() - item.at < HOUR);
 export function resetSecurityWatch() { current = null; news = []; }
