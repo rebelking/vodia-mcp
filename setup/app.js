@@ -162,6 +162,7 @@ const HELP = {
   trends: ["Two graphs over time. One counts the changes made on your phone system. The other shows how calls sounded, from 1 (bad) to 5 (perfect)."],
   "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
   "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
+  reminders: ["What you asked your AI app, or this page, to keep track of. When one is due the server looks at the PBX again first, so you hear how it is now."],
   security: ["The server reads the PBX every few seconds and keeps what it blocked for 90 days. The country is where the network is registered, so a VPN or a mobile network can show another place."],
   watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
   calls: ["Every call on your phone system. Open one to see what happened, how it sounded, and the technical log for support."],
@@ -497,10 +498,10 @@ function newBuild(state) {
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
 // Connections comes first: a reseller starts by connecting the PBX.
-const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch", "security"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
+const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch", "security", "reminders"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", security: "Security", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", security: "Security", reminders: "Reminders", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
@@ -640,6 +641,7 @@ function setupPage(state, link) {
     trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
     find: () => [pageTitle(PAGES[id], "See where bad sound or dropped calls come from, and how to prove it.", id), findCards()],
     watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
+    reminders: () => [pageTitle(PAGES[id], "What you are keeping track of, and when you hear about it.", id), reminderCards()],
     security: () => [pageTitle(PAGES[id], "Who is trying to get into your PBX, and where your phones are.", id), securityCards()],
     permissions: () => permissionsPage(state, refresh),
     people: () => peoplePage(state, refresh, showLink, link),
@@ -993,6 +995,7 @@ function updatesCard() {
 }
 // Line icons for the left menu. Fixed strings written here, never page data.
 const ICONS = {
+  reminders: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l2.500 2M4 5l3-2.200M20 5l-3-2.200"/>',
   security: '<path d="M12 3l7 3v5c0 5-3 8.500-7 10-4-1.500-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5M10 21v-6h4v6"/>',
@@ -1380,6 +1383,33 @@ function outagesCard() {
   return section("\u21ba", "", "What happened", "Phones that lost their registration, trunks that went down and call quality problems, newest first.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range), h("div", {}, show)), list));
 }
 // Security: blocked addresses, devices in unexpected countries, sign-ins after many failures, and the alert settings.
+// Reminders: what someone asked to keep track of, here or in the AI app.
+function reminderCards() {
+  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), past = h("div", { className: "stack" });
+  const about = (item) => h("div", { className: "stack" }, h("p", {}, h("b", {}, item.title), item.state === "due" && h("span", { className: "threat high remind" }, "Waiting for you")),
+    item.last && h("p", {}, `${item.last.text} `, h("span", { className: "muted small" }, `Checked ${whenText(item.last.at)}`)), item.note && h("p", { className: "muted" }, item.note),
+    h("p", { className: "muted small" }, [item.state === "due" ? `Was due ${whenText(item.due)}` : `Next ${whenText(item.due)}`, item.everyHours && `every ${item.everyHours} h`, item.untilOk && "closes when it is solved", item.check && `checks ${{ phone: "extension", trunk: "trunk", address: "address" }[item.check.kind]} ${item.check.target}${item.check.domain ? ` on ${item.check.domain}` : ""}`, `set by ${item.by}`].filter(Boolean).join(" \u00b7 ")));
+  const draw = (view) => {
+    list.replaceChildren(...(view.open.length ? view.open.map((item) => {
+      const spot = h("div", {}), act = (name, body) => { const button = h("button", { type: "button" }, name); button.addEventListener("click", () => run(button, spot, "Saving\u2026", async () => draw(await api("/reminders/change", { id: item.id, ...body }).then(() => api("/reminders"))))); return button; };
+      return h("div", { className: "card stack" }, about(item), h("div", { className: "row" }, act("Done", { action: "done" }), act("In an hour", { action: "move", minutes: 60 }), act("Tomorrow", { action: "move", minutes: 1440 }), act("Delete", { action: "delete" })), spot);
+    }) : [h("p", { className: "muted" }, "Nothing open. Tell your AI app: \u201cRemind me tomorrow at 9 to check extension 2039.\u201d")]));
+    past.replaceChildren(...(view.closed.length ? view.closed.map((item) => h("p", {}, h("b", {}, item.title), h("span", { className: "muted small" }, ` ${item.state === "done" ? "Done" : "Deleted"} ${whenText(item.closedAt)}, ${item.closedBy || ""}`))) : [h("p", { className: "muted" }, "Nothing yet.")]));
+  };
+  const load = () => api("/reminders").then(draw).catch((error) => list.replaceChildren(note("bad", error.message)));
+  const text = field("What about", { required: true, maxLength: 100, placeholder: "Extension 2039 keeps dropping", autocomplete: "off" }), more = field("Note", { maxLength: 400, autocomplete: "off" }, "Optional. What you found so far, or what to do next.");
+  const at = field("When", { type: "datetime-local", required: true }), spot = h("div", {}), ids1 = "r" + ++ids, ids2 = "r" + ++ids;
+  const kind = h("select", { id: ids1 }, [["", "Nothing, only remind me"], ["phone", "An extension"], ["trunk", "A trunk"], ["address", "An IP address"]].map(([value, name]) => h("option", { value }, name)));
+  const target = field("Which one", { maxLength: 120, autocomplete: "off" }), tenant = field("Tenant", { maxLength: 253, placeholder: "acme.example.com", autocomplete: "off" }), again = h("select", { id: ids2 }, [["", "Once"], ["1", "Every hour"], ["24", "Every day"], ["168", "Every week"]].map(([value, name]) => h("option", { value }, name)));
+  const solved = h("input", { type: "checkbox", id: "r" + ++ids }), solvedRow = h("label", { className: "check", htmlFor: solved.id }, solved, " Close it by itself once it is back");
+  const fit = () => { target.box.hidden = !kind.value; tenant.box.hidden = !["phone", "trunk"].includes(kind.value); solvedRow.hidden = tenant.box.hidden; }; kind.addEventListener("change", fit); fit();
+  const make = form([text.box, at.box, h("div", {}, h("label", { htmlFor: ids1 }, "Look at the PBX again for"), kind), target.box, tenant.box, h("div", {}, h("label", { htmlFor: ids2 }, "Repeat"), again), solvedRow, more.box, spot], "Set reminder", "Saving\u2026", async () => {
+    await api("/reminders", { title: text.input.value, note: more.input.value, at: new Date(at.input.value).toISOString(), everyHours: Number(again.value) || null, untilOk: !solvedRow.hidden && solved.checked, check: kind.value ? { kind: kind.value, target: target.input.value.trim(), domain: tenant.input.value.trim() } : null });
+    text.input.value = more.input.value = ""; spot.replaceChildren(note("good", "Set.")); await load();
+  });
+  load();
+  return h("div", {}, section("\u23f0", "", "Open", "They go where your other alerts go: see Outages and watch list.", null, list), section("+", "", "New reminder", "Or just ask your AI app.", null, make), section("\u2713", "", "Closed", "Kept for 90 days.", null, past));
+}
 function securityCards() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), keySpot = h("div", { className: "stack" }), options = h("div", { className: "stack" });
   const range = h("select", { "aria-label": "How far back" }, ...[[24, "Last 24 hours"], [168, "7 days"], [720, "30 days"], [2160, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));

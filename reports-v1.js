@@ -72,6 +72,13 @@ export function securityAddressReport(at) {
   return { title: `Address ${at.ip}`, headline, rows, outcome: (now && at.knownAs) || (!at.knownAs && at.threat?.level === "high") ? "failed" : now || at.blocks || (at.connections && !at.knownAs) ? "unchecked" : "done" };
 }
 
+// The reminders, as a card.
+export function remindersReport(view) {
+  const line = (item) => dots(item.state === "due" ? `was due ${when(item.due)}` : `${when(item.due)}`, item.everyHours && `repeats every ${item.everyHours} h`, item.untilOk && "until it is solved", item.last?.text, item.note && cut(item.note, 120), `set by ${item.by}`);
+  const rows = view.open.map((item) => ({ label: cut(item.title, 90), status: item.state === "due" ? "bad" : item.last?.ok === false ? "unchecked" : "ok", note: line(item) }));
+  const headline = !view.open.length ? "No open reminders." : `${plural(view.open.length, "open reminder")}.${view.due ? ` ${view.due} waiting for you.` : ""}`;
+  return { title: "Reminders", rows: rows.length ? rows : [{ label: "Nothing to follow", status: "ok", note: "Ask to be reminded of anything you are working on" }], headline, outcome: view.due ? "failed" : "done" };
+}
 export function watchListReport(list) {
   const phone = (row) => `${row.extension}${row.domain === "*" ? " on every tenant" : ` on ${row.domain}`}${row.wait !== undefined ? ` after ${row.wait} min` : ""}`;
   const names = (rows) => cut(`${rows.slice(0, 12).map(phone).join(", ")}${rows.length > 12 ? ` and ${rows.length - 12} more` : ""}`, 500);

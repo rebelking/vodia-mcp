@@ -37,7 +37,7 @@ export function toRecord({ event, channel, result = {}, test = false, at = new D
 
 const plural = (count, one, many = one + "s") => `${count} ${count === 1 ? one : many}`;
 function lineOf(r) {
-  const what = r.test ? "Test alert" : `${r.event?.type === "recovered" ? "All-clear" : "Alert"} "${r.event?.title}"${r.event?.domain ? ` on ${r.event.domain}` : ""}`;
+  const what = r.test ? "Test alert" : `${r.event?.type === "recovered" ? "All-clear" : r.event?.type === "reminder" ? "Reminder" : "Alert"} "${r.event?.title}"${r.event?.domain ? ` on ${r.event.domain}` : ""}`;
   const where = r.channel === "email" ? "email" : "phone app";
   if (r.outcome === "sent") return `${what}: ${where} ${r.channel === "phone" ? `delivered to ${plural(r.sent, "phone")}` : "sent"}${r.attempts > r.devices && r.channel === "phone" ? " (after a retry)" : ""}.`;
   if (r.outcome === "partly") return `${what}: ${where} reached ${r.sent} of ${plural(r.devices, "phone")}; ${r.phones.filter((p) => p.outcome !== "sent").map((p) => `${p.service}: ${p.error || p.outcome}`).join("; ")}.`;

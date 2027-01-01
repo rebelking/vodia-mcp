@@ -254,7 +254,13 @@ test("every tool that sounds like a change is locked", async () => {
   const { tools } = await rpc("/mcp-admin", admin, "tools/list", {});
   const open = tools.filter((tool) => tool.annotations?.readOnlyHint === true && /(^|_)(apply|accept|save|grant|approve|disable|initialize)(_|$)|^(create|delete|set|update)_/.test(tool.name)).map((tool) => tool.name);
   assert.deepEqual(open, []);
-  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true) assert.match(tool.description, /a person may have to approve this on their own Vodia MCP page first; you cannot approve it/, tool.name);
+  // Reminders are the only exception: they write to this server's own list. This fails when another tool joins them,
+  // or when the reminder code asks the PBX for anything but a read.
+  const own = ["set_reminder", "update_reminder"], code = readFileSync("index.js", "utf8"), reminderCode = readFileSync("reminders-v1.js", "utf8");
+  assert.deepEqual(JSON.parse(/\bown: (\[[^\]]*\])/.exec(code)[1]), own); assert.equal(code.match(/\bown: \[/g).length, 1);
+  assert.deepEqual([...reminderCode.matchAll(/readPbx\("([a-z_]+)"/g)].map((found) => found[1]).filter((name) => !name.startsWith("get_rest_")), []); assert.doesNotMatch(reminderCode, /adminCall|callWrite|fetch\(|(?:post|put|delete)_rest_/);
+  for (const name of own) assert.match(tools.find((tool) => tool.name === name).description, /Changes nothing on the PBX/, name);
+  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true && !own.includes(tool.name)) assert.match(tool.description, /a person may have to approve this on their own Vodia MCP page first; you cannot approve it/, tool.name);
 });
 test("every request that changes something has the second lock", () => {
   for (const file of [...readdirSync(".").filter((name) => /\.m?js$/.test(name)), ...["marketplace-v76", "marketplace-v77"].flatMap((folder) => readdirSync(folder).filter((name) => /\.m?js$/.test(name)).map((name) => `${folder}/${name}`))]) {

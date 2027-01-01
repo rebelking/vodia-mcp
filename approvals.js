@@ -418,7 +418,7 @@ async function handOver(item, signal) {
   return item.result || reply("Nothing more to report. The approved change was applied from the approval page.");
 }
 // Puts the first lock on every tool that is not marked read-only. Call before any tool is registered.
-export function gateTools(server, { accessMode, actor, identity, serverOnly = [] }) {
+export function gateTools(server, { accessMode, actor, identity, serverOnly = [], own = [] }) {
   const register = server.registerTool.bind(server);
   server.registerTool = (name, definition, handler) => {
     if (definition?.annotations?.readOnlyHint === true) {
@@ -433,6 +433,8 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
     // This server's own connections page saves the AWS profile an administrator typed there.
     if (identity?.auth_type === "legacy" && accessMode === "read" && serverOnly.includes(name)) return register(name, definition, (...input) => approvedWork.run({ name }, () => handler(...input)));
     if (accessMode === "read") return unused;
+    // Writes only to this server's own list (reminders), nothing on the PBX: no approval needed.
+    if (own.includes(name)) return register(name, definition, handler);
     const title = definition.title || name;
     return register(name, { ...definition, description: `${definition.description || ""} Depending on this server's settings, a person may have to approve this on their own Vodia MCP page first; you cannot approve it. If the answer says it is waiting, give the person the link, then call this tool again with the same input after they approve.`.trim() }, async (...input) => {
       const args = input.length > 1 ? input[0] : {};

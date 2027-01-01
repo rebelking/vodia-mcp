@@ -50,8 +50,8 @@ export function createPush({ db, publicBase, audit = () => {}, sender = webpush 
       for (let tryNo = 1; tryNo <= 1 + RETRY_WAITS_MS.length; tryNo++) {
         phone.tries = tryNo; result.attempts++;
         try {
-          await sender.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, JSON.stringify(message),
-            { vapidDetails: { subject: contact, publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: 600, urgency: "high" });
+          await sender.sendNotification({ endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } }, JSON.stringify({ ...message, ttl: undefined }),
+            { vapidDetails: { subject: contact, publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: message.ttl || 600, urgency: "high" });
           phone.outcome = "sent"; phone.status = null; phone.error = null;
           break;
         } catch (error) {
@@ -89,12 +89,13 @@ export function createPush({ db, publicBase, audit = () => {}, sender = webpush 
   function alert(event, adminIds, report) {
     const ids = [...adminIds];
     const tell = (result) => { try { report?.(result); } catch {} return result.sent; };
-    if (!event || (event.type !== "trouble" && event.type !== "recovered")) return Promise.resolve(0);
+    if (!event || (event.type !== "trouble" && event.type !== "recovered" && event.type !== "reminder")) return Promise.resolve(0);
     if (!ids.length) return Promise.resolve(tell({ devices: 0, sent: 0, failed: 0, removed: 0, attempts: 0, phones: [], why: "no active administrators" }));
     const rows = db.prepare(`SELECT * FROM push_subscriptions WHERE user_id IN (${ids.map(() => "?").join(",")})`).all(...ids);
     if (!rows.length) return Promise.resolve(tell({ devices: 0, sent: 0, failed: 0, removed: 0, attempts: 0, phones: [], why: "no phone has notifications turned on for an administrator" }));
     const where = event.domain ? ` on ${plain(event.domain, 80)}` : "";
     const title = event.type === "trouble" ? plain(event.title, 80) || "PBX trouble" : plain(event.title, 80) || "Back to normal";
+    if (event.type === "reminder") return deliver(rows, { title, body: `${plain(event.detail, 220)}${event.domain ? ` (${plain(event.domain, 80)})` : ""}`, url: `${publicBase}/setup#reminders`, tag: `reminder:${plain(event.id, 60)}`, ttl: 12 * 3600 }).then(tell, () => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [] })); // kept for a phone that is off
     const body = event.type === "trouble" ? `${plain(event.detail, event.kind === "security" ? 220 : 120) || "The watch noticed this."}${where}` : `Cleared${where}.`;
     return deliver(rows, { title, body, url: `${publicBase}/setup#${event.kind === "security" ? "security" : "watch"}`, tag: `watch:${plain(event.id, 120)}` }).then(tell, (error) => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [], why: errorText(error) }));
   }

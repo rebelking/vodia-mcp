@@ -1,3 +1,11 @@
+## January 1, 2027 — Reminders: the MCP keeps track of what you are working on
+
+- After troubleshooting, the AI app asks if it should keep track of the problem and remind you. Or just say "remind me tomorrow at 9 to check extension 2039".
+- When a reminder is due, the server **looks at the PBX again first**: "Extension 2039 is not registered." It can look at a phone, a trunk or an IP address.
+- It can repeat, and close by itself once the phone or trunk is back ("Solved: ...").
+- Notifications go to the phone app or email, like your other alerts, and open the new **Reminders** page under Activity. There you can close, move, delete or add one. They are also in the "PBX at a glance" card.
+- New tools: **set_reminder**, **list_reminders** and **update_reminder**. They change nothing on the PBX, so they need no approval. The AI app only sets one after you say yes.
+
 ## December 31, 2026 — The security watch: who is trying to get into the PBX
 
 - New page **Security**, under Activity. Every 5 seconds it reads which addresses the PBX is blocking and keeps them for 90 days: country, network, web or SIP, the PBX's reason, how many times, first and last.

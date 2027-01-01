@@ -13,6 +13,7 @@ import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
 import { createSecurityWatch, SecurityProblem, startSecurityWatch } from "./security-watch-v1.js";
 import { startGeo } from "./geo-v1.js";
+import { createReminders, ReminderProblem } from "./reminders-v1.js";
 import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
@@ -101,10 +102,17 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // An alert goes where the administrator wants it (Watch list page): the phone app by default.
   // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
   const sendAlert = (event) => {
+    if (event.type === "reminder") return sendReminder(event);
     const sendTo = watchList.get().sendTo || "phone";
     if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
     if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
   };
+  // A reminder goes to the person who set it when their phone has notifications on, otherwise to every administrator.
+  function sendReminder(event) {
+    const sendTo = watchList.get().sendTo || "phone", admins = adminIds(), mine = admins.filter((id) => id === event.userId && push.count(id) > 0), { userId, ...shown } = event;
+    if (sendTo !== "email") push.alert(shown, mine.length ? mine : admins, (result) => alerts.add({ event: shown, channel: "phone", result }));
+    if (sendTo !== "phone") mail.notify("pbx_reminder", shown, (result) => alerts.add({ event: shown, channel: "email", result }));
+  }
   // Who is knocking on the PBX, who it blocked, and signed-in devices somewhere unexpected. The location files are
   // downloaded to this server. The threat check goes out and asks who a blocked or flooding stranger is.
   const readPbx = async (operation, params) => (await callOperation(operation, params)).data;
@@ -113,6 +121,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const security = createSecurityWatch({ db, audit, onAlert: sendAlert, threats });
   startGeo({ dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "geo"), audit });
   startSecurityWatch({ watch: security, threats, readPbx, audit });
+  const reminders = createReminders({ db, audit, readPbx, address: (ip) => ({ ...security.address(ip), blocks: security.report({ hours: 24, ip }).addresses[0] || null }), send: async (event) => sendAlert(event) });
+  reminders.start();
   // This server reads the PBX all day, so it is high on the list of connections. Its own address is named there.
   const findSelf = async () => { try { security.setSelf((await lookup(new URL(process.env.PUBLIC_BASE_URL).hostname, { all: true })).map((row) => row.address)); } catch {} };
   findSelf(); setInterval(findSelf, 6 * 3_600_000).unref();
@@ -557,6 +567,11 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // phone, so it needs proof, like the email settings. AI apps can only read it.
   route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
   route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
+  // Reminders. They change nothing on the PBX, so they need no extra proof.
+  const reminded = (work) => { try { return work(); } catch (error) { throw error instanceof ReminderProblem ? new Problem(422, error.message) : error; } };
+  route("get", "/reminders", "admin", () => reminders.view());
+  route("post", "/reminders", "admin", (req, _res, who) => { limit(req, "reminder", 60); const b = req.body || {}; return reminded(() => reminders.add({ title: b.title, note: b.note, check: b.check, at: b.at, everyHours: b.everyHours, untilOk: b.untilOk === true }, { id: who.user.id, name: who.user.email })); });
+  route("post", "/reminders/change", "admin", (req, _res, who) => { const b = req.body || {}, by = who.user.email; return reminded(() => b.action === "done" ? reminders.close(b.id, "done", by) : b.action === "delete" ? reminders.close(b.id, "deleted", by) : b.action === "move" ? reminders.snooze(b.id, { inMinutes: Number(b.minutes) }, by) : (() => { throw new ReminderProblem("Unknown action."); })()); });
   // Security: blocked addresses, web sign-ins and devices abroad. Saving can switch alerts off, so it needs proof too.
   route("get", "/security", "admin", (req) => security.report({ hours: Math.min(2160, Math.max(1, Math.round(Number(req.query?.hours)) || 24)) }));
   route("get", "/security/address", "admin", async (req) => { try { return await security.investigate(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
