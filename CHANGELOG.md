@@ -1,3 +1,10 @@
+## January 1, 2027 — It looks into a problem before it tells you, and watches the PBX itself
+
+- An alert now says what is likely wrong and what to do first. For a phone: is the internet there fine, is the PBX blocking its address, is it still signed in on another device. For many phones: one place or several, or only those with TLS. For a trunk: does the provider refuse the login, not answer, or have a problem of its own. For bad sound: the check of "Find a problem".
+- **It knows what is normal.** A phone that restarts at the same time every night, and is always back within minutes, raises no alert any more. It stays in the outage history. If it does not come back as usual you get an alert. Phones on your "must stay up" list always raise one.
+- **New alerts for the PBX itself**: it does not answer, it refuses the MCP's login, it restarted, its disk is 85% full, its license is not active, or a certificate it serves has 10 days or less left. Before, the phone watch just went quiet when the PBX did.
+- All of this only reads.
+
 ## January 1, 2027 — Reminders: the MCP keeps track of what you are working on
 
 - After troubleshooting, the AI app asks if it should keep track of the problem and remind you. Or just say "remind me tomorrow at 9 to check extension 2039".

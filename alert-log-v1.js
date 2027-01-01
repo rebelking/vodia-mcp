@@ -22,7 +22,7 @@ const plain = (value, max) => String(value ?? "").replace(/[\r\n\0]/g, " ").trim
 export function toRecord({ event, channel, result = {}, test = false, at = new Date().toISOString() }) {
   const phones = Array.isArray(result.phones) ? result.phones.slice(0, 20).map((p) => ({ service: plain(p.service, 40), outcome: plain(p.outcome, 20), status: p.status || null, error: p.error ? plain(p.error, 160) : null, tries: Number(p.tries) || 0 })) : [];
   let outcome = result.outcome;
-  if (channel === "phone") {
+  if (channel === "phone" && outcome !== "skipped") {
     const devices = Number(result.devices) || 0, sent = Number(result.sent) || 0;
     outcome = !devices ? "no_phone" : sent === devices ? "sent" : sent ? "partly" : "failed";
   }

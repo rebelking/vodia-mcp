@@ -20,7 +20,7 @@ export const nameOf = (title) => String(title || "")
   .replace(/^Phone (lost registration|registered again): /, "").replace(/^Trunk (.*) is (down|back)$/, "$1")
   .replace(/^(Poor call quality on|Call quality is good again on) /, "")
   .replace(/^(\d+ phones)(: registrations are back| lost registration)$/, "$1").slice(0, 160);
-const kindOf = (title) => /^Phone /.test(title) ? "phone" : /^\d+ phones/.test(title) ? "phones" : /^Trunk /.test(title) ? "trunk" : "quality";
+const kindOf = (title) => /^Phone /.test(title) ? "phone" : /^\d+ phones/.test(title) ? "phones" : /^Trunk /.test(title) ? "trunk" : /^PBX /.test(title) ? "system" : "quality";
 
 export function minutesText(minutes) {
   const total = Math.max(1, Math.round(minutes));
@@ -71,11 +71,12 @@ export function summarize(records, { days = 1, domain, now = Date.now() } = {}) 
     .map(({ resume, ...r }) => ({ ...r, minutes: r.how === "unknown" ? null : Math.max(1, Math.round(((r.end ? Date.parse(r.end) : now) - Date.parse(r.start)) / 60000)) }))
     .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
   const of = (...kinds) => items.filter((r) => kinds.includes(r.kind));
-  const counts = { phones: of("phone").length, phoneGroups: of("phones").length, trunks: of("trunk").length, quality: of("quality").length, openNow: items.filter((r) => r.how === "open").length };
+  const counts = { phones: of("phone").length, phoneGroups: of("phones").length, trunks: of("trunk").length, quality: of("quality").length, system: of("system").length, openNow: items.filter((r) => r.how === "open").length };
   const range = days === 1 ? "the last 24 hours" : `the last ${days} days`;
   let summary = `Nothing went down in ${range}.`;
   if (items.length) {
     const parts = [
+      counts.system && plural(counts.system, "problem with the PBX itself", "problems with the PBX itself"),
       plural(counts.phones, "phone outage"), counts.phoneGroups && plural(counts.phoneGroups, "outage of 3 or more phones at once", "outages of 3 or more phones at once"),
       plural(counts.trunks, "trunk outage"), counts.quality && plural(counts.quality, "call quality problem"),
     ].filter(Boolean);

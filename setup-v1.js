@@ -13,11 +13,14 @@ import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
 import { createSecurityWatch, SecurityProblem, startSecurityWatch } from "./security-watch-v1.js";
 import { startGeo } from "./geo-v1.js";
+import { liveCheck, tenantsOf } from "./certs-v1.js";
+import { createLookInto } from "./look-into-v1.js";
+import { createHealthWatch, healthIssues } from "./health-v1.js";
 import { createReminders, ReminderProblem } from "./reminders-v1.js";
 import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
-import { troubleNow } from "./watch-v1.js";
+import { noteCause, showAlso, troubleNow } from "./watch-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
@@ -126,6 +129,25 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // This server reads the PBX all day, so it is high on the list of connections. Its own address is named there.
   const findSelf = async () => { try { security.setSelf((await lookup(new URL(process.env.PUBLIC_BASE_URL).hostname, { all: true })).map((row) => row.address)); } catch {} };
   findSelf(); setInterval(findSelf, 6 * 3_600_000).unref();
+  // Each problem is looked into before the alert goes out, so the alert says what is likely wrong and what to do first.
+  const looks = createLookInto({
+    readPbx, audit, send: sendAlert, note: noteCause,
+    blocked: (ip) => { try { return security.address(ip).blockedNow[0] || null; } catch { return null; } },
+    deep: (domain, extension) => checkPhone({ domain, extension, symptom: "bad_quality", read: readPbx }),
+    mustStayUp: (domain, extension) => watchList.rule(domain, extension).listed,
+    onHeld: (event, found) => alerts.add({ event, channel: "phone", result: { outcome: "skipped", reason: `its usual nightly restart, ${found.usual.nights} nights so far. An alert follows if it does not come back` } }),
+  });
+  // The PBX itself: does it answer, did it restart, disk, license, and the certificates it really serves.
+  const pbxUrl = (() => { try { const url = new URL(process.env.VODIA_URL); return { host: url.hostname, port: Number(url.port) || (url.protocol === "http:" ? 80 : 443), tls: url.protocol === "https:" }; } catch { return null; } })();
+  if (pbxUrl) {
+    showAlso(healthIssues);
+    createHealthWatch({ readPbx, pbx: pbxUrl, audit, onEvent: sendAlert, onRecord: (event) => outages.add(event), certificates: async () => {
+      if (!pbxUrl.tls) return []; // the port the PBX is really on, which is not always 443
+      const names = [...new Set([pbxUrl.host, ...tenantsOf(await readPbx("get_rest_system_domains", {})).flatMap((tenant) => tenant.names)])].filter((name) => /\./.test(name) && !/^[\d.:]+$/.test(name)).slice(0, 60), rows = [];
+      for (let i = 0; i < names.length; i += 6) rows.push(...await Promise.all(names.slice(i, i + 6).map((name) => liveCheck(name, pbxUrl.port))));
+      return rows.filter((row) => row.reached && row.served && !row.problems.some((text) => /does not cover/.test(text))).map((row) => ({ host: row.host, daysLeft: row.served.daysLeft }));
+    } }).start();
+  }
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
@@ -139,7 +161,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onRecord: (event) => outages.add(event),
     onCalls: (domain, calls) => callQuality.add(domain, calls),
-    onEvent: sendAlert,
+    onEvent: (event) => looks.handle(event),
     audit,
   });
   // For the AI app's alert debug tool: the chain from watch to phone, and a test alert on demand.

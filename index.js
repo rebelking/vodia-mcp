@@ -6367,7 +6367,7 @@ server.registerTool(
     const trouble = { ...t, open: pick(t.open), recent: pick(t.recent), lastDay: { summary: day.summary, counts: day.counts } };
     for (const issue of trouble.open) toldTrouble.add(`${issue.id}@${issue.since}`);
     const line = !t.watching ? "The trouble watch is not running on this server (it starts with the setup page; VODIA_WATCH=off turns it off)."
-      : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}`).join("; ")}.`
+      : trouble.open.length ? `${trouble.open.length} problem(s): ${trouble.open.map((issue) => `${issue.title} on ${issue.domain}${issue.found ? ` (looked into: ${issue.found.cause} ${issue.found.next})` : ""}`).join("; ")}.`
       : `No trouble found. Last check ${t.lastCheck || "not run yet"}.`;
     return { ...success({ trouble }, {}, `${line} ${day.summary} For the full list or more days, use get_outage_history.`), _meta: { ui: { resourceUri: TROUBLE_UI_URI }, "ui/resourceUri": TROUBLE_UI_URI } };
   }

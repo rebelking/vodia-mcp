@@ -25,6 +25,12 @@ const QUALITY_MIN_CALLS = 2; // this many bad calls on one extension or trunk in
 const QUALITY_MAX_FETCH = 25; // call records read per tenant per check
 const KEEP_EVENTS = 200;
 
+// Problems of the PBX itself (health-v1.js) are shown with these.
+let more = () => [];
+export const showAlso = (issues) => { more = issues; };
+// What was found out about an open problem takes the place of the plain words, in the card and in the all-clear.
+export function noteCause(id, { cause, next, sure }) { const issue = state.open.get(id); if (issue) { issue.detail = [cause, next].filter(Boolean).join(" "); issue.found = { cause, next, sure }; } }
+
 const state = {
   started: false,
   lastCheck: null,
@@ -81,7 +87,7 @@ export function compare(memory, domain, look, rules = () => ({ alert: true, wait
       return rule.alert && now - entry.since >= rule.waitMs;
     });
     if (gone.length >= 3) {
-      issues.push({ id: `phones:${domain}`, kind: "phones", domain, title: `${gone.length} phones lost registration`, detail: gone.slice(0, 10).map(([, entry]) => entry.name).join(", ") + (gone.length > 10 ? ", ..." : ""), account: null });
+      issues.push({ id: `phones:${domain}`, kind: "phones", domain, title: `${gone.length} phones lost registration`, detail: gone.slice(0, 10).map(([, entry]) => entry.name).join(", ") + (gone.length > 10 ? ", ..." : ""), account: null, extensions: [...new Set(gone.map(([key]) => key.split("|")[0]))] });
     } else {
       for (const [key, entry] of gone) issues.push({ id: `phone:${domain}:${key}`, kind: "phone", domain, title: `Phone lost registration: ${entry.name}`, detail: "It was registered before and has not registered again.", account: key.split("|")[0] });
     }
@@ -173,7 +179,7 @@ export function troubleNow() {
     lastCheck: state.lastCheck,
     lastError: state.lastError,
     checks: state.checks,
-    open: [...state.open.values()].sort((a, b) => String(a.since).localeCompare(String(b.since))),
+    open: [...state.open.values(), ...more()].sort((a, b) => String(a.since).localeCompare(String(b.since))),
     recent: state.events.slice(0, 20),
   };
 }
