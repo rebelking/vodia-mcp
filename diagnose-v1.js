@@ -178,7 +178,7 @@ export function diagnose({ symptom = "other", extension, registrations = [], his
       if (rebootPhones === true && short) {
         expected = true;
         add("pbx", 0, `Expected: it drops for ${took} at about ${at}, on ${nightly.nights} nights. Most likely the PBX's own nightly phone reboot.`, `${proof} The tenant setting reboot_phones is on.`, "Registration history and tenant settings",
-          "Nothing is broken. These drops are left out of the verdict. To stop them, turn off reboot_phones in the tenant settings; to stop alerts for them, set a quiet time on the Watch list page.");
+          "Nothing is broken. These drops are left out of the verdict. To stop them, turn off reboot_phones in the tenant settings; to stop alerts for them, set a quiet time on the Alerts page.");
       } else {
         const whole = others?.checked > 0 && others.together === others.checked;
         add(short && !whole ? "phone" : "customer network", symptom === "registration_drops" ? 3 : 2, `It drops at the same time every day, about ${at}, on ${nightly.nights} days, for ${took}.`,

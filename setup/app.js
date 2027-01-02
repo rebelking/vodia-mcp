@@ -499,15 +499,15 @@ function newBuild(state) {
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
 // Connections comes first: a reseller starts by connecting the PBX.
-const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch", "security", "reminders", "briefing"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
+const MENU = [["", ["connections", "home", "approvals"]], ["Your PBX", ["watch", "calls", "find", "security", "trends", "certificates"]], ["Notifications", ["alerts", "briefing", "reminders"]], ["AI", ["permissions", "apps", "schedules", "history"]], ["This server", ["people", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", security: "Security", reminders: "Reminders", briefing: "Morning briefing", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
-  connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
+  home: "Home", approvals: "Approvals", history: "Change history", trends: "Trends", watch: "Outages", security: "Security", reminders: "Reminders", briefing: "Morning briefing", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
+  connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Your PBX", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
 // Links from before the menu was grouped, such as /setup#watch in a notification, still open the right page.
-const OLD_NAMES = { pbx: "connections", voice: "connections", changes: "permissions", email: "alerts" };
+const OLD_NAMES = { pbx: "connections", voice: "connections", watchlist: "alerts", changes: "permissions", email: "alerts" };
 function pageNow() {
   const path = location.pathname.replace(/\/+$/, "");
   if (path === "/approve") return "approvals";
@@ -570,17 +570,116 @@ function accountMenu(who) {
   top_.replaceChildren(box);
 }
 document.addEventListener("click", (event) => { const list = document.getElementById("account-list"); if (list && !list.hidden && !event.target.closest(".account-box")) { list.hidden = true; list.previousElementSibling.setAttribute("aria-expanded", "false"); } });
+// --- Find a setting ---
+// What a person may look for: [name, page, the text to jump to on that page, other words for it]. test/menu.test.js checks
+// that every page and every text exists, so an entry can't point at something that was renamed or removed.
+const FIND = [
+  ["PBX address and login", "connections", "Your PBX", "vodia server url host username password administrator connect"],
+  ["AWS, Microsoft 365 and Cloudflare", "connections", "AWS, Microsoft 365 and Cloudflare", "amazon azure teams dns chime office domain integration token"],
+  ["OpenAI key for voice agents", "connections", "AI voice agents", "openai gemini grok elevenlabs api key voice agent"],
+  ["Approve a change", "approvals", "", "waiting pending request yes no allow deny"],
+  ["Send alerts to: phone app or email", "alerts", "Send alerts to", "notification push where destination both"],
+  ["How fast alerts come", "alerts", "How fast", "speed delay quick seconds normal"],
+  ["Quiet time for alerts", "alerts", "Quiet time", "night mute silence do not disturb hold reboot restart"],
+  ["Which phones raise an alert", "alerts", "Alert for", "watch list registration lost offline every only"],
+  ["Wait before an alert", "alerts", "Wait before the alert (minutes)", "delay minutes grace"],
+  ["Phones that must stay up", "alerts", "Phones that must stay up", "important vip critical watch list"],
+  ["Never alert for a phone", "alerts", "Never alert for these", "ignore exclude mute stop"],
+  ["Email server for alerts", "alerts", "Mail server", "smtp mail host port starttls from address outgoing"],
+  ["Who gets alert emails", "alerts", "Send alerts to", "recipient address mail to"],
+  ["Daily email summary", "alerts", "Send the daily summary after (server time)", "changes report time hour"],
+  ["Outside check: tell me when this server is down", "alerts", "Outside check", "healthchecks uptime heartbeat monitor dead mcp offline kuma"],
+  ["Morning briefing: turn on, time and days", "briefing", "Send it to me", "daily report message schedule good morning"],
+  ["What the briefing says now", "briefing", "Right now", "status summary today"],
+  ["New reminder", "reminders", "New reminder", "follow up track remind later task"],
+  ["Open reminders", "reminders", "Open", "follow up task list"],
+  ["Outages: what went down", "watch", "What happened", "phone trunk registration lost offline history dropped"],
+  ["Block an IP address", "security", "Blocked by the PBX", "ban deny attacker stranger firewall access list"],
+  ["Unblock an IP address", "security", "What happened", "unban allow customer locked out remove block"],
+  ["Check an IP address", "security", "Check an address", "who is lookup country location whois reputation"],
+  ["AbuseIPDB and DB-IP keys", "security", "Threat check", "threat spamhaus reputation api key geolocation"],
+  ["Security alerts", "security", "Alert me about", "attack blocked serious none notification"],
+  ["Expected countries", "security", "Expected countries", "abroad foreign geo location country"],
+  ["Failed sign-ins before an alert", "security", "Failed sign-ins before an alert", "password guessing tries login brute force"],
+  ["Calls: open one and see what happened", "calls", "", "cdr record sip trace recording pcap dropped one way audio"],
+  ["Bad sound or dropped calls", "find", "", "quality troubleshoot diagnose jitter packet loss mos voice choppy"],
+  ["Call quality over time", "trends", "How calls sounded", "graph chart mos statistics"],
+  ["How many changes were made", "trends", "Changes made", "graph chart statistics"],
+  ["Check a certificate", "certificates", "", "tls ssl https expired lets encrypt intermediate"],
+  ["Put your own certificate on the PBX", "certificates", "Private key", "upload import pem fullchain privkey tls ssl"],
+  ["What AI may do", "permissions", "", "ask me first work freely read only allow block mode changes off"],
+  ["Sensitive settings, deletes and system changes", "permissions", "Advanced", "switch dangerous tenant system-wide delete permission timer"],
+  ["How long a permission lasts", "permissions", "When I allow more, it lasts", "timer minutes hours"],
+  ["Connect Claude, ChatGPT or another AI app", "apps", "", "connector address url mcp codex grok copilot"],
+  ["Calendars for voice agents", "schedules", "New calendar", "appointment booking hours availability"],
+  ["Who changed what", "history", "", "log audit past undo record"],
+  ["Invite someone", "people", "Email", "user team add member link admin viewer role"],
+  ["Google and Microsoft sign-in", "people", "Google and Microsoft sign-in", "sso single sign on oauth entra client id"],
+  ["Update this server", "updates", "", "version install branch github upgrade new"],
+  ["My passkeys and password", "signin", "", "face id fingerprint two factor second code account login"],
+  ["Phone app and notifications on this phone", "phone", "", "iphone android install push test"],
+  ["Ask for a feature or report a bug", "feedback", "", "support help problem idea contact"],
+];
+// Every word has to begin a word of the name, the page or the other words. A hit in the name comes first.
+function findSettings(text) {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean); if (!words.length) return [];
+  return FIND.map(([name, page, at, more], order) => {
+    const first = name.toLowerCase().split(/[^a-z0-9]+/), rest = `${PAGES[page]} ${more}`.toLowerCase().split(/[^a-z0-9]+/); let score = 0;
+    for (const word of words) { if (first.some((item) => item.startsWith(word))) score += 2; else if (rest.some((item) => item.startsWith(word))) score += 1; else return null; }
+    return { name, page, at, score, order };
+  }).filter(Boolean).sort((a, b) => b.score - a.score || a.order - b.order).slice(0, 7);
+}
+// Goes to the page, waits until the setting is drawn (many cards load first), opens what it is folded in and marks it.
+async function jumpTo({ page, at }) {
+  history.pushState(null, "", urlOf(page)); await openPage({ moved: true }); if (!at) return;
+  const mine = visit;
+  for (let i = 0; i < 40 && visit === mine; i += 1) {
+    const spot = [...document.querySelectorAll(".pane h2, .pane h3, .pane legend, .pane label, .pane b, .pane summary")].find((el) => el.textContent.trim().startsWith(at));
+    if (spot) {
+      for (let box = spot.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
+      const box = spot.closest("h2, summary") ? spot.closest(".card") || spot : spot.parentElement;
+      box.scrollIntoView({ block: box.offsetHeight > innerHeight * 0.7 ? "start" : "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      box.classList.add("found"); setTimeout(() => box.classList.remove("found"), 3500);
+      (spot.htmlFor && document.getElementById(spot.htmlFor) || box.querySelector("input:not([type=hidden]), select, button"))?.focus({ preventScroll: true }); return;
+    }
+    await new Promise((done) => setTimeout(done, 125));
+  }
+}
+function finder() {
+  const listId = "f" + ++ids, input = h("input", { type: "search", className: "finder-input", placeholder: "Find a setting", autocomplete: "off", spellcheck: false, role: "combobox", "aria-label": "Find a setting", "aria-expanded": "false", "aria-controls": listId, "aria-autocomplete": "list" });
+  const list = h("div", { className: "finder-list", id: listId, role: "listbox", "aria-label": "Settings", hidden: true }); let hits = [], at = 0;
+  const mark = () => { [...list.querySelectorAll("[role=option]")].forEach((el, index) => el.setAttribute("aria-selected", String(index === at))); if (hits.length) input.setAttribute("aria-activedescendant", `${listId}-${at}`); else input.removeAttribute("aria-activedescendant"); };
+  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); };
+  const choose = (hit) => { input.value = ""; close(); input.blur(); jumpTo(hit); };
+  const draw = () => {
+    hits = findSettings(input.value); at = 0; if (!input.value.trim()) return close();
+    list.replaceChildren(...(hits.length ? hits.map((hit, index) => h("div", { className: "finder-hit", role: "option", id: `${listId}-${index}`, onmousedown: (event) => { event.preventDefault(); choose(hit); } }, icon(hit.page), h("span", {}, h("b", {}, hit.name), h("span", { className: "muted small" }, PAGES[hit.page])))) : [h("p", { className: "muted small" }, "Nothing found. Try another word, such as email, block or key.")]));
+    list.hidden = false; input.setAttribute("aria-expanded", "true"); mark();
+  };
+  input.addEventListener("input", draw); input.addEventListener("focus", draw); input.addEventListener("blur", close);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (hits.length) { at = (at + (event.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length; mark(); } }
+    else if (event.key === "Enter" && hits[at]) { event.preventDefault(); choose(hits[at]); }
+    else if (event.key === "Escape") { input.value = ""; close(); }
+  });
+  return h("div", { className: "finder", role: "search" }, icon("find"), input, h("kbd", { "aria-hidden": "true" }, "/"), list);
+}
+// "/" or Ctrl+K opens the search, unless someone is typing.
+document.addEventListener("keydown", (event) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable, box = [...document.querySelectorAll(".finder-input")].find((el) => el.offsetParent);
+  if (box && ((event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) || (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey)))) { event.preventDefault(); box.focus(); }
+});
 // The frame around every page: the menu on the left, or the bar at the bottom on a phone.
 function frame(id, who, ...content) {
   accountMenu(who);
   document.getElementById("version-chip")?.remove();
   document.querySelector(".brand")?.append(h("span", { id: "version-chip", className: "version-chip", title: who.build ? "Installed " + who.build.split(" ")[1] : "" }, "v" + (who.version || "") + ((who.build || "").split(" ")[0] ? " \u00b7 " + who.build.split(" ")[0] : "")));
   const here = (yes) => (yes ? { "aria-current": "page" } : {});
-  const side = h("nav", { className: "side", "aria-label": "Main" }, ...MENU.map(([name, items]) => h("div", { className: "side-group" }, name && h("div", { className: "side-name" }, name),
-    ...items.map((item) => to(item, { className: "side-link", ...here(item === id) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())))), h("div", { className: "side-group" }, docsLink()));
+  const side = h("nav", { className: "side", "aria-label": "Main" }, finder(), h("div", { className: "side-scroll" }, ...MENU.map(([name, items]) => h("div", { className: "side-group" }, name && h("div", { className: "side-name" }, name),
+    ...items.map((item) => to(item, { className: "side-link", ...here(item === id) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())))), h("div", { className: "side-group" }, docsLink())));
   const tab = id === "home" || id === "approvals" ? id : id === "activity" || MENU[1][1].includes(id) ? "activity" : ACCOUNT.includes(id) ? "" : "more";
   const bar = h("nav", { className: "tabbar", "aria-label": "Main" }, ...["home", "approvals", "activity", "more"].map((item) => to(item, { className: "tab", ...here(item === tab) }, icon(item), h("span", {}, PAGES[item]), item === "approvals" && countBadge())));
-  show(false, h("div", { id: "free-slot" }), h("div", { className: "layout" }, side, h("div", { className: "pane" }, ...content)), bar);
+  show(false, h("div", { id: "free-slot" }), h("div", { className: "layout" }, side, h("div", { className: "pane" }, ["home", "activity", "more"].includes(id) && h("div", { className: "phone-only" }, finder()), ...content)), bar);
   main.className = "wide"; document.body.className = "app"; document.title = `${PAGES[id]} \u00b7 Vodia MCP`;
   paintFrame(who);
 }
@@ -641,7 +740,7 @@ function setupPage(state, link) {
     history: () => onePage(id, historyCard()),
     trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
     find: () => [pageTitle(PAGES[id], "See where bad sound or dropped calls come from, and how to prove it.", id), findCards()],
-    watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
+    watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and for how long.", id), outagesCard(), h("p", { className: "muted" }, "Choose which ones you hear about under ", to("alerts", {}, PAGES.alerts), ".")],
     briefing: () => [pageTitle(PAGES[id], "How your PBX is doing, in one message a day.", id), briefingCards()],
     reminders: () => [pageTitle(PAGES[id], "What you are keeping track of, and when you hear about it.", id), reminderCards()],
     security: () => [pageTitle(PAGES[id], "Who is trying to get into your PBX, and where your phones are.", id), securityCards()],
@@ -651,7 +750,7 @@ function setupPage(state, link) {
     connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys.", id), pbxCard, connectionsCard(), aiKeysCard()],
     schedules: () => [pageTitle(PAGES[id], "Calendars your voice agents can book into.", id), schedulesPage()],
     certificates: () => onePage(id, certificatesCard()),
-    alerts: () => [...onePage(id, emailCard()), outsideCard(), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
+    alerts: () => [pageTitle(PAGES[id], "What you hear about, how fast, and where it goes.", id), watchListCard(), emailCard(), outsideCard(), h("p", { className: "muted" }, "Alerts about attacks are set under ", to("security", {}, PAGES.security), ".")],
     updates: () => { const [head, card] = onePage(id, updatesCard()); return [head, updateCard(state), card]; },
     phone: () => onePage(id, phoneCard()),
     feedback: () => onePage(id, feedbackCard()),
@@ -725,7 +824,7 @@ function homePage(state) {
   const line = (what, more) => h("div", { className: "line" }, h("div", {}, h("b", {}, what)), more && h("div", { className: "muted small" }, more));
   const ask = tile("waiting", state.waiting ? `${state.waiting} request${state.waiting === 1 ? " is" : "s are"} waiting for you` : "Nothing is waiting for you", state.waiting ? to("approvals", { className: "button main" }, "Review requests") : null);
   const may = tile("may", "What AI may do", to("permissions", { className: "button" }, "Change permissions"));
-  const recent = tile("recent", "Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("outages", "Outages today", to("watch", { className: "button" }, "See outages and watch list"));
+  const recent = tile("recent", "Recent changes", to("history", { className: "button" }, "See all history")), outages = tile("outages", "Outages today", to("watch", { className: "button" }, "See outages"));
   may.body.replaceChildren(line(modeName(state), modeText(state)));
   // The list holds more than things that are down: call quality, and outages whose end was not seen.
   const outageText = (item) => {
@@ -1449,7 +1548,7 @@ function reminderCards() {
     text.input.value = more.input.value = ""; spot.replaceChildren(note("good", "Set.")); await load();
   });
   load();
-  return h("div", {}, section("\u23f0", "", "Open", "They go where your other alerts go: see Outages and watch list.", null, list), section("+", "", "New reminder", "Or just ask your AI app.", null, make), section("\u2713", "", "Closed", "Kept for 90 days.", null, past));
+  return h("div", {}, section("\u23f0", "", "Open", "They go where your other alerts go: see Alerts.", null, list), section("+", "", "New reminder", "Or just ask your AI app.", null, make), section("\u2713", "", "Closed", "Kept for 90 days.", null, past));
 }
 function securityCards() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), keySpot = h("div", { className: "stack" }), options = h("div", { className: "stack" });
@@ -1516,7 +1615,7 @@ function securityCards() {
   return h("div", {}, section("\u26e8", "", "What happened", "Addresses the PBX blocked, devices in other countries and sign-ins to look at.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range)), list)),
     section("?", "", "Check an address", "Who it is, what others reported it for, and whether one of your phones or trunks uses it. A stranger is looked up now.", null, check, found),
     section("!", "", "Threat check", "This server looks up strangers that were blocked or keep connecting, and puts it in the report and the alert. Only strangers are looked up, never your phones, trunks or people.", null, keySpot),
-    section("\u2699", "", "Alerts", "They go where your other alerts go: see Outages and watch list.", null, options));
+    section("\u2699", "", "Alerts", "They go where your phone and trunk alerts go: see Alerts.", null, options));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.
 function watchListCard() {

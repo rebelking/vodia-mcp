@@ -190,3 +190,14 @@ ul.checks { list-style: none; margin: 0; padding: 0; } .checks li { display: fle
 .checks .ok .mark { background: var(--ok-bg); color: var(--ok); } .checks .fail .mark { background: var(--bad-bg); color: var(--bad); } .checks .fail > div > span { color: var(--bad-ink); }
 
 td button { white-space: nowrap; padding-left: 12px; padding-right: 12px; }
+
+/* Find a setting: at the top of the menu, and on a phone at the top of Home, Your PBX and More. */
+.finder { position: relative; display: flex; align-items: center; } .finder > .side-icon { position: absolute; left: 12px; pointer-events: none; }
+.finder-input { width: 100%; min-height: 44px; padding: 0 40px 0 42px; border-radius: 10px; } .finder kbd { position: absolute; right: 12px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; font: 600 12px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); pointer-events: none; } .finder-input:focus ~ kbd { display: none; }
+.finder-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: max(100%, 360px); max-width: calc(100vw - 32px); padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.28); } .finder-list > p { margin: 0; padding: 10px; }
+.finder-hit { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 10px; border-radius: 8px; cursor: pointer; } .finder-hit > span:last-child { display: grid; line-height: 1.35; } .finder-hit b { font-weight: 600; } .finder-hit[aria-selected=true], .finder-hit:hover { background: var(--chip); } .finder-hit[aria-selected=true] { box-shadow: inset 3px 0 0 var(--accent); }
+.found { border-radius: 12px; outline: 3px solid var(--accent); outline-offset: 6px; } .card.found { outline-offset: 0; }
+/* The menu fits on a laptop screen. On a smaller one only the list scrolls, so the search stays in reach. */
+.app nav.side { gap: 10px; z-index: 12; } .side-scroll { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 130px); overflow-y: auto; scrollbar-width: thin; } .app nav.side .side-group { gap: 0; } .app nav.side .side-link { flex: none; min-height: 34px; font-size: 15px; } .app nav.side .side-name { padding: 0 14px 2px; font-size: 13px; }
+.app .stack > label.check { margin: 0; } .app .stack > label.check + label.check { margin-top: -18px; }
+.phone-only { display: none; } @media (max-width: 760px) { .phone-only { display: block; margin-bottom: 16px; } .finder kbd { display: none; } .finder-list { width: 100%; } }

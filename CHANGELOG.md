@@ -1,3 +1,10 @@
+## January 2, 2027 — Find a setting, and a shorter menu
+
+- **Find a setting**: a search at the top of the menu. Type what you look for in your own words, such as "mute", "smtp" or "block ip", and press Enter. It opens the page, goes to the setting and marks it. Press "/" or Ctrl+K from anywhere. On a phone it is at the top of Home, Your PBX and More.
+- **New groups**: Your PBX, Notifications, AI, and This server. The menu fits on one screen.
+- **All alert settings for phones and trunks are on one page now, Alerts**: where they go, how fast, quiet time, which phones, email, and the outside check. The watch list moved there from Outages. Old links still work.
+- "History" is called "Change history".
+
 ## January 2, 2027 — Attackers that stay under the limits, and where their servers really are
 
 - **The busiest strangers are looked up too**, from 30 connections a day, also when the PBX never blocked them. A known attacker among them raises an alert: one for its whole network, at most once a week. An address you blocked by hand, or that the PBX blocked today, is not told again.

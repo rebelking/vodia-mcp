@@ -99,7 +99,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const deskAudit = (event, details) => { audit(event, details); mail.notify(event, details); try { push.notify(event, details, adminIds()); } catch {} };
   // The watch list says which phones raise an alert and how long they may be gone first.
   const watchList = createWatchList({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "watch-list.json"), audit });
-  // What went down, for how long, and what is still down: shown on the Watch list page and to the AI app.
+  // What went down, for how long, and what is still down: shown on the Alerts page and to the AI app.
   const outages = createOutageLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "outages.json"), auditFile: process.env.VODIA_AUDIT_LOG, audit });
   // How calls sounded, hour by hour, for the Trends page.
   const callQuality = createQualityLog(db);

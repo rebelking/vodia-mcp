@@ -93,7 +93,7 @@ export function watchListReport(list) {
     { label: "Quiet time", status: "ok", note: list.quiet ? `${list.quiet.from} to ${list.quiet.to} every day (${list.quiet.zone})` : "None" },
     ...(list.listed.length ? [{ label: "Must stay up", status: "ok", note: names(list.listed) }] : []),
     ...(list.ignored.length ? [{ label: "Never alerted", status: "ok", note: names(list.ignored) }] : []),
-    { label: "To change it", status: "ok", note: "Setup page, under Watch list" },
+    { label: "To change it", status: "ok", note: "Setup page, under Alerts" },
   ] };
 }
 

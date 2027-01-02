@@ -6530,7 +6530,7 @@ server.registerTool(
   "get_watch_list",
   {
     title: "Show the watch list",
-    description: "Show which phones the PBX watch alerts for and how long it waits before it does: every phone or only the listed ones, the extra minutes a phone may be gone, the phones that must stay up the phones that are never alerted, how fast alerts come (normal or fast) and the daily quiet time. Read-only. To change it, the administrator uses the Watch list page in the Vodia MCP setup page. Use it to explain why a phone did or did not raise an alert.",
+    description: "Show which phones the PBX watch alerts for and how long it waits before it does: every phone or only the listed ones, the extra minutes a phone may be gone, the phones that must stay up the phones that are never alerted, how fast alerts come (normal or fast) and the daily quiet time. Read-only. To change it, the administrator uses the Alerts page in the Vodia MCP setup page. Use it to explain why a phone did or did not raise an alert.",
     inputSchema: {},
     outputSchema: toolOutputSchema,
     _meta: receiptMeta,
@@ -6539,7 +6539,7 @@ server.registerTool(
   async () => {
     scopedAudit("get_watch_list", {});
     const watchList = watchListView();
-    return withReport(success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Watch list.`), watchListReport(watchList));
+    return withReport(success({ watchList }, {}, `${watchList.summary} It is changed on the setup page, under Alerts.`), watchListReport(watchList));
   }
 );
 
@@ -6691,7 +6691,7 @@ server.registerTool(
   "send_test_alert",
   {
     title: "Send a test watch alert",
-    description: "Send a test alert the same way the PBX watch does (to the administrators' phone app and/or email, as set on the Watch list page) and report, per phone, whether it was delivered or why not. Changes nothing on the PBX. At most once a minute. Use it when the administrator wants to check that watch alerts reach them, or after get_alert_debug shows failures.",
+    description: "Send a test alert the same way the PBX watch does (to the administrators' phone app and/or email, as set on the Alerts page) and report, per phone, whether it was delivered or why not. Changes nothing on the PBX. At most once a minute. Use it when the administrator wants to check that watch alerts reach them, or after get_alert_debug shows failures.",
     inputSchema: {},
     outputSchema: toolOutputSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
