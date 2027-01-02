@@ -52,7 +52,7 @@ test("an agent with a calendar passes every pretend call, and one without has no
 });
 
 // ---- The real server ----
-const dir = mkdtempSync(join(tmpdir(), "vodia-schedule-")), port = 39100 + (process.pid % 700), base = `http://127.0.0.1:${port}`, PASSWORD = "a long password", AI_KEY = "sk-proj-" + "Key1234567890abcdef".repeat(2), AUDIT = join(dir, "audit.jsonl");
+const dir = mkdtempSync(join(tmpdir(), "vodia-schedule-")), port = 24000 + (process.pid % 700), base = `http://127.0.0.1:${port}`, PASSWORD = "a long password", AI_KEY = "sk-proj-" + "Key1234567890abcdef".repeat(2), AUDIT = join(dir, "audit.jsonl");
 const users = [{ usertype: "extensions", name: "100", alias: ["100"], displayname: "Desk" }, { usertype: "ivrnodes", name: "800", alias: ["800"], displayname: "Reception" }], scripts = {};
 const pbx = createServer((req, res) => {
   const got = []; req.on("data", (part) => got.push(part)); req.on("end", () => {

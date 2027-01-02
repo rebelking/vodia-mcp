@@ -2,6 +2,7 @@
 // Each one turns what a read tool already returns into { title, tenant, headline, rows, outcome } for withReport.
 // Nothing is read or worked out twice here, and nothing is added that the tool did not return. A row is
 //   ok  fine      unchecked  look at this      bad  a problem
+import { threatText } from "./threat-v1.js";
 import { minutesText } from "./outage-log-v1.js";
 import { keyText } from "./phone-buttons-v1.js";
 
@@ -29,6 +30,59 @@ export function outagesReport(domain, history) {
   return { title: "Outage history", tenant: domain || null, headline: history.summary, rows: shown.length ? shown : [{ label: "Phones and trunks", status: "ok", note: "Nothing went down" }], outcome: history.counts.openNow ? "failed" : often ? "unchecked" : "done" };
 }
 
+const from = (row) => dots(row.countryName, row.network);
+const deviceRow = (row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "bad", note: dots(row.countryName, cut(row.ua, 80), `${row.ip} over ${row.transport}`, row.provisioned ? "provisioned by this PBX" : "NOT provisioned by this PBX") });
+export function securityWatchReport(report) {
+  const customers = report.addresses.filter((row) => row.knownAs), others = report.addresses.filter((row) => !row.knownAs), line = (row) => dots(from(row), `blocked ${plural(row.times, "time")}`, row.traffic.join(" and "), cut(row.reasons.join("; "), 90), threatText(row.threat), `last ${when(row.last)}`);
+  const rows = [
+    ...customers.map((row) => ({ label: `${row.ip} is one of yours`, status: "bad", note: dots(cut(row.knownAs, 160), line(row)) })),
+    ...report.devicesAbroad.map(deviceRow),
+    ...report.signIns.map((row) => ({ label: `Sign-in: ${cut(row.account, 60)}`, status: row.own ? "unchecked" : "bad", note: dots(row.why, row.own && "from an address your phones or access list use", row.ip, from(row), when(row.at)) })),
+    ...others.map((row) => ({ label: row.ip, status: "unchecked", note: line(row) })),
+  ];
+  const notes = [
+    ...(report.byCountry.length ? [{ label: "Where from", status: "ok", note: report.byCountry.slice(0, 6).map((row) => `${row.name} ${row.count}`).join(", ") }] : []),
+    ...(report.connections.addresses.length ? [{ label: "Most connections", status: "ok", note: cut(report.connections.addresses.slice(0, 5).map((row) => `${row.ip} ${row.connections} (${row.countryName}${row.knownAs ? ", yours" : row.threat?.level ? `, threat ${row.threat.level}` : ""})`).join(", "), 400) }] : []),
+    { label: "Blocked right now", status: "ok", note: report.blockedNow.length ? cut(report.blockedNow.map((row) => `${row.ip} (${row.secondsLeft} s left)`).join(", "), 300) : "Nobody" },
+    ...(report.watch.lastError ? [{ label: "The PBX could not be read", status: "bad", note: cut(report.watch.lastError) }] : []),
+    ...(report.threatCheck?.problem ? [{ label: "Threat check", status: "unchecked", note: cut(report.threatCheck.problem) }] : []),
+    ...(!report.location.ready ? [{ label: "Location", status: "unchecked", note: cut(report.location.error || "The location files are still being downloaded.") }] : []),
+  ];
+  return { title: "PBX security", headline: report.summary, rows: [...notes, ...limit(rows, "Ask for fewer hours to see them.")], outcome: customers.length || report.devicesAbroad.length || report.totals.signIns ? "failed" : report.totals.blocks ? "unchecked" : "done" };
+}
+export function securityAddressReport(at) {
+  const now = at.blockedNow[0], rows = [
+    { label: "Where", status: at.country || at.private ? "ok" : "unchecked", note: from(at) || "Unknown" },
+    ...(at.threat ? [
+      { label: "Threat check", status: { low: "ok", medium: "unchecked", high: "bad" }[at.threat.level] || "unchecked", note: at.threat.level ? cut(threatText({ ...at.threat, owner: "" }), 400) : "Not on the free lists. A free AbuseIPDB key on the Security page adds other people's reports" },
+      ...(at.threat.lastReported ? [{ label: "Last reported", status: "ok", note: dots(when(at.threat.lastReported), at.threat.score !== null && `AbuseIPDB score ${at.threat.score} of 100`) }] : []),
+      ...(at.threat.owner || at.threat.abuseContact ? [{ label: "Registered to", status: "ok", note: dots(at.threat.owner, at.threat.range, at.threat.abuseContact && `complaints to ${at.threat.abuseContact}`) }] : []),
+      ...(at.threat.hostname || at.threat.usage ? [{ label: "What it is", status: "ok", note: dots(at.threat.usage, at.threat.hostname) }] : []),
+      ...(at.threat.country && at.threat.country !== at.countryName ? [{ label: "Country on AbuseIPDB", status: "ok", note: at.threat.country }] : []),
+      { label: "Asked", status: "ok", note: dots(at.threat.sources.join(", "), when(at.threat.checkedAt)) },
+    ] : []),
+    { label: "Used on this PBX by", status: "ok", note: at.knownAs ? cut(at.knownAs, 300) : "Nobody that is signed in now" },
+    ...at.devices.map((row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "ok", note: dots(cut(row.ua, 80), row.transport, row.kind, row.provisioned ? "provisioned by this PBX" : "not provisioned by this PBX") })),
+    { label: "Blocked now", status: now ? "bad" : "ok", note: now ? `${now.traffic}: ${now.reason}, ${now.secondsLeft} seconds left` : "No" },
+    ...(at.connections ? [{ label: "Connections", status: "ok", note: dots(`${at.connections.connections} in the PBX's record`, `at most ${at.connections.busiest} at a time`, at.connections.last && `last ${at.connections.last} PBX time`) }] : []),
+    ...(at.blocks ? [{ label: "Blocked before", status: "unchecked", note: dots(plural(at.blocks.times, "time"), at.blocks.reasons.join("; "), `first ${when(at.blocks.first)}`, `last ${when(at.blocks.last)}`) }] : []),
+    ...at.setByHand.map((row) => ({ label: row.allow ? "Allowed by hand" : "Blocked by hand", status: "ok", note: dots(`${row.ip}/${Math.min(row.mask, 128)}`, cut(row.comment)) })),
+  ];
+  const headline = now && at.knownAs ? "The PBX is blocking an address that a customer uses." : now ? "The PBX is blocking it now." : at.blocks ? `Blocked ${plural(at.blocks.times, "time")} before, not now.` : at.knownAs ? "In use on this PBX, and not blocked." : at.connections ? `Connected ${plural(at.connections.connections, "time")} in the last day and was never blocked. Nobody signed in to this PBX uses it.` : "Not seen on this PBX.";
+  return { title: `Address ${at.ip}`, headline, rows, outcome: (now && at.knownAs) || (!at.knownAs && at.threat?.level === "high") ? "failed" : now || at.blocks || (at.connections && !at.knownAs) ? "unchecked" : "done" };
+}
+
+// The reminders, as a card.
+export function remindersReport(view) {
+  const line = (item) => dots(item.state === "due" ? `was due ${when(item.due)}` : `${when(item.due)}`, item.everyHours && `repeats every ${item.everyHours} h`, item.untilOk && "until it is solved", item.last?.text, item.note && cut(item.note, 120), `set by ${item.by}`);
+  const rows = view.open.map((item) => ({ label: cut(item.title, 90), status: item.state === "due" ? "bad" : item.last?.ok === false ? "unchecked" : "ok", note: line(item) }));
+  const headline = !view.open.length ? "No open reminders." : `${plural(view.open.length, "open reminder")}.${view.due ? ` ${view.due} waiting for you.` : ""}`;
+  return { title: "Reminders", rows: rows.length ? rows : [{ label: "Nothing to follow", status: "ok", note: "Ask to be reminded of anything you are working on" }], headline, outcome: view.due ? "failed" : "done" };
+}
+export function briefingReport(b) {
+  const rows = [...b.needs.map((item) => ({ label: cut(item.title, 110), status: "bad", note: dots(item.text, item.domain) })), ...b.happened.map((item) => ({ label: cut(item.title, 110), status: item.routine ? "ok" : "unchecked", note: dots(item.text, item.domain) })), ...b.ahead.map((item) => ({ label: `Coming up: ${cut(item.title, 90)}`, status: "ok", note: when(item.at) })), ...b.missing.map((name) => ({ label: "Not checked", status: "unchecked", note: `Could not read ${name}` }))];
+  return { title: "Briefing", headline: b.headline, outcome: b.needs.length ? "failed" : "done", rows: rows.length ? rows : [{ label: `Last ${b.hours} hours`, status: "ok", note: "Nothing went down" }] };
+}
 export function watchListReport(list) {
   const phone = (row) => `${row.extension}${row.domain === "*" ? " on every tenant" : ` on ${row.domain}`}${row.wait !== undefined ? ` after ${row.wait} min` : ""}`;
   const names = (rows) => cut(`${rows.slice(0, 12).map(phone).join(", ")}${rows.length > 12 ? ` and ${rows.length - 12} more` : ""}`, 500);
@@ -64,11 +118,11 @@ export function certificatesReport(domain, data) {
     ...data.notes.map((note) => ({ label: "Note", status: "unchecked", note: cut(note, 300) })),
   ] };
 }
+const rank = { fail: 0, warn: 1, skipped: 2, ok: 3 };
 export function certificateUploadReport(domain, result) {
   const cert = result.certificate;
   return { title: "Certificate check before import", tenant: domain || null, headline: result.status === "fail" ? "Do not import this certificate as it is." : result.status === "warn" ? "It can be imported, with warnings." : "It is good to import.", outcome: result.status === "fail" ? "failed" : result.status === "warn" ? "unchecked" : "done", rows: [
-    ...result.problems.map((text) => ({ label: "Problem", status: "bad", note: cut(text, 400) })),
-    ...result.warnings.map((text) => ({ label: "Warning", status: "unchecked", note: cut(text, 400) })),
+    ...[...(result.checks || result.problems.map((note) => ({ label: "Problem", status: "fail", note })))].sort((a, b) => rank[a.status] - rank[b.status]).map((c) => ({ label: c.label, status: { ok: "ok", fail: "bad" }[c.status] || "unchecked", note: cut(c.note, 400) })),
     ...(cert ? [{ label: "Names", status: "ok", note: cut(cert.names.join(", "), 300) }, { label: "Issued by", status: "ok", note: cut(cert.issuer) }, { label: "Valid until", status: "ok", note: `${String(cert.validTo).slice(0, 10)} (${plural(cert.daysLeft, "day")})` }] : []),
   ] };
 }

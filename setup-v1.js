@@ -1,4 +1,5 @@
 // Vodia MCP setup page: one login for the PBX connection, the AI apps and people.
+import { lookup } from "node:dns/promises";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,9 +11,18 @@ import { createEmailAlerts, EmailProblem } from "./email-v1.js";
 import { startPbxWatch } from "./watch-v1.js";
 import { createWatchList, WatchListProblem } from "./watch-list-v1.js";
 import { createOutageLog } from "./outage-log-v1.js";
+import { createSecurityWatch, SecurityProblem, startSecurityWatch } from "./security-watch-v1.js";
+import { startGeo } from "./geo-v1.js";
+import { liveCheck, tenantsOf } from "./certs-v1.js";
+import { createLookInto } from "./look-into-v1.js";
+import { createHealthWatch, healthIssues } from "./health-v1.js";
+import { createReminders, ReminderProblem } from "./reminders-v1.js";
+import { BriefingProblem, createBriefing } from "./briefing-v1.js";
+import { BlockProblem, readTarget, STATE_TEXT } from "./block-address-v1.js";
+import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
 import { CHANGE_EVENTS, createChangeReader, createQualityLog, lastDay, trends } from "./trends-v1.js";
 import { createAlertLog, setAlertDebug } from "./alert-log-v1.js";
-import { troubleNow } from "./watch-v1.js";
+import { noteCause, showAlso, troubleNow } from "./watch-v1.js";
 import { renderEmail } from "./email-html-v1.js";
 import { BUILD, CONNECTOR_VERSION } from "./version.js";
 import { createUpdates, UPDATE_REPO, UPDATE_TEST_BRANCH } from "./updates-v1.js";
@@ -72,7 +82,7 @@ export function serverSetupLink(auth, address) {
   return `${auth.config.publicBase}/join#${token}`;
 }
 
-export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, putCertificateOnPbx, waitForCertificate, tenantNames }) {
+export function installSetup(app, { auth, audit, express, callOperation, retrieveCallPcap, putCertificateOnPbx, waitForCertificate, blocker, tenantNames }) {
   const base = auth.config.publicBase;
   const db = auth.db;
   createLinks(db);
@@ -94,22 +104,73 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const callQuality = createQualityLog(db);
   // Did each watch alert reach a phone (or the mailbox)? Kept on disk for the debug tool and the setup page.
   const alerts = createAlertLog({ file: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "alert-log.json"), audit });
+  // An alert goes where the administrator wants it (Watch list page): the phone app by default.
+  // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
+  const sendAlert = (event) => {
+    if (event.type === "reminder") return sendReminder(event);
+    if (event.type === "briefing") return sendBriefing(event);
+    const sendTo = watchList.get().sendTo || "phone";
+    if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
+    if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
+  };
+  // A reminder goes to the person who set it when their phone has notifications on, otherwise to every administrator.
+  function sendReminder(event) {
+    const sendTo = watchList.get().sendTo || "phone", admins = adminIds(), mine = admins.filter((id) => id === event.userId && push.count(id) > 0), { userId, ...shown } = event;
+    if (sendTo !== "email") push.alert(shown, mine.length ? mine : admins, (result) => alerts.add({ event: shown, channel: "phone", result }));
+    if (sendTo !== "phone") mail.notify("pbx_reminder", shown, (result) => alerts.add({ event: shown, channel: "email", result }));
+  }
+  // Once a day, to every administrator. The log keeps that it went out, not the whole text.
+  async function sendBriefing(event) {
+    const sendTo = watchList.get().sendTo || "phone", { briefing: _whole, ...shown } = event;
+    if (sendTo !== "email") await push.alert(shown, adminIds(), (result) => alerts.add({ event: shown, channel: "phone", result }));
+    if (sendTo !== "phone") mail.notify("pbx_briefing", event, (result) => alerts.add({ event: shown, channel: "email", result }));
+  }
+  // Who is knocking on the PBX, who it blocked, and signed-in devices somewhere unexpected. The location files are
+  // downloaded to this server. The threat check goes out and asks who a blocked or flooding stranger is.
+  const readPbx = async (operation, params) => (await callOperation(operation, params)).data;
+  const threats = createThreatCheck({ db, audit, dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "threat-lists") });
+  threats.start();
+  const security = createSecurityWatch({ db, audit, onAlert: sendAlert, threats });
+  startGeo({ dir: join(dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db"), "geo"), audit });
+  startSecurityWatch({ watch: security, threats, readPbx, audit });
+  const reminders = createReminders({ db, audit, readPbx, address: (ip) => ({ ...security.address(ip), blocks: security.report({ hours: 24, ip }).addresses[0] || null }), send: async (event) => sendAlert(event) });
+  reminders.start();
+  // This server reads the PBX all day, so it is high on the list of connections. Its own address is named there.
+  const findSelf = async () => { try { security.setSelf((await lookup(new URL(process.env.PUBLIC_BASE_URL).hostname, { all: true })).map((row) => row.address)); } catch {} };
+  findSelf(); setInterval(findSelf, 6 * 3_600_000).unref();
+  // Each problem is looked into before the alert goes out, so the alert says what is likely wrong and what to do first.
+  const looks = createLookInto({
+    readPbx, audit, send: sendAlert, note: noteCause,
+    blocked: (ip) => { try { return security.address(ip).blockedNow[0] || null; } catch { return null; } },
+    deep: (domain, extension) => checkPhone({ domain, extension, symptom: "bad_quality", read: readPbx }),
+    mustStayUp: (domain, extension) => watchList.rule(domain, extension).listed,
+    onHeld: (event, found) => alerts.add({ event, channel: "phone", result: { outcome: "skipped", reason: `its usual nightly restart, ${found.usual.nights} nights so far. An alert follows if it does not come back` } }),
+  });
+  // The PBX itself: does it answer, did it restart, disk, license, and the certificates it really serves.
+  const pbxUrl = (() => { try { const url = new URL(process.env.VODIA_URL); return { host: url.hostname, port: Number(url.port) || (url.protocol === "http:" ? 80 : 443), tls: url.protocol === "https:" }; } catch { return null; } })();
+  if (pbxUrl) {
+    showAlso(healthIssues);
+    createHealthWatch({ readPbx, pbx: pbxUrl, audit, onEvent: sendAlert, onRecord: (event) => outages.add(event), certificates: async () => {
+      if (!pbxUrl.tls) return []; // the port the PBX is really on, which is not always 443
+      const names = [...new Set([pbxUrl.host, ...tenantsOf(await readPbx("get_rest_system_domains", {})).flatMap((tenant) => tenant.names)])].filter((name) => /\./.test(name) && !/^[\d.:]+$/.test(name)).slice(0, 60), rows = [];
+      for (let i = 0; i < names.length; i += 6) rows.push(...await Promise.all(names.slice(i, i + 6).map((name) => liveCheck(name, pbxUrl.port))));
+      return rows.filter((row) => row.reached && row.served && !row.problems.some((text) => /does not cover/.test(text))).map((row) => ({ host: row.host, daysLeft: row.served.daysLeft }));
+    } }).start();
+  }
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
     rules: (domain, extension) => watchList.rule(domain, extension),
     fast: () => watchList.fast(),
     quiet: () => watchList.quiet(),
-    readPbx: async (operation, params) => (await callOperation(operation, params)).data,
+    readPbx: async (operation, params) => {
+      const data = await readPbx(operation, params);
+      if (operation === "get_rest_domain_domain_registrations") { try { security.sawDevices(params.pathParams.domain, data); } catch (error) { audit("security_devices_not_read", { reason: String(error?.message || error).slice(0, 160) }); } }
+      return data;
+    },
     domains: async () => tenantNames((await callOperation("get_rest_system_domains", {})).data),
     onRecord: (event) => outages.add(event),
     onCalls: (domain, calls) => callQuality.add(domain, calls),
-    // Where the alert goes is the administrator's choice on the Watch list page: the phone app by default.
-    // Every alert is logged with what happened to it (alert-log-v1.js), so the AI app can prove it went out.
-    onEvent: (event) => {
-      const sendTo = watchList.get().sendTo || "phone";
-      if (sendTo !== "email") push.alert(event, adminIds(), (result) => alerts.add({ event, channel: "phone", result })).then((sent) => { if (!sent) audit("watch_alert_no_phone", { domain: event.domain, title: event.title }); });
-      if (sendTo !== "phone") mail.notify(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", event, (result) => alerts.add({ event, channel: "email", result }));
-    },
+    onEvent: (event) => looks.handle(event),
     audit,
   });
   // For the AI app's alert debug tool: the chain from watch to phone, and a test alert on demand.
@@ -137,6 +198,8 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
+  const briefing = createBriefing({ db, audit, send: sendAlert, sources: { trouble: troubleNow, outages: (days) => outages.view({ days }), security: (hours) => security.report({ hours }), reminders: () => reminders.open(), waiting: () => desk.waiting().map((item) => ({ title: item.view?.title })) } });
+  briefing.start();
 
   const attempts = new Map();
   function limit(req, name, max) {
@@ -537,6 +600,50 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // phone, so it needs proof, like the email settings. AI apps can only read it.
   route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
   route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
+  // The morning briefing: when it goes out, what it says now, and one to try.
+  const briefed = async (work) => { try { return await work(); } catch (error) { throw error instanceof BriefingProblem ? new Problem(422, error.message) : error; } };
+  route("get", "/briefing", "admin", () => ({ settings: briefing.view(), now: briefing.build() }));
+  route("post", "/briefing", "admin", (req, _res, who) => { limit(req, "briefing", 60); return briefed(() => briefing.save(req.body || {}, who.user.email)); });
+  route("post", "/briefing/send", "admin", (req, _res, who) => { limit(req, "briefing-send", 10); return briefed(() => briefing.sendNow(who.user.email)); });
+  // Reminders. They change nothing on the PBX, so they need no extra proof.
+  const reminded = (work) => { try { return work(); } catch (error) { throw error instanceof ReminderProblem ? new Problem(422, error.message) : error; } };
+  route("get", "/reminders", "admin", () => reminders.view());
+  route("post", "/reminders", "admin", (req, _res, who) => { limit(req, "reminder", 60); const b = req.body || {}; return reminded(() => reminders.add({ title: b.title, note: b.note, check: b.check, at: b.at, everyHours: b.everyHours, untilOk: b.untilOk === true }, { id: who.user.id, name: who.user.email })); });
+  route("post", "/reminders/change", "admin", (req, _res, who) => { const b = req.body || {}, by = who.user.email; return reminded(() => b.action === "done" ? reminders.close(b.id, "done", by) : b.action === "delete" ? reminders.close(b.id, "deleted", by) : b.action === "move" ? reminders.snooze(b.id, { inMinutes: Number(b.minutes) }, by) : (() => { throw new ReminderProblem("Unknown action."); })()); });
+  // Security: blocked addresses, web sign-ins and devices abroad. Saving can switch alerts off, so it needs proof too.
+  route("get", "/security", "admin", (req) => security.report({ hours: Math.min(2160, Math.max(1, Math.round(Number(req.query?.hours)) || 24)) }));
+  route("get", "/security/address", "admin", async (req) => { try { return await security.investigate(req.query?.ip); } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; } });
+  // The AbuseIPDB and DB-IP keys for the threat check. Typed here, checked at the service, never shown again.
+  // Blocking a stranger by hand, and taking it off. Who uses the address is checked on the PBX first (block-address-v1.js).
+  const onAccessList = async (who, name, work) => {
+    try { return await byPerson(who.user.email, name, work); }
+    catch (error) { throw error instanceof BlockProblem ? new Problem(422, error.message) : error instanceof NotApproved ? new Problem(409, "Changes are turned off on this server. Turn them on under AI permissions first.") : new Problem(502, String(error?.message || "The PBX did not take it.").slice(0, 200)); }
+  };
+  const target = (value) => { try { return readTarget(value); } catch (error) { throw new Problem(422, error.message); } };
+  route("post", "/security/block", "admin", async (req, _res, who) => {
+    limit(req, "address-block", 60); const ip = target(req.body?.ip), reason = String(req.body?.reason || "").slice(0, 80);
+    if (ip === String(req.ip || "").replace(/^::ffff:/, "")) throw new Problem(422, `${ip} is your own address. Blocking it would lock you out.`);
+    const [state] = await onAccessList(who, "setup_address_check", () => blocker.check([ip]));
+    if (state.state !== "free") throw new Problem(422, state.state === "used" ? `${ip} is in use by ${state.why}, so it was not blocked.` : `${ip} is blocked already.`);
+    extra.prove(req, who, `address-block:${ip}`);
+    const [done] = await onAccessList(who, "setup_address_block", () => blocker.block([ip], reason)); log("setup_address_block", who, { ip, state: done.state, why: done.why || "", reason });
+    if (done.state !== "blocked") throw new Problem(502, `${STATE_TEXT[done.state]}: ${done.why}.`);
+    return done;
+  });
+  route("post", "/security/unblock", "admin", async (req, _res, who) => {
+    limit(req, "address-block", 60); const ip = target(req.body?.ip); extra.prove(req, who, `address-unblock:${ip}`);
+    const done = await onAccessList(who, "setup_address_unblock", () => blocker.unblock(ip)); log("setup_address_unblock", who, { ip }); return done;
+  });
+  route("get", "/security/threat", "admin", () => threats.status());
+  route("post", "/security/threat", "admin", async (req, _res, who) => {
+    limit(req, "threat-key", 10); extra.prove(req, who, "threat-key-save");
+    try { const status = await threats.save(String(req.body?.source || ""), req.body?.key, who.user.email); threats.catchUp(security.suspects()).catch(() => {}); return status; } catch (error) { throw error instanceof ThreatProblem ? new Problem(422, error.message) : error; }
+  });
+  route("post", "/security/threat/remove", "admin", (req, _res, who) => { extra.prove(req, who, "threat-key-remove"); try { return threats.remove(String(req.body?.source || ""), who.user.email); } catch (error) { throw error instanceof ThreatProblem ? new Problem(422, error.message) : error; } });
+  route("post", "/security/settings", "admin", (req, _res, who) => {
+    extra.prove(req, who, "security-settings-save");
+    try { return { ok: true, settings: security.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof SecurityProblem ? new Problem(422, error.message) : error; }
+  });
   route("post", "/watch-list", "admin", (req, _res, who) => {
     extra.prove(req, who, "watch-list-save");
     try { return { ok: true, watchList: watchList.save(req.body || {}, `user:${who.user.id}`) }; } catch (error) { throw error instanceof WatchListProblem ? new Problem(422, error.message) : error; }
@@ -845,11 +952,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     const status = await pbxRead("get_rest_system_status", {}).catch(() => ({}));
     const result = checkUpload({ certificate, privateKey, host: domain, pbxMajor: majorOf(status?.version) });
     const problems = [...result.problems], warnings = [...result.warnings];
-    // Certbot makes ECDSA keys unless it is told otherwise. Vodia's guide says TLS then fails on the PBX.
-    if (result.certificate?.key?.type === "ECDSA") problems.push("it has an ECDSA key, and the PBX needs RSA. Make it again with certbot and add --key-type rsa --rsa-key-size 2048");
     const reach = await reachOf(domain).catch(() => null);
     if (noDns(reach)) warnings.push(`${domain} has no DNS record, so nobody can use this address until it has one`);
-    return { domain, certificate, privateKey, view: { domain, status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, names: result.certificate?.names || [], issuer: result.certificate?.issuer || "", until: result.certificate?.validTo || null, hasDns: !noDns(reach) } };
+    return { domain, certificate, privateKey, view: { domain, status: problems.length ? "fail" : warnings.length ? "warn" : "ok", problems, warnings, checks: result.checks, pbxVersion: status?.version || null, names: result.certificate?.names || [], issuer: result.certificate?.issuer || "", until: result.certificate?.validTo || null, hasDns: !noDns(reach) } };
   };
   route("get", "/certificates", "admin", async () => ({ tenants: (await tenant("")).names }));
   route("post", "/certificates/check", "admin", async (req) => { limit(req, "certificate-check", 60); return (await lookAtCertificate(req)).view; });

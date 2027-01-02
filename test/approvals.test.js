@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 import { join } from "node:path";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-approve-")), port = 34100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-approve-")), port = 11000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", writes = [];
 const CAPTURE = Buffer.concat([Buffer.from("d4c3b2a1", "hex"), Buffer.alloc(200_000, 5)]);
 const CALLS = [{ id: 7, call_id: "abc@app", from: "\"Ana\" <sip:2017@one.example.com>", to: "<sip:+15551234567@one.example.com>", start: "1797415660.3", connect: "1797415660.4", end: "1797415675.9", pcap: true }, { id: 8, call_id: "def@app", from: "x", to: "y", start: "1", connect: "", end: "2", pcap: false }];
@@ -254,7 +254,13 @@ test("every tool that sounds like a change is locked", async () => {
   const { tools } = await rpc("/mcp-admin", admin, "tools/list", {});
   const open = tools.filter((tool) => tool.annotations?.readOnlyHint === true && /(^|_)(apply|accept|save|grant|approve|disable|initialize)(_|$)|^(create|delete|set|update)_/.test(tool.name)).map((tool) => tool.name);
   assert.deepEqual(open, []);
-  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true) assert.match(tool.description, /a person may have to approve this on their own Vodia MCP page first; you cannot approve it/, tool.name);
+  // Reminders are the only exception: they write to this server's own list. This fails when another tool joins them,
+  // or when the reminder code asks the PBX for anything but a read.
+  const own = ["set_reminder", "update_reminder"], code = readFileSync("index.js", "utf8"), reminderCode = readFileSync("reminders-v1.js", "utf8");
+  assert.deepEqual(JSON.parse(/\bown: (\[[^\]]*\])/.exec(code)[1]), own); assert.equal(code.match(/\bown: \[/g).length, 1);
+  assert.deepEqual([...reminderCode.matchAll(/readPbx\("([a-z_]+)"/g)].map((found) => found[1]).filter((name) => !name.startsWith("get_rest_")), []); assert.doesNotMatch(reminderCode, /adminCall|callWrite|fetch\(|(?:post|put|delete)_rest_/);
+  for (const name of own) assert.match(tools.find((tool) => tool.name === name).description, /Changes nothing on the PBX/, name);
+  for (const tool of tools) if (tool.annotations?.readOnlyHint !== true && !own.includes(tool.name)) assert.match(tool.description, /a person may have to approve this on their own Vodia MCP page first; you cannot approve it/, tool.name);
 });
 test("every request that changes something has the second lock", () => {
   for (const file of [...readdirSync(".").filter((name) => /\.m?js$/.test(name)), ...["marketplace-v76", "marketplace-v77"].flatMap((folder) => readdirSync(folder).filter((name) => /\.m?js$/.test(name)).map((name) => `${folder}/${name}`))]) {

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { compareWrite } from "../admin.js";
 import { cleanPhoneFile } from "../phone-file-v1.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-update-")), port = 10000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password";
 // One extension. The stand-in PBX quietly ignores "pronunciation", like a field the PBX does not take.
 let ext = { alias: ["7000"], first_name: "", display_name: "", position: "", location: "", pronunciation: "", cfa: "", dnd: "false", tz: "" };

@@ -11,7 +11,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-prompt-")), port = 39100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-prompt-")), port = 26000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const tz = { list: [{ name: "", value: "" }, { name: "Central Time Zone - 12/16 11:08", value: "CDT" }, { name: "Pacific Time Zone - 12/16 09:08", value: "PDT" }] };
 const pbx = createServer((req, res) => {
   res.setHeader("content-type", "application/json");

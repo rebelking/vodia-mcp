@@ -1,3 +1,58 @@
+## January 1, 2027 — Block an address
+
+- **Block a stranger for good**, on the setup page under **Security** (with your passkey or password) or by asking your AI app (you approve it first). Take the block off again the same way.
+- **Never somebody who uses the PBX.** A phone, app, trunk, web user, allowed address, this server or a private network is refused. That is read from the PBX when you ask and again right before the block. Phones seen in the last 30 days count too, also when they are off. If part of the PBX can't be read, nothing is blocked.
+- Afterwards the PBX's list is read back. An entry that did not become a block is taken off again.
+- Only single IPv4 addresses, at most 20 at a time from an AI app. New tools: `plan_block_address` and `plan_unblock_address`. They follow the "System-wide changes" switch, and unblocking also needs "Deletes".
+- Fixed: an address that only had failed web sign-ins counted as in use, as if a customer was there.
+
+## January 1, 2027 — A morning briefing
+
+- **One message a day**: what needs you (open problems with the likely cause, due reminders, changes waiting for approval, blocked customers), what happened, and what is coming up. Turn it on on the setup page, under **Morning briefing**, and choose the time and days. It uses your own time zone. It is off until you do.
+- A phone that drops briefly most nights is counted as routine, so a new problem stands out.
+- It never says "all good" when the watch could not see the PBX or a part could not be read.
+- New tool `get_briefing`: ask your AI app "Brief me" or "What did I miss?" at any time.
+- Fixed: the phone app cut notifications off at 200 characters, so the end of a longer alert, what to do first, was missing.
+
+## January 1, 2027 — It looks into a problem before it tells you, and watches the PBX itself
+
+- An alert now says what is likely wrong and what to do first. For a phone: is the internet there fine, is the PBX blocking its address, is it still signed in on another device. For many phones: one place or several, or only those with TLS. For a trunk: does the provider refuse the login, not answer, or have a problem of its own. For bad sound: the check of "Find a problem".
+- **It knows what is normal.** A phone that restarts at the same time every night, and is always back within minutes, raises no alert any more. It stays in the outage history. If it does not come back as usual you get an alert. Phones on your "must stay up" list always raise one.
+- **New alerts for the PBX itself**: it does not answer, it refuses the MCP's login, it restarted, its disk is 85% full, its license is not active, or a certificate it serves has 10 days or less left. Before, the phone watch just went quiet when the PBX did.
+- All of this only reads.
+
+## January 1, 2027 — Reminders: the MCP keeps track of what you are working on
+
+- After troubleshooting, the AI app asks if it should keep track of the problem and remind you. Or just say "remind me tomorrow at 9 to check extension 2039".
+- When a reminder is due, the server **looks at the PBX again first**: "Extension 2039 is not registered." It can look at a phone, a trunk or an IP address.
+- It can repeat, and close by itself once the phone or trunk is back ("Solved: ...").
+- Notifications go to the phone app or email, like your other alerts, and open the new **Reminders** page under Activity. There you can close, move, delete or add one. They are also in the "PBX at a glance" card.
+- New tools: **set_reminder**, **list_reminders** and **update_reminder**. They change nothing on the PBX, so they need no approval. The AI app only sets one after you say yes.
+
+## December 31, 2026 — The security watch: who is trying to get into the PBX
+
+- New page **Security**, under Activity. Every 5 seconds it reads which addresses the PBX is blocking and keeps them for 90 days: country, network, web or SIP, the PBX's reason, how many times, first and last.
+- It alerts on a new blocked address, an address that keeps coming back, a **customer or trunk that is blocked**, a phone signed in from an unexpected country, and a web sign-in after many failed tries. A device alert says whether this PBX provisioned it. Alerts go where your other alerts go. During a flood you get one alert, not hundreds.
+- Expected countries come from each tenant's country code. You can set your own list, choose serious alerts only, or turn them off.
+- It also reads the PBX's own block history, so blocks from before the watch started and very short ones are in the report too.
+- **Most connections** shows which addresses connect to the PBX most, blocked or not.
+- The PBX's number of failed tries is a running total for one browser, so only the tries since its last sign-in count.
+- This server's own address is named in the list, because it reads the PBX all day.
+- Many failed tries from an address you allowed by hand, or where your phones are, are shown but raise no alert.
+- **Threat check**: the server goes out and finds who a blocked or flooding address is, and puts it in the report and the alert. **AbuseIPDB** says how many people reported it and for what (free, needs a free key on the Security page). **Spamhaus DROP** says if the network is run by criminals. The **IP registry** gives the owner and where to complain. The last two need no key. **DB-IP** (paid, Extended plan) can be added for VPNs and proxies.
+- Only strangers are looked up, never your phones, trunks, people or this server. At most 500 lookups a day for each key, and an answer is kept for a day. A key is checked when you save it and never shown again. `VODIA_LOOKUPS=off` turns the lookups off.
+- New tools for the AI app: **get_security_report** and **check_ip_address**. Both only read. Nothing on the PBX is blocked or unblocked.
+- Countries and networks come from two DB-IP Lite files that the server downloads once a month (`download.db-ip.com`). For country and network, addresses are looked up on your server and sent nowhere. `VODIA_GEO=off` stops the download.
+- Failed tries that never lead to a block or a sign-in are not in the report.
+- `get_rest_system_access` takes `type` (`blocklist` or `connections`), `page` and `size`.
+
+## December 30, 2026 — Certificates page: every check on its own line
+
+- The **Certificates** page checks the files as soon as the tenant and both files are chosen, and shows one line per check: file, order, intermediate, dates, tenant name, key type and size, signature, made for a server, private key, password, and whether the key belongs to the certificate. All mistakes show at once.
+- New checks: certificates in the wrong order or given twice, an expired intermediate, a damaged or cut-off file, the two files swapped, a private key inside the certificate file, a CSR, P7B, PFX or DER file instead of PEM, SHA-1 or MD5 signatures, client-only certificates, a name that is not in Subject Alternative Name, and RSA keys that are too small or too big.
+- Fixed: 3072 and 4096-bit RSA keys were refused on PBX version 69. Only version 68 and older need 2048 bits, as doc.vodia.com says.
+- **check_certificates** gives the same lines in the AI app when it checks a certificate before import. It now refuses ECDSA keys there too.
+
 ## December 30, 2026 — Four mistakes found while testing on a real PBX
 
 - Fixed: **Find a problem** and **diagnose_phone_problem** follow each device of an extension on its own. Before, a browser that signed off could be counted as the desk phone being gone for hours, and the customer's network was blamed. A browser that signs off is now shown as "Not a fault". A desk phone that really drops is still found, and named.

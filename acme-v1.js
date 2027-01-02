@@ -105,7 +105,7 @@ export async function issueCertificate(name, { zone, putTxt }) {
       await until(() => acme.post(url, ""), ["valid"], "check the name");
     } finally { await takeAway(); }
   }
-  // RSA 2048 works on every PBX version; before version 70 the PBX takes nothing larger, and no other kind.
+  // RSA 2048 works on every PBX version; before version 69 the PBX takes nothing larger, and no other kind.
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
   await acme.post(order.data.finalize, { csr: makeRequest(name, keys).toString("base64url") });
   const done = await until(() => acme.post(order.location, ""), ["valid"], "make the certificate");

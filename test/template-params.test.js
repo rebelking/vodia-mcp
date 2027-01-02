@@ -25,7 +25,7 @@ test("a parameter is found by name or label, and a new phone setting is pointed 
   assert.throws(() => findParameter(rows, "features.io.account"), /add it as a line/);
 });
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-params-")), port = 39100 + (process.pid % 700), base = `http://127.0.0.1:${port}`, PASSWORD = "a long password", T = "one.example.com";
+const dir = mkdtempSync(join(tmpdir(), "vodia-params-")), port = 29000 + (process.pid % 700), base = `http://127.0.0.1:${port}`, PASSWORD = "a long password", T = "one.example.com";
 const catalog = [["yealink-general", "Yealink General", "Yealink", true], ["fw-yealink-t58w", "Firmware T58W", "Yealink", false], ["fanvil-xml-general", "Fanvil General XML Parameters", "Fanvil", true]];
 const store = { tenant: { "yealink-general": "features.a = 1" }, 2004: {} }, posts = [];
 let ignore = false;

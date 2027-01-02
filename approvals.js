@@ -405,7 +405,7 @@ function applyToolFor(name, result) {
   const found = result?.structuredContent, id = String(found?.changeId || found?.change_id || found?.data?.changeId || found?.data?.change_id || "");
   if (/^account-batch-/.test(id)) return "apply_account_batch";
   if (/^delete-accounts-/.test(id)) return "apply_delete_accounts";
-  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_update_system_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_upload_attendant_audio: "apply_vodia_change", plan_set_attendant_greeting_text: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change", plan_snapshot_action: "apply_maintenance_change", plan_schedule: "apply_maintenance_change", plan_software_update: "apply_maintenance_change", plan_pbx_restart: "apply_maintenance_change", plan_openai_webhook: "apply_maintenance_change", plan_tenant_certificate: "apply_maintenance_change", plan_remove_phone: "apply_maintenance_change", plan_move_phone: "apply_maintenance_change", cloudflare_plan_create_dns_record: "cloudflare_apply_dns_change" };
+  const known = { plan_update_tenant_settings: "apply_vodia_change", plan_update_system_settings: "apply_vodia_change", plan_create_account: "apply_vodia_change", plan_vodia_change: "apply_vodia_change", plan_upload_attendant_audio: "apply_vodia_change", plan_set_attendant_greeting_text: "apply_vodia_change", plan_create_tenant: "apply_tenant_change", plan_create_tenant_with_dns: "apply_tenant_dns_change", plan_snapshot_action: "apply_maintenance_change", plan_schedule: "apply_maintenance_change", plan_software_update: "apply_maintenance_change", plan_pbx_restart: "apply_maintenance_change", plan_openai_webhook: "apply_maintenance_change", plan_tenant_certificate: "apply_maintenance_change", plan_remove_phone: "apply_maintenance_change", plan_move_phone: "apply_maintenance_change", plan_block_address: "apply_maintenance_change", plan_unblock_address: "apply_maintenance_change", cloudflare_plan_create_dns_record: "cloudflare_apply_dns_change" };
   return known[name] || "the matching apply tool for this plan";
 }
 const nextStepAfterPlan = (name, result) => `NEXT STEP. Nothing has been changed yet: this is only a plan. Call ${applyToolFor(name, result)} now with this plan's change_id and exact confirmation, without waiting for the person to tell you to. Calling apply is how the person gets their approval link. This server asks a person before it changes anything, so apply returns a link and changes nothing until they approve on that page. Show them the link. The page applies the change itself when they approve; after that, call apply once more with the same input only to read the result. If the person turned on Go ahead for this kind of change, apply makes the change right away and says so.`;
@@ -418,7 +418,7 @@ async function handOver(item, signal) {
   return item.result || reply("Nothing more to report. The approved change was applied from the approval page.");
 }
 // Puts the first lock on every tool that is not marked read-only. Call before any tool is registered.
-export function gateTools(server, { accessMode, actor, identity, serverOnly = [] }) {
+export function gateTools(server, { accessMode, actor, identity, serverOnly = [], own = [] }) {
   const register = server.registerTool.bind(server);
   server.registerTool = (name, definition, handler) => {
     if (definition?.annotations?.readOnlyHint === true) {
@@ -433,6 +433,8 @@ export function gateTools(server, { accessMode, actor, identity, serverOnly = []
     // This server's own connections page saves the AWS profile an administrator typed there.
     if (identity?.auth_type === "legacy" && accessMode === "read" && serverOnly.includes(name)) return register(name, definition, (...input) => approvedWork.run({ name }, () => handler(...input)));
     if (accessMode === "read") return unused;
+    // Writes only to this server's own list (reminders), nothing on the PBX: no approval needed.
+    if (own.includes(name)) return register(name, definition, handler);
     const title = definition.title || name;
     return register(name, { ...definition, description: `${definition.description || ""} Depending on this server's settings, a person may have to approve this on their own Vodia MCP page first; you cannot approve it. If the answer says it is waiting, give the person the link, then call this tool again with the same input after they approve.`.trim() }, async (...input) => {
       const args = input.length > 1 ? input[0] : {};

@@ -162,6 +162,9 @@ const HELP = {
   trends: ["Two graphs over time. One counts the changes made on your phone system. The other shows how calls sounded, from 1 (bad) to 5 (perfect)."],
   "Changes made": ["Every change made on your PBX through this server. Changes made directly on the PBX are not counted."],
   "How calls sounded": ["MOS is a score for how a call sounds, from 1 (bad) to 5 (perfect). Normal office calls score about 4. Under 3.6 people start to complain.", "watch#when-a-call-sounds-bad"],
+  briefing: ["One message a day: what needs you, what happened, and what is coming up. It goes where your other alerts go."],
+  reminders: ["What you asked your AI app, or this page, to keep track of. When one is due the server looks at the PBX again first, so you hear how it is now."],
+  security: ["The server reads the PBX every few seconds and keeps what it blocked for 90 days. The country is where the network is registered, so a VPN or a mobile network can show another place."],
   watch: ["See what stopped working and when it came back. You also choose here what you get a message about.", "watch"],
   calls: ["Every call on your phone system. Open one to see what happened, how it sounded, and the technical log for support."],
   "Steps of the call": ["The call from start to end: who rang, for how long, who picked up and who hung up."],
@@ -496,10 +499,10 @@ function newBuild(state) {
 // --- The menu and the pages ---
 // Every page has its own address, so Back, bookmarks and links work. Approvals keeps the address it always had.
 // Connections comes first: a reseller starts by connecting the PBX.
-const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
+const MENU = [["", ["connections", "home", "approvals"]], ["Activity", ["history", "trends", "find", "calls", "watch", "security", "reminders", "briefing"]], ["Access", ["permissions", "people", "apps", "schedules"]], ["Settings", ["certificates", "alerts", "updates"]]];
 const ACCOUNT = ["signin", "phone", "feedback"];
 const PAGES = {
-  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
+  home: "Home", approvals: "Approvals", history: "History", trends: "Trends", watch: "Outages and watch list", security: "Security", reminders: "Reminders", briefing: "Morning briefing", calls: "Calls", find: "Find a problem", permissions: "AI permissions", people: "People and sign-in", apps: "AI apps", schedules: "Schedules",
   connections: "Connections", certificates: "Certificates", alerts: "Alerts", updates: "Updates", signin: "My sign-in", phone: "Phone app", feedback: "Send feedback", activity: "Activity", more: "More",
 };
 const urlOf = (id) => ({ home: "/setup", approvals: "/approve" })[id] || `/setup/${id}`;
@@ -639,6 +642,9 @@ function setupPage(state, link) {
     trends: () => [pageTitle(PAGES[id], "How much was changed, and how calls sounded.", id), trendsCards()],
     find: () => [pageTitle(PAGES[id], "See where bad sound or dropped calls come from, and how to prove it.", id), findCards()],
     watch: () => [pageTitle(PAGES[id], "Phones and trunks that went down, and which ones you hear about.", id), outagesCard(), watchListCard()],
+    briefing: () => [pageTitle(PAGES[id], "How your PBX is doing, in one message a day.", id), briefingCards()],
+    reminders: () => [pageTitle(PAGES[id], "What you are keeping track of, and when you hear about it.", id), reminderCards()],
+    security: () => [pageTitle(PAGES[id], "Who is trying to get into your PBX, and where your phones are.", id), securityCards()],
     permissions: () => permissionsPage(state, refresh),
     people: () => peoplePage(state, refresh, showLink, link),
     apps: () => onePage(id, section("", "", "Your AI apps", state.apps.length ? `You connected ${appNames(state)}. You can use more than one.` : "Choose the one you use. You can add more later.", null, h("div", { className: "stack" }, appPicker(state)))),
@@ -804,9 +810,15 @@ function certificatesCard() {
       return { domain: tenant.value, certificate: await cert.input.files[0].text(), privateKey: await key.input.files[0].text() };
     };
     const list = (rows) => h("ul", {}, ...rows.map((row) => h("li", {}, row)));
-    const found = (seen) => [seen.problems.length ? note("bad", h("b", {}, "Don't use this one yet."), list(seen.problems)) : note("good", `Good for ${seen.domain}${seen.until ? ` until ${new Date(seen.until).toLocaleDateString()}` : ""}${seen.issuer ? `, from ${seen.issuer}` : ""}.`), seen.warnings.length && note("note", h("b", {}, "Good to know:"), list(seen.warnings))].filter(Boolean);
-    const look = h("button", { type: "button" }, "Only check");
+    const MARK = { ok: ["\u2713", "Good"], warn: ["!", "Look at this"], fail: ["\u2715", "Problem"], skipped: ["\u2013", "Not checked"] };
+    const lines = (checks) => h("ul", { className: "checks" }, ...checks.map((c) => h("li", { className: c.status }, h("span", { className: "mark", role: "img", "aria-label": MARK[c.status][1] }, MARK[c.status][0]), h("div", {}, h("b", {}, c.label), h("span", {}, c.note)))));
+    const found = (seen) => [seen.problems.length ? note("bad", h("b", {}, `Don't use this one yet: ${seen.problems.length} problem${seen.problems.length === 1 ? "" : "s"} to fix.`)) : note("good", `Good for ${seen.domain}${seen.until ? ` until ${new Date(seen.until).toLocaleDateString()}` : ""}${seen.issuer ? `, from ${seen.issuer}` : ""}.`), lines(seen.checks), extras(seen)].filter(Boolean);
+    // Warnings that are not about the files, such as a missing DNS record.
+    const extras = (seen) => { const rest = seen.warnings.filter((w) => !seen.checks.some((c) => c.note.includes(w))); return rest.length ? note("note", h("b", {}, "Good to know:"), list(rest)) : null; };
+    const look = h("button", { type: "button" }, "Check again");
     look.addEventListener("click", () => run(look, box, "Checking\u2026", async () => box.replaceChildren(...found(await api("/certificates/check", await files())))));
+    // As soon as the tenant and both files are chosen, they are checked. Nothing is sent to the PBX.
+    for (const input of [tenant, cert.input, key.input]) input.addEventListener("change", () => { box.replaceChildren(); if (tenant.value && cert.input.files[0] && key.input.files[0] && !look.disabled) look.click(); });
     spot.replaceChildren(form([h("div", {}, h("label", { htmlFor: id }, "Tenant"), tenant), h("div", { className: "row" }, cert.box, key.box)], "Put it on the PBX", "Sending\u2026", async () => {
       box.replaceChildren();
       const done = await sure("/certificates", await files()); key.input.value = ""; cert.input.value = "";
@@ -814,7 +826,7 @@ function certificatesCard() {
     }, look), box);
   };
   api("/certificates").then(paint).catch((error) => spot.replaceChildren(note("bad", error.message)));
-  return section("+", "", "Certificates", "Put a certificate you already have on the PBX, for example one made with certbot. The files are checked first: the right tenant, not expired, complete, and a key that belongs to it.", null,
+  return section("+", "", "Certificates", "Put a certificate you already have on the PBX, for example one made with certbot. The files are checked as soon as you choose them: the intermediate, the order, the dates, the tenant name, the key size for your PBX version, and whether the private key belongs to it. Nothing with a problem is sent.", null,
     h("div", { className: "stack" }, note("note", "Is the tenant's domain in Cloudflare? Then you don't need files. Ask your AI app: \u201cGet a certificate for customer.example.com\u201d."), spot));
 }
 // AI provider keys for voice agents: typed once here, kept on this server, never shown again or sent to the AI app.
@@ -985,6 +997,9 @@ function updatesCard() {
 }
 // Line icons for the left menu. Fixed strings written here, never page data.
 const ICONS = {
+  briefing: '<path d="M3 17h18M6 17a6 6 0 0 1 12 0M12 4v4M4.500 9.500l2 1.800M19.500 9.500l-2 1.800M8 21h8"/>',
+  reminders: '<circle cx="12" cy="13" r="7.500"/><path d="M12 9v4l2.500 2M4 5l3-2.200M20 5l-3-2.200"/>',
+  security: '<path d="M12 3l7 3v5c0 5-3 8.500-7 10-4-1.500-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
   watch: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h14V9.5M10 21v-6h4v6"/>',
   permissions: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
@@ -1353,8 +1368,8 @@ function findCards() {
 function outagesCard() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
   const range = h("select", { "aria-label": "How far back" }, ...[[1, "Last 24 hours"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
-  const show = h("select", { "aria-label": "Show" }, ...[["", "Everything"], ["phone", "Phones"], ["trunk", "Trunks"], ["quality", "Call quality"]].map(([id, name]) => h("option", { value: id }, name)));
-  const KIND = { phone: "Phone", phones: "Phones", trunk: "Trunk", quality: "Call quality" };
+  const show = h("select", { "aria-label": "Show" }, ...[["", "Everything"], ["phone", "Phones"], ["trunk", "Trunks"], ["quality", "Call quality"], ["system", "The PBX itself"]].map(([id, name]) => h("option", { value: id }, name)));
+  const KIND = { phone: "Phone", phones: "Phones", trunk: "Trunk", quality: "Call quality", system: "PBX" };
   const long = (m) => m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${Math.floor(m / 1440)} d${Math.floor((m % 1440) / 60) ? ` ${Math.floor((m % 1440) / 60)} h` : ""}`;
   const result = (item) => item.how === "open" ? h("b", {}, `Still down, ${long(item.minutes)} so far`) : item.how === "joined" ? "Then part of a bigger outage" : item.how === "unknown" ? "Not seen: this server restarted" : `${whenText(Date.parse(item.end))}, after ${long(item.minutes)}`;
   let data = null;
@@ -1369,6 +1384,122 @@ function outagesCard() {
   range.addEventListener("change", load); show.addEventListener("change", () => data && draw());
   load();
   return section("\u21ba", "", "What happened", "Phones that lost their registration, trunks that went down and call quality problems, newest first.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range), h("div", {}, show)), list));
+}
+// Security: blocked addresses, devices in unexpected countries, sign-ins after many failures, and the alert settings.
+// The morning briefing: what it says now, and when it goes out.
+function briefingCards() {
+  const show = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), setup = h("div", { className: "stack" });
+  const line = (item) => h("p", {}, h("b", {}, item.title), (item.text || item.domain) && h("span", { className: "muted" }, ` ${[item.text, item.domain].filter(Boolean).join(" \u00b7 ")}`));
+  const draw = (b) => show.replaceChildren(note(b.good ? "good" : "bad", b.headline), ...b.needs.map(line),
+    h("p", { className: "muted small" }, `Last ${b.hours} hours`), ...(b.happened.length ? b.happened.map(line) : [h("p", {}, "Nothing went down.")]),
+    ...(b.ahead.length ? [h("p", { className: "muted small" }, "Coming up"), ...b.ahead.map((item) => h("p", {}, h("b", {}, item.title), h("span", { className: "muted" }, ` ${whenText(item.at)}`)))] : []),
+    ...(b.missing.length ? [note("bad", `Could not read ${b.missing.join(" and ")}.`)] : []));
+  const load = async () => {
+    try {
+      const { settings, now } = await api("/briefing"); draw(now);
+      const mine = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", dayId = "b" + ++ids, onId = "b" + ++ids, spot = h("div", {}), tries = h("div", {});
+      const on = h("input", { type: "checkbox", id: onId, checked: settings.zone ? settings.on : true }), time = field("Time", { type: "time", required: true, value: settings.time }), zone = field("Time zone", { required: true, maxLength: 60, autocomplete: "off", value: settings.zone || mine });
+      const days = h("select", { id: dayId }, [["all", "Every day"], ["weekdays", "Monday to Friday"]].map(([value, name]) => h("option", { value, selected: value === settings.days }, name)));
+      const test = h("button", { type: "button" }, "Send one now"); test.addEventListener("click", () => run(test, tries, "Sending\u2026", async () => { draw(await api("/briefing/send", {})); tries.replaceChildren(note("good", "Sent. Check your phone.")); }));
+      setup.replaceChildren((settings.on ? (text) => note("good", text) : (text) => h("p", { className: "muted" }, text))(settings.on ? `On. ${settings.days === "weekdays" ? "Monday to Friday" : "Every day"} at ${settings.time}, ${settings.zone}.${settings.lastAt ? ` Last sent ${whenText(settings.lastAt)}.` : ""}` : "Off. Choose a time and save to turn it on."),
+        form([h("label", { className: "check", htmlFor: onId }, on, " Send me a briefing"), time.box, zone.box, h("div", {}, h("label", { htmlFor: dayId }, "Days"), days), spot], "Save", "Saving\u2026", async () => { await api("/briefing", { on: on.checked, time: time.input.value, zone: zone.input.value.trim(), days: days.value }); await load(); }), h("div", { className: "row" }, test), tries);
+    } catch (error) { show.replaceChildren(note("bad", error.message)); }
+  };
+  load();
+  return h("div", {}, section("\u2600", "", "Right now", "What the briefing would say. You can also ask your AI app: \u201cBrief me.\u201d", null, show), section("\u23f0", "", "Send it to me", "On Mondays, a Monday to Friday briefing covers the whole weekend.", null, setup));
+}
+// Reminders: what someone asked to keep track of, here or in the AI app.
+function reminderCards() {
+  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), past = h("div", { className: "stack" });
+  const about = (item) => h("div", { className: "stack" }, h("p", {}, h("b", {}, item.title), item.state === "due" && h("span", { className: "threat high remind" }, "Waiting for you")),
+    item.last && h("p", {}, `${item.last.text} `, h("span", { className: "muted small" }, `Checked ${whenText(item.last.at)}`)), item.note && h("p", { className: "muted" }, item.note),
+    h("p", { className: "muted small" }, [item.state === "due" ? `Was due ${whenText(item.due)}` : `Next ${whenText(item.due)}`, item.everyHours && `every ${item.everyHours} h`, item.untilOk && "closes when it is solved", item.check && `checks ${{ phone: "extension", trunk: "trunk", address: "address" }[item.check.kind]} ${item.check.target}${item.check.domain ? ` on ${item.check.domain}` : ""}`, `set by ${item.by}`].filter(Boolean).join(" \u00b7 ")));
+  const draw = (view) => {
+    list.replaceChildren(...(view.open.length ? view.open.map((item) => {
+      const spot = h("div", {}), act = (name, body) => { const button = h("button", { type: "button" }, name); button.addEventListener("click", () => run(button, spot, "Saving\u2026", async () => draw(await api("/reminders/change", { id: item.id, ...body }).then(() => api("/reminders"))))); return button; };
+      return h("div", { className: "card stack" }, about(item), h("div", { className: "row" }, act("Done", { action: "done" }), act("In an hour", { action: "move", minutes: 60 }), act("Tomorrow", { action: "move", minutes: 1440 }), act("Delete", { action: "delete" })), spot);
+    }) : [h("p", { className: "muted" }, "Nothing open. Tell your AI app: \u201cRemind me tomorrow at 9 to check extension 2039.\u201d")]));
+    past.replaceChildren(...(view.closed.length ? view.closed.map((item) => h("p", {}, h("b", {}, item.title), h("span", { className: "muted small" }, ` ${item.state === "done" ? "Done" : "Deleted"} ${whenText(item.closedAt)}, ${item.closedBy || ""}`))) : [h("p", { className: "muted" }, "Nothing yet.")]));
+  };
+  const load = () => api("/reminders").then(draw).catch((error) => list.replaceChildren(note("bad", error.message)));
+  const text = field("What about", { required: true, maxLength: 100, placeholder: "Extension 2039 keeps dropping", autocomplete: "off" }), more = field("Note", { maxLength: 400, autocomplete: "off" }, "Optional. What you found so far, or what to do next.");
+  const at = field("When", { type: "datetime-local", required: true }), spot = h("div", {}), ids1 = "r" + ++ids, ids2 = "r" + ++ids;
+  const kind = h("select", { id: ids1 }, [["", "Nothing, only remind me"], ["phone", "An extension"], ["trunk", "A trunk"], ["address", "An IP address"]].map(([value, name]) => h("option", { value }, name)));
+  const target = field("Which one", { maxLength: 120, autocomplete: "off" }), tenant = field("Tenant", { maxLength: 253, placeholder: "acme.example.com", autocomplete: "off" }), again = h("select", { id: ids2 }, [["", "Once"], ["1", "Every hour"], ["24", "Every day"], ["168", "Every week"]].map(([value, name]) => h("option", { value }, name)));
+  const solved = h("input", { type: "checkbox", id: "r" + ++ids }), solvedRow = h("label", { className: "check", htmlFor: solved.id }, solved, " Close it by itself once it is back");
+  const fit = () => { target.box.hidden = !kind.value; tenant.box.hidden = !["phone", "trunk"].includes(kind.value); solvedRow.hidden = tenant.box.hidden; }; kind.addEventListener("change", fit); fit();
+  const make = form([text.box, at.box, h("div", {}, h("label", { htmlFor: ids1 }, "Look at the PBX again for"), kind), target.box, tenant.box, h("div", {}, h("label", { htmlFor: ids2 }, "Repeat"), again), solvedRow, more.box, spot], "Set reminder", "Saving\u2026", async () => {
+    await api("/reminders", { title: text.input.value, note: more.input.value, at: new Date(at.input.value).toISOString(), everyHours: Number(again.value) || null, untilOk: !solvedRow.hidden && solved.checked, check: kind.value ? { kind: kind.value, target: target.input.value.trim(), domain: tenant.input.value.trim() } : null });
+    text.input.value = more.input.value = ""; spot.replaceChildren(note("good", "Set.")); await load();
+  });
+  load();
+  return h("div", {}, section("\u23f0", "", "Open", "They go where your other alerts go: see Outages and watch list.", null, list), section("+", "", "New reminder", "Or just ask your AI app.", null, make), section("\u2713", "", "Closed", "Kept for 90 days.", null, past));
+}
+function securityCards() {
+  const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), keySpot = h("div", { className: "stack" }), options = h("div", { className: "stack" });
+  const range = h("select", { "aria-label": "How far back" }, ...[[24, "Last 24 hours"], [168, "7 days"], [720, "30 days"], [2160, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
+  const where = (row) => h("div", {}, row.countryName, row.network && h("div", { className: "muted small" }, row.network));
+  const table = (heads, rows) => h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell)))))));
+  const threat = (row) => row.threat?.level && h("div", { className: "small" }, h("span", { className: `threat ${row.threat.level}` }, `Threat: ${row.threat.level}`), row.threat.why.length > 0 && ` ${row.threat.why.join(", ")}`);
+  const profile = (at) => at.threat && h("div", { className: "stack" }, threat(at), ...[["Registered to", at.threat.owner], ["Range", at.threat.range], ["Complaints to", at.threat.abuseContact], ["Name", at.threat.hostname], ["Kind of network", at.threat.usage], ["Country on AbuseIPDB", at.threat.country !== at.countryName && at.threat.country], ["Last reported", at.threat.lastReported && new Date(at.threat.lastReported).toLocaleString()], ["Asked", at.threat.sources.join(", ")]].filter(([, text]) => text).map(([name, text]) => h("p", {}, h("b", {}, `${name}: `), text)));
+  // Block a stranger, or take a block off. The server checks on the PBX that nobody here uses the address.
+  const act = (ip, name, path, busy, said) => { const spot = h("div", {}), button = h("button", { type: "button", "aria-label": `${name} ${ip}` }, name); button.addEventListener("click", () => run(button, spot, busy, async () => { await sure(path, { ip }); spot.replaceChildren(note("good", said)); button.hidden = true; setTimeout(load, 6000); })); return h("div", {}, button, spot); };
+  const blockIt = (ip) => act(ip, "Block", "/security/block", "Blocking\u2026", "Blocked until you take it off.");
+  const draw = (data) => {
+    const byHand = data.setByHand.filter((row) => !row.allow), done = new Set(byHand.map((row) => row.ip)), canBlock = (row) => done.has(row.ip) ? h("span", { className: "muted small" }, "Blocked by hand") : !row.knownAs && !row.ip.includes(":") && blockIt(row.ip);
+    const urgent = data.totals.customersBlocked || data.totals.devicesAbroad || data.totals.signIns;
+    list.replaceChildren(...[note(urgent ? "bad" : "good", data.summary),
+      data.watch.lastError && note("bad", `The PBX could not be read: ${data.watch.lastError}`),
+      !data.location.ready && note("note", data.location.error || "Countries show up once the location files are downloaded. This takes a few minutes the first time."),
+      byHand.length > 0 && h("h3", {}, "Blocked by hand"),
+      byHand.length > 0 && table(["Address", "From", "Note", ""], byHand.map((row) => [h("b", { className: "ip" }, row.mask < 32 ? `${row.ip}/${row.mask}` : row.ip), where(row), row.comment || "", row.mask >= 32 && !row.ip.includes(":") && act(row.ip, "Unblock", "/security/unblock", "Unblocking\u2026", "No longer blocked.")])),
+      data.addresses.length > 0 && h("h3", {}, "Blocked by the PBX"),
+      data.addresses.length > 0 && table(["Address", "From", "Traffic", "Times", "Last", "Block for good"], data.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "inuse small" }, `In use: ${row.knownAs}`), threat(row)), where(row), h("div", {}, row.traffic.join(", "), h("div", { className: "muted small" }, row.reasons.join("; "))), String(row.times), whenText(row.last), canBlock(row)])),
+      data.devicesAbroad.length > 0 && h("h3", {}, "Signed in from an unexpected country"),
+      data.devicesAbroad.length > 0 && table(["Extension", "From", "Device", "Provisioned here"], data.devicesAbroad.map((row) => [h("div", {}, h("b", {}, row.user), h("div", { className: "muted small" }, row.domain)), where(row), h("div", {}, row.ua || "Unknown", h("div", { className: "muted small" }, `${row.ip} over ${row.transport}`)), row.provisioned ? "Yes" : "No"])),
+      data.signIns.length > 0 && h("h3", {}, "Web sign-ins to look at"),
+      data.signIns.length > 0 && table(["Account", "From", "Why", "When"], data.signIns.map((row) => [row.account, h("div", {}, row.ip, where(row)), h("div", {}, row.why, row.own && h("div", { className: "muted small" }, "From an address your phones or access list use")), whenText(row.at)])),
+      data.connections.addresses.length > 0 && h("h3", {}, "Most connections"),
+      data.connections.addresses.length > 0 && h("p", { className: "muted small" }, `Every address that connected, blocked or not. The PBX's own record, ${data.connections.from} to ${data.connections.to}, PBX time.`),
+      data.connections.addresses.length > 0 && table(["Address", "From", "Connections", "Last", "Block for good"], data.connections.addresses.map((row) => [h("div", {}, h("b", { className: "ip" }, row.ip), row.knownAs && h("div", { className: "muted small" }, `In use: ${row.knownAs}`), threat(row)), where(row), h("div", {}, String(row.connections), h("div", { className: "muted small" }, `at most ${row.busiest} at a time`)), row.last, canBlock(row)])),
+      h("p", { className: "muted small" }, h("a", { href: "https://db-ip.com", target: "_blank", rel: "noopener" }, "IP Geolocation by DB-IP"), data.location.date ? `, ${data.location.date}` : "")].filter(Boolean));
+    if (!options.childNodes.length) drawOptions(data.settings);
+  };
+  const load = async () => { try { draw(await api(`/security?hours=${range.value}`)); } catch (error) { list.replaceChildren(note("bad", error.message)); } };
+  range.addEventListener("change", load);
+  const ip = field("IP address", { required: true, placeholder: "203.0.113.7", autocomplete: "off" });
+  const check = form([ip.box], "Check address", "Checking\u2026", async () => {
+    const at = await api("/security/address?" + new URLSearchParams({ ip: ip.input.value.trim() })), now = at.blockedNow[0];
+    found.replaceChildren(note(now ? "bad" : "good", h("p", {}, h("b", {}, at.ip), " ", [at.countryName, at.network].filter(Boolean).join(", ")), h("p", {}, at.knownAs ? `Used by ${at.knownAs}.` : "Nobody signed in to this PBX uses it now."), h("p", {}, now ? `Blocked now: ${now.reason}, ${now.secondsLeft} seconds left.` : at.blocks ? `Not blocked now. Blocked ${at.blocks.times} time${at.blocks.times === 1 ? "" : "s"} before.` : "Never blocked."), profile(at)), ...(at.knownAs || at.private || at.ip.includes(":") || at.setByHand.some((row) => !row.allow) ? [] : [blockIt(at.ip)]));
+  });
+  function drawOptions(settings) {
+    const spot = h("div", { className: "stack" }), radio = (value, text) => { const input = h("input", { type: "radio", name: "sec-alerts", id: "r" + ++ids, checked: settings.alerts === value }); return { input, value, row: h("label", { className: "check", htmlFor: input.id }, input, text) }; };
+    const choices = [radio("all", "Every new address the PBX blocks, and everything below"), radio("serious", "Only serious ones: a customer is blocked, an attack keeps going, a phone or sign-in from another country"), radio("off", "None. The report is still kept")];
+    const countries = field("Expected countries", { value: settings.countries.join(", "), placeholder: settings.expected.slice(0, 6).join(", ") || "US, CA, DO", autocomplete: "off" }, "Two-letter codes. Leave empty to use each tenant's country code from the PBX.");
+    const failures = field("Failed sign-ins before an alert", { type: "number", min: 1, max: 1000, value: String(settings.failures) });
+    options.replaceChildren(form([h("fieldset", { className: "stack" }, h("legend", {}, "Alert me about"), choices.map((choice) => choice.row)), countries.box, failures.box, spot], "Save", "Saving\u2026", async () => {
+      await sure("/security/settings", { alerts: choices.find((choice) => choice.input.checked)?.value || "all", countries: countries.input.value, failures: Number(failures.input.value) });
+      spot.replaceChildren(note("good", "Saved.")); load();
+    }));
+  }
+  load();
+  const paintKey = (all) => {
+    const card = (source, help) => {
+      const at = all.keys[source], box = h("div", { className: "stack" }), key = field(`${at.label} key`, { type: "password", autocomplete: "off", spellcheck: false, placeholder: at.on ? `Saved, ends in ${at.endsWith}. Type a new one to replace it.` : `Paste the key from your ${at.label} account` }, at.on ? `Saved by ${at.savedBy} on ${new Date(at.savedAt).toLocaleString()}. ${at.today} of at most ${at.perDay} lookups used today.` : "Not saved yet. The key is checked when you save it.");
+      const remove = at.on ? h("button", { type: "button" }, "Remove") : null;
+      remove?.addEventListener("click", () => run(remove, box, "Removing\u2026", async () => paintKey(await sure("/security/threat/remove", { source }))));
+      return h("div", { className: "card stack" }, help, at.problem && note("bad", at.problem), form([key.box], at.on ? "Replace key" : "Save key", "Checking\u2026", async () => { const next = await sure("/security/threat", { source, key: key.input.value }); key.input.value = ""; paintKey(next); setTimeout(load, 6000); }, remove), box);
+    };
+    const link = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
+    keySpot.replaceChildren(h("p", { className: "muted" }, all.on ? `Always asked, no key needed: the IP registry (owner and where to complain), the address's own name, and Spamhaus DROP (criminal networks${all.spamhaus ? `, list of ${all.spamhaus}` : ", list not downloaded yet"}).` : "Lookups are turned off on this server."),
+      card("abuseipdb", h("p", {}, h("b", {}, "Recommended, free. "), "How many people reported an address, for what, and when last. Make a free account at ", link("https://www.abuseipdb.com/api", "AbuseIPDB"), " and create an API key there.")),
+      card("dbip", h("p", {}, h("b", {}, "Optional, paid. "), "Better at finding VPNs and proxies. Needs the Extended plan of ", link("https://db-ip.com/api/extended", "DB-IP"), ".")));
+  };
+  api("/security/threat").then(paintKey).catch((error) => keySpot.replaceChildren(note("bad", error.message)));
+  return h("div", {}, section("\u26e8", "", "What happened", "Addresses the PBX blocked, devices in other countries and sign-ins to look at.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range)), list)),
+    section("?", "", "Check an address", "Who it is, what others reported it for, and whether one of your phones or trunks uses it. A stranger is looked up now.", null, check, found),
+    section("!", "", "Threat check", "This server looks up who a blocked or flooding address is, and puts it in the report and the alert. Only strangers are looked up, never your phones, trunks or people.", null, keySpot),
+    section("\u2699", "", "Alerts", "They go where your other alerts go: see Outages and watch list.", null, options));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.
 function watchListCard() {

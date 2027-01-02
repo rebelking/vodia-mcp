@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proof, signInWithCode } from "./second-factor-helper.js";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-free-")), port = 36100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-free-")), port = 17000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const PASSWORD = "a long password", deletes = [], creates = [], saves = [];
 const T = "one.example.com";
 const accounts = new Map([...[7101, 7102, 7103].map((n) => [String(n), { alias: [String(n)], first_name: `Test ${n}`, display_name: "Person", password: `sip-secret-${n}`, cfa: "" }])]);

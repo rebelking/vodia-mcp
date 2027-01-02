@@ -7,7 +7,7 @@ self.addEventListener("push", (event) => {
   try { data = event.data ? event.data.json() : {}; } catch {}
   const url = typeof data.url === "string" && data.url.startsWith(self.location.origin + "/") ? data.url : self.location.origin + "/setup";
   event.waitUntil(self.registration.showNotification(String(data.title || "Vodia MCP").slice(0, 80), {
-    body: String(data.body || "").slice(0, 200), tag: String(data.tag || "vodia"), renotify: true,
+    body: String(data.body || "").slice(0, 420), tag: String(data.tag || "vodia"), renotify: true,
     icon: "/setup-assets/app-icon-192.png", badge: "/setup-assets/app-icon-192.png", data: { url },
   }));
 });

@@ -22,7 +22,7 @@ const plain = (value, max) => String(value ?? "").replace(/[\r\n\0]/g, " ").trim
 export function toRecord({ event, channel, result = {}, test = false, at = new Date().toISOString() }) {
   const phones = Array.isArray(result.phones) ? result.phones.slice(0, 20).map((p) => ({ service: plain(p.service, 40), outcome: plain(p.outcome, 20), status: p.status || null, error: p.error ? plain(p.error, 160) : null, tries: Number(p.tries) || 0 })) : [];
   let outcome = result.outcome;
-  if (channel === "phone") {
+  if (channel === "phone" && outcome !== "skipped") {
     const devices = Number(result.devices) || 0, sent = Number(result.sent) || 0;
     outcome = !devices ? "no_phone" : sent === devices ? "sent" : sent ? "partly" : "failed";
   }
@@ -37,7 +37,7 @@ export function toRecord({ event, channel, result = {}, test = false, at = new D
 
 const plural = (count, one, many = one + "s") => `${count} ${count === 1 ? one : many}`;
 function lineOf(r) {
-  const what = r.test ? "Test alert" : `${r.event?.type === "recovered" ? "All-clear" : "Alert"} "${r.event?.title}"${r.event?.domain ? ` on ${r.event.domain}` : ""}`;
+  const what = r.test ? "Test alert" : `${r.event?.type === "recovered" ? "All-clear" : r.event?.type === "reminder" ? "Reminder" : r.event?.type === "briefing" ? "Briefing" : "Alert"} "${r.event?.title}"${r.event?.domain ? ` on ${r.event.domain}` : ""}`;
   const where = r.channel === "email" ? "email" : "phone app";
   if (r.outcome === "sent") return `${what}: ${where} ${r.channel === "phone" ? `delivered to ${plural(r.sent, "phone")}` : "sent"}${r.attempts > r.devices && r.channel === "phone" ? " (after a retry)" : ""}.`;
   if (r.outcome === "partly") return `${what}: ${where} reached ${r.sent} of ${plural(r.devices, "phone")}; ${r.phones.filter((p) => p.outcome !== "sent").map((p) => `${p.service}: ${p.error || p.outcome}`).join("; ")}.`;

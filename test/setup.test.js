@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { totpAt } from "../second-factor-v1.js";
 import { join } from "node:path";
 
-const dir = mkdtempSync(join(tmpdir(), "vodia-mcp-")), port = 33100 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
+const dir = mkdtempSync(join(tmpdir(), "vodia-mcp-")), port = 28000 + (process.pid % 900), base = `http://127.0.0.1:${port}`;
 const env = { PATH: process.env.PATH, PUBLIC_BASE_URL: base, PORT: String(port), DB_PATH: join(dir, "auth.db"), SESSION_SECRET: "x".repeat(40), ADMIN_TOKEN: "admin-token", MCP_BEARER_TOKEN: "local-token",
   VODIA_PROVIDER_CONNECTION_STORE: join(dir, "p.enc"), VODIA_PROVIDER_CONNECTION_KEY_FILE: join(dir, "p.key"), VODIA_LEARNING_STORE: join(dir, "l.json"), VODIA_MSP_AUTHZ_DB: join(dir, "m.db") };
 const server = spawn(process.execPath, ["http.js"], { env, stdio: "ignore" });

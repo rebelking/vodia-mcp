@@ -24,6 +24,7 @@
     "@modelcontextprotocol/sdk": "^1.30.0",
     "bcryptjs": "^3.0.3",
     "express": "^5.2.1",
+    "mmdb-lib": "3.0.7",
     "nodemailer": "^6.10.1",
     "qrcode": "^1.5.4",
     "web-push": "^3.6.7",

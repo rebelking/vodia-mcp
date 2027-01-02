@@ -7883,7 +7883,38 @@
       "tags": [
         "Authentication"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "type",
+          "in": "query",
+          "required": false,
+          "description": "blocklist for the PBX's record of blocked addresses, connections for the connection counts. Leave out for the access list as it is now.",
+          "type": "string",
+          "enum": [
+            "blocklist",
+            "connections"
+          ],
+          "example": "blocklist"
+        },
+        {
+          "name": "page",
+          "in": "query",
+          "required": false,
+          "description": "Page number, from 1. Only with type.",
+          "type": "string",
+          "enum": null,
+          "example": "1"
+        },
+        {
+          "name": "size",
+          "in": "query",
+          "required": false,
+          "description": "Rows per page. Only with type; the PBX gives 1 without it.",
+          "type": "string",
+          "enum": null,
+          "example": "100"
+        }
+      ],
       "requestBody": null,
       "responses": {
         "200": {
