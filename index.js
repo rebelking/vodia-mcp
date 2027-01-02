@@ -6681,8 +6681,9 @@ server.registerTool(
     const phones = (chain.phoneApp?.devices || []).reduce((n, a) => n + a.phones.length, 0);
     if (w.sendTo !== "email" && chain.phoneApp && !phones) notes.push("No administrator phone has notifications turned on, so phone-app alerts have nowhere to go. Open the setup page on the phone and turn notifications on.");
     if (w.sendTo !== "phone" && chain.email && !chain.email.ready) notes.push("Alerts are set to go by email, but email is not set up on the setup page.");
+    const o = chain.outsideCheck, outsideLine = !o ? "" : !o.on ? " Outside check: off, so nobody tells the administrator when this server itself goes down (setup page, under Alerts)." : ` Outside check: ${o.held ? `held back because ${o.held}` : o.problem ? `not getting through, ${o.problem}` : o.pausedUntil ? `being tested, quiet until ${o.pausedUntil}` : `on at ${o.service}, last sign of life ${o.lastOk || "not yet"}`}.`;
     const chainLine = w.watching === undefined ? "The setup page is not running here, so the alert chain cannot be shown." : `Watch ${w.watching ? "running" : "stopped"}, last look ${w.lastCheck || "never"}${w.checks !== null && w.checks !== undefined ? ` (${w.checks} looks since start)` : ""}; alerts go to ${w.sendTo === "both" ? "the phone app and email" : w.sendTo === "email" ? "email" : "the phone app"}; ${phones} administrator phone${phones === 1 ? "" : "s"} with notifications on.`;
-    return withReport(success({ alerts: log, chain, notes }, {}, `${chainLine} ${log.summary}${notes.length ? ` Problems: ${notes.join(" ")}` : ""}${log.items.length ? ` Latest: ${log.items.slice(0, 5).map((r) => `${r.at} ${r.line}`).join(" | ")}` : ""}`), alertsReport(domain, { alerts: log, chain, notes }));
+    return withReport(success({ alerts: log, chain, notes }, {}, `${chainLine}${outsideLine} ${log.summary}${notes.length ? ` Problems: ${notes.join(" ")}` : ""}${log.items.length ? ` Latest: ${log.items.slice(0, 5).map((r) => `${r.at} ${r.line}`).join(" | ")}` : ""}`), alertsReport(domain, { alerts: log, chain, notes }));
   }
 );
 let lastTestAlert = 0;

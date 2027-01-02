@@ -35,7 +35,7 @@ function whatHappened(items, week) {
 }
 
 // parts: what each watch knows. Any of them may fail; that is said, and the rest still counts.
-export function buildBriefing({ trouble, outages, security, reminders, waiting }, { hours = 24, now = Date.now() } = {}) {
+export function buildBriefing({ trouble, outages, security, reminders, waiting, outside }, { hours = 24, now = Date.now() } = {}) {
   const missing = [], get = (name, read, empty) => { try { return read() ?? empty; } catch { missing.push(name); return empty; } };
   const seen = get("the trouble watch", trouble, null), days = Math.max(1, Math.round(hours / 24));
   const down = get("the outage history", () => outages(days), { items: [] }), week = get("the outage history", () => outages(7), { items: [] });
@@ -48,6 +48,7 @@ export function buildBriefing({ trouble, outages, security, reminders, waiting }
   if (guard?.totals?.signIns) needs.push({ kind: "security", title: `${plural(guard.totals.signIns, "sign-in")} to check`, text: "It worked after many failed tries. See the Security page." });
   for (const item of notes.filter((note) => note.state === "due")) needs.push({ kind: "reminder", title: `Reminder: ${clean(item.title, 100)}`, text: clean(item.last?.text || item.note, 200) });
   if (asks.length) needs.push({ kind: "approval", title: `${plural(asks.length, "change")} waiting for your approval`, text: clean(asks.slice(0, 3).map((ask) => ask.title).filter(Boolean).join(", "), 200) });
+  const unseen = outside ? get("the outside check", outside, null) : null; if (unseen) needs.push({ kind: "outside", title: clean(unseen.title, 120), text: clean(unseen.text, 300) });
   const happened = whatHappened(down.items, week.items);
   if (guard?.totals?.blocks) happened.push({ title: `The PBX blocked ${plural(guard.totals.addresses, "address", "addresses")}`, text: `${plural(guard.totals.blocks, "time")}`, routine: !guard.totals.customersBlocked });
   const ahead = notes.filter((note) => note.state === "open" && Date.parse(note.due) < now + 24 * HOUR).map((note) => ({ title: clean(note.title, 100), at: note.due }));

@@ -651,7 +651,7 @@ function setupPage(state, link) {
     connections: () => [pageTitle(PAGES[id], "Your PBX, AWS, Microsoft 365, Cloudflare and AI keys.", id), pbxCard, connectionsCard(), aiKeysCard()],
     schedules: () => [pageTitle(PAGES[id], "Calendars your voice agents can book into.", id), schedulesPage()],
     certificates: () => onePage(id, certificatesCard()),
-    alerts: () => [...onePage(id, emailCard()), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
+    alerts: () => [...onePage(id, emailCard()), outsideCard(), h("p", { className: "muted" }, "Alerts about phones and trunks are set under ", to("watch", {}, PAGES.watch), ".")],
     updates: () => { const [head, card] = onePage(id, updatesCard()); return [head, updateCard(state), card]; },
     phone: () => onePage(id, phoneCard()),
     feedback: () => onePage(id, feedbackCard()),
@@ -1161,6 +1161,22 @@ function permissionsPage(state, refresh) {
     state.server && h("p", { className: "muted small" }, `Server ${state.server.serverInstance?.id || "?"}, settings revision ${state.server.settingsRevision || "?"}. Asking the AI app for its connector info shows the same two values. If they differ, it is connected to another server or an old copy.`)];
 }
 // Email alerts: the administrator's own mail server, who gets the emails, and which alerts to send.
+// The outside check: a service somewhere else that notices when this server goes quiet.
+function outsideCard() {
+  const body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
+  const draw = (o, said) => {
+    const spot = h("div", {}), address = field(o.on ? "New address" : "Address of your check", { type: "password", autocomplete: "off", required: true, maxLength: 500, placeholder: "https://hc-ping.com/\u2026" }, "It is tried before it is saved, and never shown again.");
+    const test = h("button", { type: "button" }, "Test it: go quiet for 10 minutes"), off = h("button", { type: "button" }, "Turn off");
+    test.addEventListener("click", () => run(test, spot, "Starting\u2026", async () => draw(await sure("/outside-check/test", {}), "Started. The service should alert you in about 6 minutes, and tell you it is fine again after 10. Your other alerts keep working.")));
+    off.addEventListener("click", () => run(off, spot, "Turning off\u2026", async () => draw(await sure("/outside-check/remove", {}))));
+    const state = !o.on ? h("p", {}, h("b", {}, "Off. "), "If this server goes down, all your alerts stop and nobody tells you.")
+      : o.held ? note("bad", `No sign of life is sent, because ${o.held}. Your service will alert you.`) : o.problem ? note("bad", `Not getting through: ${o.problem}.`) : o.pausedUntil ? note("note", `Being tested. Quiet until ${whenText(o.pausedUntil)}.`) : note("good", `On. ${o.service} gets a sign of life every minute.${o.lastOk ? ` Last one: ${whenText(o.lastOk)}.` : ""}`);
+    const steps = h("ol", {}, h("li", {}, "Make a free account at ", h("a", { href: "https://healthchecks.io", target: "_blank", rel: "noreferrer" }, "Healthchecks.io"), ", or use any service that waits for a regular call."), h("li", {}, "Add a check there. Set Period to 1 minute and Grace Time to 5 minutes."), h("li", {}, "Choose there how it reaches you: email, a phone app, a text message. Use another way than this server's own email."), h("li", {}, "Copy the check's ping address and paste it here."));
+    body.replaceChildren(...[said && note("good", said), state, o.on && h("div", { className: "row" }, test, off), spot, !o.on && steps, form([address.box], o.on ? "Change address" : "Turn on", "Trying\u2026", async () => draw(await sure("/outside-check", { address: address.input.value.trim() }), "It works: the service got the first sign of life."))].filter(Boolean));
+  };
+  api("/outside-check").then((o) => draw(o)).catch((error) => body.replaceChildren(note("bad", error.message)));
+  return section("\u25c9", "", "Outside check", "A service somewhere else that tells you when this server itself goes down. Nothing about your PBX is sent to it.", null, body);
+}
 function emailCard() {
   const body = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026"));
   const card = section("\u2709", "", "Email alerts", "Get an email when a change is made, a timer runs out, or a dangerous switch is turned on. Use any mail server you have. The password stays on this server.", null, body);

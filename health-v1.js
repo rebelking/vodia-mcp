@@ -31,6 +31,7 @@ export function createHealthWatch({ readPbx, pbx, certificates = async () => [],
   const BACK = { "PBX not answering": "PBX answers again", "PBX refuses the MCP login": "PBX accepts the MCP login again", "PBX license is not active": "PBX license is active again" };
   function raise(event) { try { onRecord(event); } catch {} audit(event.type === "trouble" ? "pbx_trouble" : "pbx_recovered", { domain: event.domain, title: event.title }); try { onEvent(event); } catch {} }
   const once = (event) => { raise(event); try { onRecord({ ...event, type: "recovered" }); } catch {} };
+  let lookedAt = 0; // when a look was finished, also one that found the PBX silent
   async function look() {
     let status = null;
     try { status = await readPbx("get_rest_system_status", {}); if (!status || typeof status !== "object" || !status.version) throw new Error("no status"); misses = 0; gone = null; }
@@ -42,7 +43,8 @@ export function createHealthWatch({ readPbx, pbx, certificates = async () => [],
       try { const read = await readPbx("get_rest_system_license", {}); license = read?.licensed === false ? issue("license", "PBX license is not active", "Calls can stop working. Check the license on the PBX, and if the PBX can reach license.vodia.com.") : null; } catch {}
       if (now() - certsAt > 12 * HOUR) { certsAt = now(); try { const soon = (await certificates()).filter((row) => Number.isFinite(row.daysLeft) && row.daysLeft <= LIMITS.certDays); certs = soon.length ? [issue("certificates", soon.some((row) => row.daysLeft < 0) ? "PBX certificate has expired" : "PBX certificate runs out soon", `${soon.slice(0, 4).map((row) => `${clean(row.host, 80)}: ${row.daysLeft < 0 ? "expired" : `${row.daysLeft} days left`}`).join(", ")}${soon.length > 4 ? ` and ${soon.length - 4} more` : ""}. Automatic renewal did not work. Port 80 must be reachable from the internet for it.`)] : []; } catch (error) { audit("certificates_not_checked", { reason: clean(error?.message) }); } }
     }
-    const at = new Date(now());
+    lookedAt = now();
+    const at = new Date(lookedAt);
     for (const event of settle(state.open, [gone, disk, license, ...certs].filter(Boolean), at)) { if (event.type === "recovered") event.title = BACK[event.title] || (/disk/.test(event.title) ? "PBX disk has room again" : /certificate/.test(event.title) ? "PBX certificate is renewed" : event.title); raise(event); }
     // A restart is over when it is seen. It is told once, and does not stay open.
     for (const { before, up } of restarts.splice(0)) once({ type: "trouble", at: at.toISOString(), since: at.toISOString(), once: true, ...issue(`restart:${at.getTime()}`, "PBX restarted", `The PBX started again ${age(up)} ago, after running for ${age(before)}. If nobody did this on purpose, look at the log of that moment.`) });
@@ -54,6 +56,6 @@ export function createHealthWatch({ readPbx, pbx, certificates = async () => [],
     const next = (ms) => { if (stopped) return; timer = setTimeout(async () => { if (!running) { running = true; try { await look(); } catch (error) { audit("health_watch_failed", { reason: clean(error?.message) }); } finally { running = false; } } next(everyMs); }, ms); timer.unref?.(); };
     next(firstMs); return { stop() { stopped = true; clearTimeout(timer); } };
   }
-  return { look, start };
+  return { look, start, lookedAt: () => lookedAt };
 }
 export const resetHealth = () => state.open.clear();

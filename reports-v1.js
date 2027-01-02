@@ -128,10 +128,13 @@ export function certificateUploadReport(domain, result) {
 }
 
 const alertStatus = { sent: "ok", partly: "unchecked", skipped: "unchecked", failed: "bad", no_phone: "bad" };
+const outsideRow = (o) => ({ label: "Outside check", status: !o.on ? "unchecked" : o.held || o.problem ? "bad" : o.pausedUntil ? "unchecked" : "ok",
+  note: !o.on ? "Off. Nobody tells you when this server itself goes down. Turn it on on the setup page, under Alerts" : o.held ? `No sign of life is sent, because ${o.held}` : o.problem ? `Not getting through: ${o.problem}` : o.pausedUntil ? `Being tested: quiet until ${when(o.pausedUntil)}` : dots(o.service, o.lastOk ? `last sign of life ${when(o.lastOk)}` : "waiting for the first one") });
 export function alertsReport(domain, { alerts, chain, notes }) {
   const watch = chain.watch || {}, broken = watch.watching === false || Boolean(watch.lastError);
   const rows = [
     { label: "Watch", status: watch.watching === undefined ? "unchecked" : broken ? "bad" : "ok", note: watch.watching === undefined ? "The setup page is not running here" : dots(watch.watching ? "Running" : "Stopped", watch.lastCheck ? `last look ${when(watch.lastCheck)}` : "no look yet") },
+    ...(chain.outsideCheck ? [outsideRow(chain.outsideCheck)] : []),
     ...notes.map((note) => ({ label: "Note", status: "unchecked", note: cut(note, 300) })),
     ...alerts.items.map((item) => ({ label: item.test ? "Test alert" : cut(item.event?.title || "Alert", 90), status: alertStatus[item.outcome] || "unchecked", note: dots(when(item.at), item.event?.domain, item.channel === "email" ? "email" : "phone app", { sent: "delivered", partly: `reached ${item.sent} of ${plural(item.devices, "phone")}`, skipped: "skipped", failed: "not delivered", no_phone: "no phone to send to" }[item.outcome], cut(item.reason, 160)) })),
   ];

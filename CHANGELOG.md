@@ -1,3 +1,11 @@
+## January 2, 2027 — An outside check: who tells you when this server goes down?
+
+- On the setup page under **Alerts**, paste the address of a check at Healthchecks.io (free), Uptime Kuma or any service that waits for a regular call. This server calls it every minute. When it goes quiet, that service alerts you, also when the whole machine or its internet is gone.
+- **A sign of life means it is really watching.** Nothing is sent when the PBX watch has stopped looking, or when the last alerts could not be delivered.
+- **Test it** goes quiet for 10 minutes, so you see the service's alert arrive.
+- The address is a secret: it is tried, saved and never shown again. Nothing about the PBX is sent.
+- The alert debugger and the morning briefing say when the check is off or not getting through.
+
 ## January 1, 2027 — Block an address
 
 - **Block a stranger for good**, on the setup page under **Security** (with your passkey or password) or by asking your AI app (you approve it first). Take the block off again the same way.

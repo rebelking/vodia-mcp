@@ -17,6 +17,7 @@ import { liveCheck, tenantsOf } from "./certs-v1.js";
 import { createLookInto } from "./look-into-v1.js";
 import { createHealthWatch, healthIssues } from "./health-v1.js";
 import { createReminders, ReminderProblem } from "./reminders-v1.js";
+import { createHeartbeat, HeartbeatProblem } from "./heartbeat-v1.js";
 import { BriefingProblem, createBriefing } from "./briefing-v1.js";
 import { BlockProblem, readTarget, STATE_TEXT } from "./block-address-v1.js";
 import { createThreatCheck, ThreatProblem } from "./threat-v1.js";
@@ -148,14 +149,16 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   });
   // The PBX itself: does it answer, did it restart, disk, license, and the certificates it really serves.
   const pbxUrl = (() => { try { const url = new URL(process.env.VODIA_URL); return { host: url.hostname, port: Number(url.port) || (url.protocol === "http:" ? 80 : 443), tls: url.protocol === "https:" }; } catch { return null; } })();
+  let healthWatch = null;
   if (pbxUrl) {
     showAlso(healthIssues);
-    createHealthWatch({ readPbx, pbx: pbxUrl, audit, onEvent: sendAlert, onRecord: (event) => outages.add(event), certificates: async () => {
+    healthWatch = createHealthWatch({ readPbx, pbx: pbxUrl, audit, onEvent: sendAlert, onRecord: (event) => outages.add(event), certificates: async () => {
       if (!pbxUrl.tls) return []; // the port the PBX is really on, which is not always 443
       const names = [...new Set([pbxUrl.host, ...tenantsOf(await readPbx("get_rest_system_domains", {})).flatMap((tenant) => tenant.names)])].filter((name) => /\./.test(name) && !/^[\d.:]+$/.test(name)).slice(0, 60), rows = [];
       for (let i = 0; i < names.length; i += 6) rows.push(...await Promise.all(names.slice(i, i + 6).map((name) => liveCheck(name, pbxUrl.port))));
       return rows.filter((row) => row.reached && row.served && !row.problems.some((text) => /does not cover/.test(text))).map((row) => ({ host: row.host, daysLeft: row.served.daysLeft }));
-    } }).start();
+    } });
+    healthWatch.start();
   }
   // The trouble watch reads the PBX every minute and alerts when a trunk or phones go down.
   startPbxWatch({
@@ -174,6 +177,9 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
     audit,
   });
   // For the AI app's alert debug tool: the chain from watch to phone, and a test alert on demand.
+  // Tells a service somewhere else every minute that this server is looking after the PBX (heartbeat-v1.js).
+  const outside = createHeartbeat({ db, audit, ownHost: (() => { try { return new URL(base).hostname; } catch { return ""; } })(), state: () => ({ watch: troubleNow(), pbxDown: healthIssues().some((item) => /not answering|refuses/.test(item.title)), lookedAt: healthWatch?.lookedAt(), alerts: alerts.view({ hours: 1, limit: 200 }).items }) });
+  outside.start();
   setAlertDebug({
     statusNow: () => {
       const list = watchList.get(), t = troubleNow(), admins = adminIds();
@@ -182,6 +188,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
         phoneApp: { administrators: admins.length, devices: push.devices(admins) },
         email: (() => { try { const v = mail.view(); return { ready: Boolean(v.ready), troubleAlertsOn: v.alerts?.trouble === true }; } catch { return { ready: false }; } })(),
         openTrouble: t.open.length,
+        outsideCheck: outside.view(),
       };
     },
     sendTest: async (actor) => {
@@ -198,7 +205,7 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   const updates = createUpdates({ dataDir: dirname(auth.config.dbPath || "/var/lib/vodia-mcp/auth.db") });
   const desk = createApprovalDesk({ db, audit: deskAudit, publicBase: base, seedPermissions: true, whoIs });
   useApprovalDesk(desk);
-  const briefing = createBriefing({ db, audit, send: sendAlert, sources: { trouble: troubleNow, outages: (days) => outages.view({ days }), security: (hours) => security.report({ hours }), reminders: () => reminders.open(), waiting: () => desk.waiting().map((item) => ({ title: item.view?.title })) } });
+  const briefing = createBriefing({ db, audit, send: sendAlert, sources: { trouble: troubleNow, outages: (days) => outages.view({ days }), security: (hours) => security.report({ hours }), reminders: () => reminders.open(), outside: outside.need, waiting: () => desk.waiting().map((item) => ({ title: item.view?.title })) } });
   briefing.start();
 
   const attempts = new Map();
@@ -600,6 +607,12 @@ export function installSetup(app, { auth, audit, express, callOperation, retriev
   // phone, so it needs proof, like the email settings. AI apps can only read it.
   route("get", "/watch-list", "admin", (_req, _res, who) => ({ ...me(who.user, who.csrf), watchList: watchList.view(), phones: push.count(who.user.id) }));
   route("get", "/outages", "admin", (req) => outages.view({ days: Math.min(90, Math.max(1, Math.round(Number(req.query?.days)) || 1)) }));
+  // The outside check. Its address is a secret, so it goes in and never comes out again.
+  const checked = async (work) => { try { return await work(); } catch (error) { throw error instanceof HeartbeatProblem ? new Problem(422, error.message) : error; } };
+  route("get", "/outside-check", "admin", () => outside.view());
+  route("post", "/outside-check", "admin", (req, _res, who) => { limit(req, "outside-check", 20); extra.prove(req, who, "outside-check-save"); return checked(() => outside.save(req.body?.address, who.user.email)); });
+  route("post", "/outside-check/remove", "admin", (req, _res, who) => { extra.prove(req, who, "outside-check-remove"); return outside.remove(who.user.email); });
+  route("post", "/outside-check/test", "admin", (req, _res, who) => { limit(req, "outside-check-test", 10); extra.prove(req, who, "outside-check-test"); return checked(() => outside.pause(who.user.email)); });
   // The morning briefing: when it goes out, what it says now, and one to try.
   const briefed = async (work) => { try { return await work(); } catch (error) { throw error instanceof BriefingProblem ? new Problem(422, error.message) : error; } };
   route("get", "/briefing", "admin", () => ({ settings: briefing.view(), now: briefing.build() }));
