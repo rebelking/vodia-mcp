@@ -2,6 +2,7 @@
 // Each one turns what a read tool already returns into { title, tenant, headline, rows, outcome } for withReport.
 // Nothing is read or worked out twice here, and nothing is added that the tool did not return. A row is
 //   ok  fine      unchecked  look at this      bad  a problem
+import { countryText, serversIn } from "./geo-v1.js";
 import { threatText } from "./threat-v1.js";
 import { minutesText } from "./outage-log-v1.js";
 import { keyText } from "./phone-buttons-v1.js";
@@ -30,7 +31,7 @@ export function outagesReport(domain, history) {
   return { title: "Outage history", tenant: domain || null, headline: history.summary, rows: shown.length ? shown : [{ label: "Phones and trunks", status: "ok", note: "Nothing went down" }], outcome: history.counts.openNow ? "failed" : often ? "unchecked" : "done" };
 }
 
-const from = (row) => dots(row.countryName, row.network);
+const from = (row) => dots(countryText(row), row.network);
 const deviceRow = (row) => ({ label: `Extension ${row.user} on ${row.domain}`, status: "bad", note: dots(row.countryName, cut(row.ua, 80), `${row.ip} over ${row.transport}`, row.provisioned ? "provisioned by this PBX" : "NOT provisioned by this PBX") });
 export function securityWatchReport(report) {
   const customers = report.addresses.filter((row) => row.knownAs), others = report.addresses.filter((row) => !row.knownAs), line = (row) => dots(from(row), `blocked ${plural(row.times, "time")}`, row.traffic.join(" and "), cut(row.reasons.join("; "), 90), threatText(row.threat), `last ${when(row.last)}`);
@@ -42,7 +43,7 @@ export function securityWatchReport(report) {
   ];
   const notes = [
     ...(report.byCountry.length ? [{ label: "Where from", status: "ok", note: report.byCountry.slice(0, 6).map((row) => `${row.name} ${row.count}`).join(", ") }] : []),
-    ...(report.connections.addresses.length ? [{ label: "Most connections", status: "ok", note: cut(report.connections.addresses.slice(0, 5).map((row) => `${row.ip} ${row.connections} (${row.countryName}${row.knownAs ? ", yours" : row.threat?.level ? `, threat ${row.threat.level}` : ""})`).join(", "), 400) }] : []),
+    ...(report.connections.addresses.length ? [{ label: "Most connections", status: "ok", note: cut(report.connections.addresses.slice(0, 5).map((row) => `${row.ip} ${row.connections} (${countryText(row)}${row.knownAs ? ", yours" : row.threat?.level ? `, threat ${row.threat.level}` : ""})`).join(", "), 400) }] : []),
     { label: "Blocked right now", status: "ok", note: report.blockedNow.length ? cut(report.blockedNow.map((row) => `${row.ip} (${row.secondsLeft} s left)`).join(", "), 300) : "Nobody" },
     ...(report.watch.lastError ? [{ label: "The PBX could not be read", status: "bad", note: cut(report.watch.lastError) }] : []),
     ...(report.threatCheck?.problem ? [{ label: "Threat check", status: "unchecked", note: cut(report.threatCheck.problem) }] : []),
@@ -58,7 +59,7 @@ export function securityAddressReport(at) {
       ...(at.threat.lastReported ? [{ label: "Last reported", status: "ok", note: dots(when(at.threat.lastReported), at.threat.score !== null && `AbuseIPDB score ${at.threat.score} of 100`) }] : []),
       ...(at.threat.owner || at.threat.abuseContact ? [{ label: "Registered to", status: "ok", note: dots(at.threat.owner, at.threat.range, at.threat.abuseContact && `complaints to ${at.threat.abuseContact}`) }] : []),
       ...(at.threat.hostname || at.threat.usage ? [{ label: "What it is", status: "ok", note: dots(at.threat.usage, at.threat.hostname) }] : []),
-      ...(at.threat.country && at.threat.country !== at.countryName ? [{ label: "Country on AbuseIPDB", status: "ok", note: at.threat.country }] : []),
+      ...(serversIn(at) ? [{ label: "Two countries", status: "unchecked", note: `The network is registered in ${at.countryName}, but AbuseIPDB places the servers in ${at.threat.country}. Who rents them can be anywhere` }] : []),
       { label: "Asked", status: "ok", note: dots(at.threat.sources.join(", "), when(at.threat.checkedAt)) },
     ] : []),
     { label: "Used on this PBX by", status: "ok", note: at.knownAs ? cut(at.knownAs, 300) : "Nobody that is signed in now" },

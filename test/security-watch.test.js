@@ -237,13 +237,28 @@ test("only strangers are looked up, and the alert and the report say who they ar
   const watch = createSecurityWatch({ db, threats, now: () => clock.at, onAlert: (event) => alerts.push(event) }); watch.sawTenants({ 1: { name: "a.com", country: "1" } }); watch.setSelf(["192.0.2.50"]);
   watch.sawDevices("a.com", [reg("2004", "tls:203.0.113.77:1", "249AD89146FF")]);
   watch.sawAccess([block("203.0.113.77"), block("198.51.100.7")]); await new Promise((done) => setTimeout(done, 40));
-  assert.equal(alerts.find((event) => event.title === "PBX blocked 198.51.100.7").detail, "Russia, Example Hosting (AS64500). Threat level high: reported 22,764 times by 2,115 people, web attacks, password guessing, port scans. Web: too many connections without signing in.");
+  assert.equal(alerts.find((event) => event.title === "PBX blocked 198.51.100.7").detail, "Servers in Netherlands, registered in Russia, Example Hosting (AS64500). Threat level high: reported 22,764 times by 2,115 people, web attacks, password guessing, port scans. Web: too many connections without signing in.");
   const row = (remote, count) => ({ local: "192.0.2.250:443", remote, count, time: "311220261006" });
   watch.sawConnections([row("192.0.2.50", 900), row("203.0.113.77", 900), row("192.0.2.60", 60), row("192.0.2.61", 5)]);
   assert.deepEqual(watch.suspects().sort(), ["192.0.2.60", "198.51.100.7"], "not a customer, not this server, not a quiet address"); await threats.catchUp(watch.suspects());
   assert.equal((await watch.investigate("203.0.113.77")).threat, null); assert.equal((await watch.investigate("192.0.2.61")).threat.level, "high", "asked for by hand");
   assert.ok(!calls.some((url) => /203\.0\.113\.77|192\.0\.2\.50/.test(url)), "a customer and this server are never sent anywhere");
   const report = watch.report(); assert.equal(report.addresses.find((item) => item.ip === "198.51.100.7").threat.level, "high"); assert.equal(report.connections.addresses.find((item) => item.ip === "192.0.2.60").threat.level, "high");
+});
+
+test("a known attacker that stays under the limits is told once for its network, and never a customer", async () => {
+  const { db, clock, threats, calls } = threatMaker({ abuse: (ip) => [200, ip === "192.0.2.90" ? { data: { abuseConfidenceScore: 0, totalReports: 0, countryCode: "US" } } : REPORTED] }), alerts = []; await threats.save("abuseipdb", KEY, "o"); calls.length = 0;
+  const watch = createSecurityWatch({ db, threats, now: () => clock.at, onAlert: (event) => alerts.push(event) }), row = (remote, count, minute = "10") => ({ local: "192.0.2.250:443", remote, count, time: `3112202610${minute}` }); watch.sawTenants({ 1: { name: "a.com", country: "1" } }); watch.sawDevices("a.com", [reg("2004", "tls:203.0.113.77:1", "249AD89146FF")]);
+  watch.sawConnections([...["10", "20", "30"].flatMap((m) => ["198.51.100.15", "198.51.100.16", "198.51.100.17"].map((ip) => row(ip, 14, m))), row("203.0.113.77", 40), row("192.0.2.90", 40), row("198.51.100.99", 29)]);
+  const ask = async () => { await threats.catchUp(watch.suspects()); watch.tellRegulars(); }; assert.deepEqual(watch.suspects().sort(), ["192.0.2.90", "198.51.100.15", "198.51.100.16", "198.51.100.17"]); await ask();
+  assert.equal(alerts.length, 1, JSON.stringify(alerts)); assert.equal(alerts[0].title, "Known attackers keep connecting: 3 addresses in 198.51.100.0/24"); assert.match(alerts[0].detail, /^126 connections in the last day, and the PBX did not block them\. Nobody here uses them\..* Servers in Netherlands, registered in Russia/); assert.ok(!calls.some((url) => url.includes("203.0.113.77")), "a customer is never sent anywhere");
+  await ask(); clock.at += 6 * DAY; await ask(); assert.equal(alerts.length, 1, "once a week"); clock.at += 2 * DAY; await ask(); assert.equal(alerts.length, 2);
+  const report = securityAddressReport(watch.address("198.51.100.15")); assert.match(JSON.stringify(report.rows), /registered in Russia, but AbuseIPDB places the servers in Netherlands/);
+});
+test("one that is blocked by hand, or that the PBX blocked today, is not told again", async () => {
+  const { db, clock, threats } = threatMaker(), alerts = []; await threats.save("abuseipdb", KEY, "o"); const watch = createSecurityWatch({ db, threats, now: () => clock.at, onAlert: (event) => alerts.push(event) }), row = (remote) => ({ local: "192.0.2.250:443", remote, count: 40, time: "311220261006" }); watch.sawTenants({ 1: { name: "a.com", country: "1" } });
+  watch.sawAccess([{ adr: "198.51.100.15", mask: 32, type: "manual", comment: "", enabled: false, id: 9 }, block("192.0.2.60")]); await new Promise((done) => setTimeout(done, 40)); const before = alerts.length;
+  watch.sawConnections([row("198.51.100.15"), row("192.0.2.60")]); await threats.catchUp(watch.suspects()); watch.tellRegulars(); assert.equal(alerts.length, before); assert.ok(!watch.suspects().includes("198.51.100.15"));
 });
 
 test("an address that connects a lot and was never blocked is not called unseen", () => {

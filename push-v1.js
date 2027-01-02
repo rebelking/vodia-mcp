@@ -97,7 +97,7 @@ export function createPush({ db, publicBase, audit = () => {}, sender = webpush 
     const title = event.type === "trouble" ? plain(event.title, 80) || "PBX trouble" : plain(event.title, 80) || "Back to normal";
     if (event.type === "briefing") return deliver(rows, { title, body: String(event.detail || "").split("\n").map((line) => plain(line, 330)).join("\n"), url: `${publicBase}/setup#briefing`, tag: "briefing", ttl: 6 * 3600 }).then(tell, () => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [] }));
     if (event.type === "reminder") return deliver(rows, { title, body: `${plain(event.detail, 220)}${event.domain ? ` (${plain(event.domain, 80)})` : ""}`, url: `${publicBase}/setup#reminders`, tag: `reminder:${plain(event.id, 60)}`, ttl: 12 * 3600 }).then(tell, () => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [] })); // kept for a phone that is off
-    const body = event.type === "trouble" ? `${plain(event.detail, event.kind === "security" ? 220 : 240) || "The watch noticed this."}${where}` : `Cleared${where}.`;
+    const body = event.type === "trouble" ? `${plain(event.detail, event.kind === "security" ? 340 : 240) || "The watch noticed this."}${where}` : `Cleared${where}.`;
     return deliver(rows, { title, body, url: `${publicBase}/setup#${event.kind === "security" ? "security" : "watch"}`, tag: `watch:${plain(event.id, 120)}` }).then(tell, (error) => tell({ devices: rows.length, sent: 0, failed: rows.length, removed: 0, attempts: 0, phones: [], why: errorText(error) }));
   }
   // A test watch alert to every administrator's phone, so the whole chain can be checked without a phone going down.

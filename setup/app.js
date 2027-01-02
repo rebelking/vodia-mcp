@@ -1454,10 +1454,11 @@ function reminderCards() {
 function securityCards() {
   const list = h("div", { className: "stack" }, h("p", { className: "muted" }, "Loading\u2026")), found = h("div", { className: "stack" }), keySpot = h("div", { className: "stack" }), options = h("div", { className: "stack" });
   const range = h("select", { "aria-label": "How far back" }, ...[[24, "Last 24 hours"], [168, "7 days"], [720, "30 days"], [2160, "90 days"]].map(([n, name]) => h("option", { value: n }, name)));
-  const where = (row) => h("div", {}, row.countryName, row.network && h("div", { className: "muted small" }, row.network));
+  const elsewhere = (row) => row.threat?.country && row.countryName && row.threat.country !== row.countryName;
+  const where = (row) => h("div", {}, elsewhere(row) ? `Servers in ${row.threat.country}` : row.countryName, elsewhere(row) && h("div", { className: "small" }, `Registered in ${row.countryName}`), row.network && h("div", { className: "muted small" }, row.network));
   const table = (heads, rows) => h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, heads.map((name) => h("th", { scope: "col" }, name)))), h("tbody", {}, rows.map((cells) => h("tr", {}, cells.map((cell) => h("td", {}, cell)))))));
   const threat = (row) => row.threat?.level && h("div", { className: "small" }, h("span", { className: `threat ${row.threat.level}` }, `Threat: ${row.threat.level}`), row.threat.why.length > 0 && ` ${row.threat.why.join(", ")}`);
-  const profile = (at) => at.threat && h("div", { className: "stack" }, threat(at), ...[["Registered to", at.threat.owner], ["Range", at.threat.range], ["Complaints to", at.threat.abuseContact], ["Name", at.threat.hostname], ["Kind of network", at.threat.usage], ["Country on AbuseIPDB", at.threat.country !== at.countryName && at.threat.country], ["Last reported", at.threat.lastReported && new Date(at.threat.lastReported).toLocaleString()], ["Asked", at.threat.sources.join(", ")]].filter(([, text]) => text).map(([name, text]) => h("p", {}, h("b", {}, `${name}: `), text)));
+  const profile = (at) => at.threat && h("div", { className: "stack" }, threat(at), ...[["Registered to", at.threat.owner], ["Range", at.threat.range], ["Complaints to", at.threat.abuseContact], ["Name", at.threat.hostname], ["Kind of network", at.threat.usage], ["Servers in", elsewhere(at) && `${at.threat.country}, according to AbuseIPDB. The network is registered in ${at.countryName}`], ["Last reported", at.threat.lastReported && new Date(at.threat.lastReported).toLocaleString()], ["Asked", at.threat.sources.join(", ")]].filter(([, text]) => text).map(([name, text]) => h("p", {}, h("b", {}, `${name}: `), text)));
   // Block a stranger, or take a block off. The server checks on the PBX that nobody here uses the address.
   const act = (ip, name, path, busy, said) => { const spot = h("div", {}), button = h("button", { type: "button", "aria-label": `${name} ${ip}` }, name); button.addEventListener("click", () => run(button, spot, busy, async () => { await sure(path, { ip }); spot.replaceChildren(note("good", said)); button.hidden = true; setTimeout(load, 6000); })); return h("div", {}, button, spot); };
   const blockIt = (ip) => act(ip, "Block", "/security/block", "Blocking\u2026", "Blocked until you take it off.");
@@ -1514,7 +1515,7 @@ function securityCards() {
   api("/security/threat").then(paintKey).catch((error) => keySpot.replaceChildren(note("bad", error.message)));
   return h("div", {}, section("\u26e8", "", "What happened", "Addresses the PBX blocked, devices in other countries and sign-ins to look at.", null, h("div", { className: "stack" }, h("div", { className: "row" }, h("div", {}, range)), list)),
     section("?", "", "Check an address", "Who it is, what others reported it for, and whether one of your phones or trunks uses it. A stranger is looked up now.", null, check, found),
-    section("!", "", "Threat check", "This server looks up who a blocked or flooding address is, and puts it in the report and the alert. Only strangers are looked up, never your phones, trunks or people.", null, keySpot),
+    section("!", "", "Threat check", "This server looks up strangers that were blocked or keep connecting, and puts it in the report and the alert. Only strangers are looked up, never your phones, trunks or people.", null, keySpot),
     section("\u2699", "", "Alerts", "They go where your other alerts go: see Outages and watch list.", null, options));
 }
 // Watch list: which phones raise an alert and how long a phone may be gone before it does.

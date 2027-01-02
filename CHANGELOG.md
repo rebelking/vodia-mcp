@@ -1,3 +1,9 @@
+## January 2, 2027 — Attackers that stay under the limits, and where their servers really are
+
+- **The busiest strangers are looked up too**, from 30 connections a day, also when the PBX never blocked them. A known attacker among them raises an alert: one for its whole network, at most once a week. An address you blocked by hand, or that the PBX blocked today, is not told again.
+- **Two places instead of one.** A hosting company can be registered in Hong Kong and have its servers in Poland. With a free AbuseIPDB key the report, the page and the alerts say both.
+- Only strangers are looked up, as before: never your phones, trunks, people or this server.
+
 ## January 2, 2027 — An outside check: who tells you when this server goes down?
 
 - On the setup page under **Alerts**, paste the address of a check at Healthchecks.io (free), Uptime Kuma or any service that waits for a regular call. This server calls it every minute. When it goes quiet, that service alerts you, also when the whole machine or its internet is gone.

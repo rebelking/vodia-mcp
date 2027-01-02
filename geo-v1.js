@@ -34,6 +34,10 @@ export function locate(value) {
   const code = String(read("country")?.country?.iso_code || "").toUpperCase(), country = /^[A-Z]{2}$/.test(code) && code !== "ZZ" ? code : "", net = read("asn");
   return { ip, country, countryName: countryName(country) || (readers.country ? "Unknown country" : "Location not loaded yet"), network: net?.autonomous_system_organization ? `${net.autonomous_system_organization} (AS${net.autonomous_system_number})` : "" };
 }
+// The local files know where a network is registered. The threat check can know where its servers are, which is often
+// another country for a hosting company. Both are said then, so the country doesn't mislead.
+export const serversIn = (row) => row?.threat?.country && row.countryName && row.threat.country !== row.countryName ? row.threat.country : "";
+export const countryText = (row) => serversIn(row) ? `Servers in ${serversIn(row)}, registered in ${row.countryName}` : row?.countryName || "";
 export const geoStatus = () => ({ ...info });
 
 // "192.0.2.0" with mask 24 holds "192.0.2.9". The PBX counts the port into the mask (48 is 32 plus 16), so more than 32 is one address.
